@@ -1992,6 +1992,19 @@ cd firmware-arm/emulator && V1_TONE=5 tools/v1-oki-timing.sh    # and without V1
 V1_TONE=5 tools/v1-sound-crc-proof.sh                           # the same over the network path
 ```
 
+**The loader reads the serial flash with E8 too (2026-11-30).** Opcode 52
+misread on Lazare in the application (Fosc/4); the loader used it for
+everything it reads (state records, slot headers, the HMAC, the copy to
+the PIC, the compare) at Fosc/16, never measured. It is E8 now, Violet's
+framing (3 address bytes, 4 don't-care bytes, SMP 0), the loader's speed
+unchanged. A loader reaches a rabbit only through the PICkit
+(`build-rabbit.sh`, then `ipecmd.sh`); the application cannot rewrite it.
+
+```sh
+cd firmware-arm/emulator && tools/v1-loader-proof.sh                 # dev VM, PASS/FAIL
+V1_EMU_ARGS=--mssp-strict tools/v1-loader-proof.sh                   # the same, BF cleared by a read only
+```
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned
