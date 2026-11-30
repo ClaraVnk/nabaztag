@@ -119,6 +119,18 @@ below 0x40 is 0 (silent), below 0xC0 is **2** (the jingle's 0xFF), else
 0x1FE4; the VM's input poll (0x0EAA, 0x0EDC) reads it with no power-up of
 its own.
 
+**The serial flash (read 2026-11-30).** Two opcodes only, chip select on
+RB4, SMP cleared around it and set again after (CKE 1, CKP 0 and Fosc/4
+never change): **E8**, the continuous array read of the SPI mode 0 or 3
+set, three address bytes (page << 1 on the 081's 9 bits, then the byte),
+four don't-care bytes, then 256 bytes and a checksum byte (0x1E00); and
+**82**, the page program through buffer 1 with its erase, 256 bytes and
+the checksum (0x1D62). It waits on the RDY/BUSY pin (RB1), never on the
+status register. Its byte routines are the old C18 ones: 0x1D40 writes
+SSPBUF and waits for BF without reading, 0x1D4C writes 00, waits and
+reads; successive calls are exactly eight instruction cycles apart, the
+length of a byte at Fosc/4.
+
 **The container.** The sound is a file of the program frame (`/name file
 x.audi` in Violet's assembler puts it after the bytecode with a directory of
 4-byte ends; `WAVPLAY rN` plays file N). The firmware reads the directory

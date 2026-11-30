@@ -285,6 +285,16 @@ extern uint16_t oki_bursts, oki_stalls;
 extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
+/* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
+ * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
+ * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
+ * byte 16 on: as it came from the network (snd_crc_net), as it was read
+ * from the serial flash for the OKI (snd_crc_oki), and read once more with
+ * the loader's opcode 52 (snd_crc_52). Sent as &sc= with sp=. */
+extern uint16_t crc_v;
+void    crc_add(uint8_t b);
+extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
 

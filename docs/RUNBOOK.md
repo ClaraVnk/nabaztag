@@ -1922,6 +1922,40 @@ waits and about `008B` ticks (1.5 s): waits near 0 and a few dozen ticks
 would mean the IRQ line never held a burst back. The sound switch is read
 once at start-up now (the power-up it needs is the MIDI side's).
 
+**The same pace, still noise: the bytes, checked (2026-11-30, 21:29).**
+9f4508c on Lazare: `sp=0100E3000000E2008F&va=FF`, vl=01: played, 227
+bursts, no time-out, 226 waits, 143 ticks (1.56 s), what the emulator
+foretold; and still loud scrambled radio. So the pace, the bus, the clock
+and the registers are Violet's and the sound is not: what is left is the
+bytes (network, serial flash, the read back) or what the chip makes of
+them. Three things, none of them proven to be the cause:
+
+- the application reads the serial flash with **E8**, the only read
+  Violet's 1.4b makes on this chip; ours was 52, from the AT45DB's older
+  opcode set, never checked on the rabbit (the loader keeps 52);
+- the poll after a sound carries **`sc=`**, 12 hex digits: the data's
+  CRC-16/CCITT-FALSE as received, as read for the OKI (E8), as read again
+  with 52 (the table in `firmware-arm/v1-native/DESIGN.md` section 8 says
+  how to read a difference);
+- what that test already says about the reads: `oki_play` takes the rate
+  from the file's byte 8 (3E: 16 kHz), read alone from the flash with 52.
+  One bit late it reads 1F (8 kHz, the tone would last 3 s), one bit early
+  7D (32 kHz, 0.75 s): 143 ticks say 16 kHz, so that read was not a bit
+  off. A whole byte off (04 or 80 there) would not show;
+- the emulator's MSSP can be strict about BF (`--mssp-strict`): our
+  firmware reads SSPBUF after every byte and sends none on a BF left set.
+
+```sh
+cd firmware-arm/emulator && tools/v1-sound-crc-proof.sh   # dev VM, ~4 min, PASS/FAIL
+# 2026-11-30: PASS. "sound: crc net f2f6 oki f2f6 52 f2f6", the poll's
+# sc=F2F6F2F6F2F6 = three times binascii.crc_hqx(file[16:], 0xFFFF);
+# 12 000 bytes to the OKI and 12 016 in the serial flash equal to the file;
+# 0 bytes sent with the last one unread under --mssp-strict.
+# Violet's 1.4b under --mssp-strict: no card line in 15 s (14 by default),
+# nearly every byte written on a BF left set: the strict rule is not the
+# whole of the real part, and stays an option.
+```
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned

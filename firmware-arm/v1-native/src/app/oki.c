@@ -29,8 +29,11 @@
  * table went out without Violet's two pauses; each sound played with the
  * MIDI side left on (31 = 01, where Violet's has 00: 0x1FE4 is its MIDI
  * start, not the ADPCM's); and delay_ms(10) is "until the next 10.92 ms
- * tick", anything from 0 to 10 ms. All four are Violet's now. Which of them
- * the chip minded is not known: it has no datasheet.
+ * tick", anything from 0 to 10 ms. All four are Violet's now. Lazare then
+ * played with exactly the pace the emulator foretold (21:29, sp= 227
+ * bursts, 226 waits, 143 ticks) and still as noise: none of the four was
+ * the whole cause, and the bytes themselves are checked next (sc=: the
+ * CRC below, sound.c, common/flash.c).
  *
  * The data bytes go to the chip as they are in the file; the nibble order
  * the real ML2870A wants is not settled (IMPROVEMENTS.md #1), so a flag
@@ -142,6 +145,17 @@ void oki_init(void)
   oki_wr(0x45, 0x00); oki_wr(0x31, 0x00); oki_wr(0x29, 0x00);
 }
 
+/* CRC-16/CCITT-FALSE, a byte at a time (board.h). */
+uint16_t crc_v, snd_crc_oki;
+void crc_add(uint8_t b)
+{
+  crc_v = (crc_v >> 8) | (crc_v << 8);
+  crc_v ^= b;
+  crc_v ^= (uint8_t)crc_v >> 4;
+  crc_v ^= crc_v << 12;
+  crc_v ^= (crc_v & 0xFF) << 5;
+}
+
 /* What the last sound did, for the next poll's sp= (net.c; Clara,
  * 2026-11-26: "aucun des tests sons ne fonctionne sur lazare", and the
  * rabbit has no serial line to read): oki_last 1 played to the end, 2 the
@@ -159,7 +173,7 @@ uint16_t oki_waits, oki_ticks;
 void oki_play(uint16_t page, uint32_t length)
 {
   uint8_t  buf[64], n, i, rate;
-  uint16_t off = 16;
+  uint16_t off = 16, crc = 0xFFFF;
   /* The switch on silent is the rabbit's silent mode: nothing plays
    * (Clara, 2026-11-25: "le mode silencieux de lazare (matériel) est
    * ignoré"). */
@@ -182,6 +196,9 @@ void oki_play(uint16_t page, uint32_t length)
     flash_read(page, off, buf, n);
     off += n; length -= n;
     if(off == flash_page_size) { off = 0; page++; }
+    /* The bytes this burst will carry, as the flash gave them (before
+     * OKI_SWAP_NIBBLES), into the CRC of sc=; outside the chip select. */
+    crc_v = crc; for(i = 0; i < n; i++) crc_add(buf[i]); crc = crc_v;
     /* Room in the FIFO: the OKI's IRQ line, RB2, high. Violet's 1.4b polls
      * that pin before each burst (0x0776 -> 0x2292: btfsc PORTB,2) and
      * reads register 0x06 only once everything is sent, to stop when its
@@ -213,6 +230,7 @@ void oki_play(uint16_t page, uint32_t length)
   { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); } }
   oki_ticks = ticks() - oki_ticks;
   oki_wr(0x45, 0x00); oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);    /* Violet's stop, 0x21CA */
+  snd_crc_oki = crc;
   oki_last = 1;
   log_s("oki: done, "); log_dec(oki_bursts); log_s(" bursts, "); log_dec(oki_waits);
   log_s(" waited, "); log_dec(oki_ticks); log_line(" ticks");

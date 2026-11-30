@@ -292,6 +292,12 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   10.92 ms ticks, and the volume never above Violet's programs' (register
   63 at 06 or 03; the switch's two upper bands were the wrong way round).
   The sound switch is read once, at start-up.
+  Lazare then gave exactly the pace foretold (`sp=0100E3000000E2008F`) and
+  still noise: the bytes are checked next. The application reads the
+  serial flash with Violet's opcode E8 (the loader keeps 52), and the poll
+  after a sound carries `sc=`, the data's CRC from the network, from the
+  read for the OKI and from a read with 52 (section 8);
+  `../emulator/tools/v1-sound-crc-proof.sh`.
 - **Size** (section 2): the log's decimal routine without the division
   library, the flash address without 32-bit shifts, the configuration bits
   out of the application; the loader measured.
@@ -495,6 +501,14 @@ Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
 (the board) is only on `/vl/v1/fw`. Nothing of this needs the Terrier for
 the loader's proofs: `../emulator/tools/v1_native_warren.py --offer N
 --image FILE` plays its part.
+
+The poll after a sound carries what the sound did (`net.c`, `oki.c`):
+
+| parameter | hex digits | fields |
+|---|---|---|
+| `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
+| `va=` | 2 | the sound switch's raw reading |
+| `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as it was read from the serial flash for the OKI (opcode E8, before `OKI_SWAP_NIBBLES`), as read once more with the loader's opcode 52. All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
 
 ## 9. Risks, and what the emulator could not establish
 

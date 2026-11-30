@@ -72,10 +72,27 @@ uint8_t flash_init(void)
   return (density == 0x09 || density == 0x0B) ? density : 0;
 }
 
+/* The read opcode. The loader's is 52, "main memory page read" in the
+ * AT45DB's older set (inactive clock polarity low or high). The
+ * application's is E8, the continuous read of the SPI mode 0 or 3 set, the
+ * only read Violet's 1.4b makes (0x1E00: E8, three address bytes, four
+ * don't-care bytes, SMP 0, on this very chip): Lazare played noise with
+ * the pace, the bus and the registers all Violet's (2026-11-30), and the
+ * bytes read back from the flash were the next thing never checked on the
+ * rabbit. A read never crosses a page here, so the two opcodes give the
+ * same bytes. sound.c reads the sound once more with 52 and reports both
+ * (sc=). */
+#ifndef LOADER
+uint8_t flash_read_op = 0xE8;
+#define READ_OP flash_read_op
+#else
+#define READ_OP 0x52
+#endif
+
 void flash_read(uint16_t page, uint16_t offset, __data uint8_t *buf, uint16_t n)
 {
   FLASH_CS = 0;
-  spi_xfer(0x52);               /* main memory page read */
+  spi_xfer(READ_OP);
   flash_addr(page, offset);
   spi_xfer(0); spi_xfer(0); spi_xfer(0); spi_xfer(0);
   while(n--) *buf++ = spi_xfer(0xFF);

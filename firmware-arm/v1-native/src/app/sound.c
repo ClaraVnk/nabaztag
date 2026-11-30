@@ -20,6 +20,7 @@ static uint8_t  want = 0xFF;                    /* the index offered, 0xFF none 
 static uint8_t  fetching;
 static uint32_t length, got;
 static uint16_t fill, pg;
+uint16_t snd_crc_net, snd_crc_52;
 
 void sound_offer(uint8_t index, uint32_t len)
 {
@@ -35,11 +36,13 @@ uint8_t sound_index(void) { return want; }
 void sound_begin(void)
 {
   fetching = 1; got = 0; fill = 0; pg = PG_SND_DL;
+  snd_crc_net = 0xFFFF; snd_crc_52 = 0; snd_crc_oki = 0;
 }
 
 void sound_byte(uint8_t c)
 {
   if(got >= length) return;
+  if(got >= 16) { crc_v = snd_crc_net; crc_add(c); snd_crc_net = crc_v; }   /* the data, as it came */
   xfer_page[fill++] = c; got++;
   if(fill == flash_page_size || got == length) { flash_write(pg++, xfer_page, fill); fill = 0; }
 }
@@ -55,4 +58,26 @@ void sound_end(uint8_t complete)
   }
   log_line("sound: in, playing");
   oki_play(PG_SND_DL, length - 16);
+  /* The same bytes once more, read with the loader's opcode 52: if the
+   * two reads disagree on the rabbit, sc= says which one the network's
+   * CRC sides with. */
+  {
+    uint16_t p = PG_SND_DL, off = 16, k, n;
+    uint32_t left = length - 16;
+    flash_read_op = 0x52;
+    crc_v = 0xFFFF;
+    while(left) {
+      n = flash_page_size - off;
+      if(left < n) n = (uint16_t)left;
+      flash_read(p++, off, xfer_page, n);
+      for(k = 0; k < n; k++) crc_add(xfer_page[k]);
+      left -= n; off = 0;
+      clrwdt();
+    }
+    snd_crc_52 = crc_v;
+    flash_read_op = 0xE8;
+  }
+  log_s("sound: crc net "); log_hex8((uint8_t)(snd_crc_net >> 8)); log_hex8((uint8_t)snd_crc_net);
+  log_s(" oki "); log_hex8((uint8_t)(snd_crc_oki >> 8)); log_hex8((uint8_t)snd_crc_oki);
+  log_s(" 52 "); log_hex8((uint8_t)(snd_crc_52 >> 8)); log_hex8((uint8_t)snd_crc_52); log_nl();
 }
