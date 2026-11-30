@@ -44,6 +44,15 @@ struct board {
   /* adc: what each channel reads (10 bits) */
   uint16_t adc[16];
   int      oki_power;                  /* the OKI's register 31 bit 0: the sound side on */
+  /* MSSP: a byte takes eight SCK periods (board.c), BF comes when it is out */
+  int      spi_busy;
+  uint8_t  spi_in;
+  uint64_t spi_done_at;
+  /* --trace-clocks: the SPI and PWM registers, logged when they change */
+  int      trace_clocks;
+  int      trace_oki_time;             /* --trace-oki-time: the bus at each OKI select, each burst's microseconds */
+  uint8_t  clk_shadow[6];
+  int      clk_seen;
 };
 
 extern struct board B;
@@ -63,6 +72,11 @@ void    spi_select(void);                 /* chip selects changed */
 uint8_t spi_transfer(uint8_t out);
 void    spi_flash_chip(int db081);        /* 1: AT45DB081B (264-byte pages) */
 void    spi_latch(void);                  /* TLC5922 XLAT rising */
+void    spi_oki_fifo(unsigned depth);     /* --oki-fifo: the ADPCM FIFO modelled, RB2 its IRQ */
+void    spi_oki_tick(void);               /* each step: the FIFO drains, RB2 follows */
+void    spi_oki_report(void);             /* at exit: what the FIFO saw */
+unsigned board_sck_cycles(void);          /* instruction cycles per SPI bit */
+unsigned board_mclk_hz(unsigned *duty_pct); /* the CCP1 PWM on RC2: the OKI's clock */
 int     flash_load(const char *path);
 int     flash_save(void);
 int     flash_ready(void);
