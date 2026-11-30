@@ -32,19 +32,28 @@ static const __code uint8_t boot_regs[][2] = {
   { 0x23, 0x01 }, { 0x35, 0x03 }, { 0x45, 0x00 }, { 0x31, 0x00 }, { 0x29, 0x00 }
 };
 
+/* The OKI is read with the input sampled at the END of the bit (SSPSTAT
+ * SMP 1), the serial flash in the middle (SMP 0): Violet's 1.4b sets SMP at
+ * start-up (0x639A) and clears it only around the flash's chip select on
+ * RB4 (0x1D62/0x1DE8, 0x1E00/0x1E78). Ours read everything with SMP 0, and
+ * Lazare played every encoding as noise (2026-11-30) where Violet's
+ * firmware, on the same rabbit, spoke. */
+#define OKI_SEL()   do { SSPSTATbits.SMP = 1; OKI_CS = 0; } while(0)
+#define OKI_DESEL() do { OKI_CS = 1; SSPSTATbits.SMP = 0; } while(0)
+
 static void oki_wr(uint8_t reg, uint8_t v)
 {
-  OKI_CS = 0;
+  OKI_SEL();
   spi_xfer(reg); spi_xfer(v);
-  OKI_CS = 1;
+  OKI_DESEL();
 }
 
 static uint8_t oki_rd(uint8_t reg)
 {
   uint8_t v;
-  OKI_CS = 0;
+  OKI_SEL();
   spi_xfer(reg); v = spi_xfer(0);
-  OKI_CS = 1;
+  OKI_DESEL();
   return v;
 }
 
@@ -56,8 +65,16 @@ void oki_init(void)
   CCPR1L = 0;
   CCP1CON = 0x2C;               /* PWM, the duty's two low bits = 2 */
   T2CON = 0x04;                 /* on, prescaler 1 */
+  /* Violet's 1.4b (0x63B0-0x63D2), the clock already running: RA1 high
+   * 10 ms, low a few microseconds, high, and 50 ms before the first
+   * register. Ours released it after the whole boot low and wrote the
+   * registers 2 ms later. */
   OKI_RST = 1;
-  delay_ms(2);
+  delay_ms(10);
+  OKI_RST = 0;
+  nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop();
+  OKI_RST = 1;
+  delay_ms(50);
   for(i = 0; i < sizeof(boot_regs) / 2; i++) oki_wr(boot_regs[i][0], boot_regs[i][1]);
 }
 
@@ -118,7 +135,7 @@ void oki_play(uint16_t page, uint32_t length)
       if(k == 20000) oki_stalls++; }
     oki_bursts++;
     oki_wr(0x29, 0x00);
-    OKI_CS = 0;
+    OKI_SEL();
     spi_xfer(0x01);
     for(i = 0; i < n; i++) {
 #ifdef OKI_SWAP_NIBBLES
@@ -127,7 +144,7 @@ void oki_play(uint16_t page, uint32_t length)
       spi_xfer(buf[i]);
 #endif
     }
-    OKI_CS = 1;
+    OKI_DESEL();
     oki_wr(0x29, 0x01);
     clrwdt();
   }
