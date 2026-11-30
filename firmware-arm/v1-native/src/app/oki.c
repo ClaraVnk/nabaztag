@@ -61,6 +61,7 @@ void oki_init(void)
 {
   uint8_t i;
   TRISCbits.TRISC2 = 0;
+  TRISBbits.TRISB2 = 1;         /* the OKI's IRQ: room in its FIFO */
   PR2 = 0;
   CCPR1L = 0;
   CCP1CON = 0x2C;               /* PWM, the duty's two low bits = 2 */
@@ -126,13 +127,15 @@ void oki_play(uint16_t page, uint32_t length)
     flash_read(page, off, buf, n);
     off += n; length -= n;
     if(off == flash_page_size) { off = 0; page++; }
-    /* Room in the FIFO: register 0x06 bit 0 SET, Violet's 1.4b refills
-     * when it is (0x07A6-0x07B0: btfsc 0,0 -> rcall 0x03C0). This waited
-     * while it was set (2026-11-25): every burst after the time-out, the
-     * sound in clicks and far too long, the rabbit not polling meanwhile
-     * (Lazare, 2026-11-26: "un tac trac tac", "le son ne s'arrête plus"). */
-    { uint16_t k; for(k = 0; k < 20000 && !(oki_rd(0x06) & 1); k++) clrwdt();
-      if(k == 20000) oki_stalls++; }
+    /* Room in the FIFO: the OKI's IRQ line, RB2, high. Violet's 1.4b polls
+     * that pin before each burst (0x0776 -> 0x2292: btfsc PORTB,2) and
+     * reads register 0x06 only once everything is sent, to stop when its
+     * bit 0 says the chip is done (0x07A6 -> 0x03C0 -> stopADPCM 0x21CA).
+     * Ours waited for that bit before every burst: once the reads were
+     * right (SMP, 2026-11-30) the FIFO ran dry between bursts and Lazare
+     * played a loud robot, then noise. */
+    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) clrwdt();
+      if(k == 50000) oki_stalls++; }
     oki_bursts++;
     oki_wr(0x29, 0x00);
     OKI_SEL();
@@ -148,6 +151,9 @@ void oki_play(uint16_t page, uint32_t length)
     oki_wr(0x29, 0x01);
     clrwdt();
   }
+  /* The tail still in the FIFO plays out: stop when register 0x06 bit 0
+   * says the chip is done, as Violet does, not on the last byte sent. */
+  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) clrwdt(); }
   oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);
   oki_last = 1;
   log_line("oki: done");
