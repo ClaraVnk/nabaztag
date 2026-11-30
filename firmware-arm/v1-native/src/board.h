@@ -288,9 +288,10 @@ extern uint16_t oki_waits, oki_ticks;
 /* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
  * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
  * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
- * byte 16 on: as it came from the network (snd_crc_net), as it was read
- * from the serial flash for the OKI (snd_crc_oki), and read once more with
- * the loader's opcode 52 (snd_crc_52). Sent as &sc= with sp=. */
+ * byte 16 on: as it came from the network (snd_crc_net), as the serial
+ * flash gives it back with E8, the opcode it is played with (snd_crc_oki),
+ * and with the loader's opcode 52 (snd_crc_52); the two reads are made
+ * after the sound. Sent as &sc= with sp=. */
 extern uint16_t crc_v;
 void    crc_add(uint8_t b);
 extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;

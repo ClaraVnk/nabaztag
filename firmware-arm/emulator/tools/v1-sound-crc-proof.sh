@@ -21,7 +21,8 @@
 #
 #   tools/v1-sound-crc-proof.sh  from firmware-arm/emulator, on a machine with podman
 #
-# V1_PORT overrides the warren's port (28173).
+# V1_PORT overrides the warren's port (28173); V1_TONE the tone's length in
+# seconds (1.5).
 set -eu
 cd "$(dirname "$0")/.."
 PORT=${V1_PORT:-28173}
@@ -39,7 +40,7 @@ podman build -q -t nabaztag-v1-native -f v1/Containerfile .. >/dev/null
 
 mkdir -p "$OUT/fw" "$OUT/t"
 cp tools/v1_native_warren.py "$OUT/t/"
-python3 tools/violet-vasm/v1-audi.py 16000 1.5 "$OUT/t/tone.audi" >/dev/null
+python3 tools/violet-vasm/v1-audi.py 16000 "${V1_TONE:-1.5}" "$OUT/t/tone.audi" >/dev/null
 cp "$NATIVE/out/18f6525/full.hex" "$OUT/fw/"
 WANT=$(python3 -c 'import binascii, sys; print("%04X" % binascii.crc_hqx(open(sys.argv[1], "rb").read()[16:], 0xFFFF))' "$OUT/t/tone.audi")
 [ "$(python3 -c 'import binascii; print("%04X" % binascii.crc_hqx(b"123456789", 0xFFFF))')" = 29B1 ] || fail "this Python's crc_hqx is not CRC-16/CCITT-FALSE"
@@ -59,7 +60,7 @@ podman rm -f "$WNAME" >/dev/null 2>&1 || true
 
 echo "== 2. compare"
 grep -q 'uart: oki: done' "$OUT/ours.log" || { grep 'uart:' "$OUT/ours.log" | tail -20; fail "the sound was not played ($OUT)"; }
-grep 'uart: sound: crc' "$OUT/ours.log" | sed -E 's/^\[ *[0-9]+ ms\] /   /'
+grep 'uart: oki: done\|uart: sound: crc' "$OUT/ours.log" | sed -E 's/^\[ *[0-9]+ ms\] /   /'
 SC=$(grep -ao '&sc=[0-9A-F]*' "$OUT/warren.log" | head -1 | cut -c5-)
 SP=$(grep -ao '&sp=[0-9A-F]*' "$OUT/warren.log" | head -1 | cut -c5-)
 echo "   the file's data: CRC $WANT; the poll after the sound: sp=$SP sc=$SC"

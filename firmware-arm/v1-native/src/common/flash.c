@@ -81,7 +81,8 @@ uint8_t flash_init(void)
  * bytes read back from the flash were the next thing never checked on the
  * rabbit. A read never crosses a page here, so the two opcodes give the
  * same bytes. sound.c reads the sound once more with 52 and reports both
- * (sc=). */
+ * (sc=). Lazare, the same evening: sc=B8BFB8BF0A69 for a file whose CRC is
+ * B8BF. 52 misreads on this chip at Fosc/4, E8 does not, and Lazare spoke. */
 #ifndef LOADER
 uint8_t flash_read_op = 0xE8;
 #define READ_OP flash_read_op

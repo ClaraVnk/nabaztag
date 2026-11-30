@@ -290,14 +290,19 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   40 ms after 45, ours had none), register 31 at 00 under an ADPCM sound
   (ours left the MIDI side on), milliseconds counted on TMR1 instead of
   10.92 ms ticks, and the volume never above Violet's programs' (register
-  63 at 06 or 03; the switch's two upper bands were the wrong way round).
+  63 at 03, the level Violet's firmware plays the Terrier's sounds at on
+  "normal"; the switch's two upper bands were the wrong way round).
   The sound switch is read once, at start-up.
   Lazare then gave exactly the pace foretold (`sp=0100E3000000E2008F`) and
   still noise: the bytes are checked next. The application reads the
   serial flash with Violet's opcode E8 (the loader keeps 52), and the poll
   after a sound carries `sc=`, the data's CRC from the network, from the
   read for the OKI and from a read with 52 (section 8);
-  `../emulator/tools/v1-sound-crc-proof.sh`.
+  `../emulator/tools/v1-sound-crc-proof.sh`. Lazare answered
+  `sc=B8BFB8BF0A69` for a file of B8BF: 52 misreads on this chip, E8 does
+  not, and with Violet's ADPCM2 coding Lazare spoke. The loader still
+  reads with 52, at its own Fosc/16: whether it misreads there too is not
+  measured, and its slot checks depend on it.
 - **Size** (section 2): the log's decimal routine without the division
   library, the flash address without 32-bit shifts, the configuration bits
   out of the application; the loader measured.
@@ -508,7 +513,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 |---|---|---|
 | `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
 | `va=` | 2 | the sound switch's raw reading |
-| `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as it was read from the serial flash for the OKI (opcode E8, before `OKI_SWAP_NIBBLES`), as read once more with the loader's opcode 52. All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
+| `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
 
 ## 9. Risks, and what the emulator could not establish
 

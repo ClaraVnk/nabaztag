@@ -13,19 +13,21 @@
 #      written since the reset must hold Violet's value when the tone
 #      starts (63, the volume, apart);
 #   3. on the modelled FIFO: no byte lost on a full FIFO, the FIFO empty no
-#      more often than with Violet's, and the sound as long as Violet's
-#      (10 %).
+#      more often than with Violet's, never leaner at a refill than
+#      Violet's, and the sound as long as its data (10 %).
 # The FIFO's depth is not known (no datasheet): OKI_FIFO overrides the 256
 # bytes assumed; the result must hold for any depth of 128 or more. PASS or
 # FAIL.
 #
 #   tools/v1-oki-timing.sh       from firmware-arm/emulator, on a machine with podman
 #
-# V1_PORT overrides the warren's port (28172).
+# V1_PORT overrides the warren's port (28172); V1_TONE the tone's length in
+# seconds (1.5; 5 is a spoken sentence's).
 set -eu
 cd "$(dirname "$0")/.."
 PORT=${V1_PORT:-28172}
 FIFO=${OKI_FIFO:-256}
+SECS=${V1_TONE:-1.5}
 OUT=$(mktemp -d)
 NATIVE=$(cd ../v1-native && pwd)
 DUMPS=$(cd ../v1-icsp/dumps && pwd)
@@ -38,7 +40,7 @@ podman run --rm -v "$NATIVE":/src:z -w /src v1native-toolchain sh -c 'make clean
 podman build -q -t nabaztag-v1-native -f v1/Containerfile .. >/dev/null
 podman build -q -t violet-vasm -f tools/violet-vasm/Containerfile ../.. >/dev/null
 
-python3 tools/violet-vasm/v1-audi.py 16000 1.5 "$OUT/test.audi" >/dev/null
+python3 tools/violet-vasm/v1-audi.py 16000 "$SECS" "$OUT/test.audi" >/dev/null
 podman run --rm \
   -v "$(cd tools/violet-vasm && pwd)/sound-test.vasm":/out/net/violet/platform/vasm/sound-test.vasm:ro,z \
   -v "$OUT/test.audi":/out/net/violet/platform/vasm/audio/test.audi:ro,z \
@@ -54,7 +56,7 @@ trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 sleep 2
 # shellcheck disable=SC2086
 podman run --rm --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
-  --warren 127.0.0.1 --port80 "$PORT" --hex /d/violet-v1-1.4b.hex --flash-chip 081 --seconds 20 $TRACE \
+  --warren 127.0.0.1 --port80 "$PORT" --hex /d/violet-v1-1.4b.hex --flash-chip 081 --seconds 30 $TRACE \
   > "$OUT/violet.log" 2>&1 || true
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
 
@@ -75,7 +77,7 @@ open(sys.argv[2], "wb").write(sf)
 PYEOF
 # shellcheck disable=SC2086
 podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
-  --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --seconds 14 --slider ${V1_SLIDER:-2} $TRACE \
+  --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --seconds 24 --slider ${V1_SLIDER:-2} $TRACE \
   > "$OUT/ours.log" 2>&1 || true
 
 echo "== 3. compare"
@@ -150,6 +152,7 @@ num() { fifo "$1" | sed -E "s/.*$2.*/\\1/"; }
 V_LOST=$(num "$OUT/violet.log" ' ([0-9]+) lost'); O_LOST=$(num "$OUT/ours.log" ' ([0-9]+) lost')
 V_DRY=$(num "$OUT/violet.log" 'empty ([0-9]+) time'); O_DRY=$(num "$OUT/ours.log" 'empty ([0-9]+) time')
 V_MS=$(num "$OUT/violet.log" ' ([0-9]+) ms from'); O_MS=$(num "$OUT/ours.log" ' ([0-9]+) ms from')
+V_LOW=$(num "$OUT/violet.log" ' ([0-9]+) bytes left'); O_LOW=$(num "$OUT/ours.log" ' ([0-9]+) bytes left')
 [ -n "$V_MS" ] || fail "Violet never stopped the tone ($OUT/violet.log)"
 [ -n "$O_MS" ] || fail "our firmware never stopped the tone ($OUT/ours.log)"
 grep 'uart: oki: done' "$OUT/ours.log" | tail -1 | strip | sed 's/^/   ours says: /'
@@ -165,6 +168,11 @@ echo "   ours: register 63 (attenuation) <- $O_ATT with the switch on loud"
 [ "$V_LOST" = 0 ] || fail "Violet's own firmware loses bytes on this FIFO model: the model is wrong ($OUT)"
 [ "$O_LOST" = 0 ] || fail "our firmware writes $O_LOST bytes to a full FIFO"
 [ "$O_DRY" -le "$V_DRY" ] || fail "our firmware lets the FIFO run empty $O_DRY times, Violet's $V_DRY"
-D=$((O_MS - V_MS)); [ "$D" -ge 0 ] || D=$((-D))
-[ $((D * 10)) -le "$V_MS" ] || fail "the tone lasts $O_MS ms with ours, $V_MS ms with Violet's"
-echo "PASS v1-oki-timing: same bus, clocks, boot table with its pauses and registers at the start as Violet's 1.4b; FIFO of $FIFO: nothing lost, empty $O_DRY time(s) (Violet's $V_DRY), $O_MS ms (Violet's $V_MS) ($OUT)"
+[ "$O_LOW" -ge "$V_LOW" ] || fail "our leanest refill finds $O_LOW bytes in the FIFO, Violet's $V_LOW"
+# The length the chip's rate gives: 8000 bytes a second at 16 kHz. Violet's
+# own firmware is not the measure here: on a 5 s sound it lets this FIFO
+# run empty while it polls (2026-11-30: 8 times, 7.1 s for 5).
+WANT_MS=$(($(python3 -c "import os, sys; print((os.path.getsize(sys.argv[1]) - 16) // 8)" "$OUT/test.audi")))
+D=$((O_MS - WANT_MS)); [ "$D" -ge 0 ] || D=$((-D))
+[ $((D * 10)) -le "$WANT_MS" ] || fail "the tone lasts $O_MS ms with ours, $WANT_MS ms of data (Violet's: $V_MS ms)"
+echo "PASS v1-oki-timing: same bus, clocks, boot table with its pauses and registers at the start as Violet's 1.4b; FIFO of $FIFO: nothing lost, empty $O_DRY time(s) (Violet's $V_DRY), $O_LOW bytes left at the leanest refill (Violet's $V_LOW), $O_MS ms (Violet's $V_MS) ($OUT)"

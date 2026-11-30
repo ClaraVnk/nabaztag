@@ -1956,6 +1956,42 @@ cd firmware-arm/emulator && tools/v1-sound-crc-proof.sh   # dev VM, ~4 min, PASS
 # whole of the real part, and stays an option.
 ```
 
+**Lazare speaks; a crackle left (2026-11-30, 05fe4ae).** The tone:
+`sp=0100E3000000B6008E&va=F2&sc=B8BFB8BF0A69`, the file's CRC being B8BF:
+the network and the E8 read are right, the 52 read is wrong. Opcode 52
+misreads on this AT45DB081B at Fosc/4; E8, Violet's, was the fix. With
+the page's "ADPCM2 de Violet" coding Lazare speaks; both Dialogic orders
+stay noise: the chip decodes ADPCM2. Left: an "old radio" crackle that
+Violet's firmware does not have on the same rabbit. Checked for it:
+
+- the pace. 182 waits of 227 with the CRC in the burst loop, 226 without:
+  the 45 bursts that did not wait are the ones after each page's short
+  burst, not a FIFO near empty. On the modelled FIFO (`--oki-fifo 256`,
+  the leanest refill once it has been half full) ours is never below
+  Violet's, for 1.5 s and for 5 s, and Violet's own firmware is the one
+  that lets it run empty on 5 s (while it polls: 8 times, 7.1 s for 5).
+  The CRCs are computed after the sound now all the same;
+- what else runs under a sound. Nothing in ours: `oki_play` does not
+  return before the end, no poll, no card traffic, and there is no
+  interrupt in either firmware. Violet's keeps everything running and
+  refills from its main loop and its wait loops (0x0664 called from
+  0x0D4E, 0x59DA, 0xB3BC, 0xB422);
+- the data. No transform in ours (`OKI_SWAP_NIBBLES` is not in
+  `build-rabbit.sh`); of the 16-byte header both firmwares read byte 8
+  only;
+- the volume, the one difference found: the Terrier's program for Violet's
+  firmware plays with no VOL, so the jingle's level stays, register 63 at
+  03 on "normal"; ours played at 06. Now 03.
+
+Not aligned, and a difference still: Violet's chip has played its MIDI
+start-up jingle (0x5FDE, 115 bytes of score at 0x0FD6) before any sound;
+ours never sends it one.
+
+```sh
+cd firmware-arm/emulator && V1_TONE=5 tools/v1-oki-timing.sh    # and without V1_TONE: 1.5 s
+V1_TONE=5 tools/v1-sound-crc-proof.sh                           # the same over the network path
+```
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned

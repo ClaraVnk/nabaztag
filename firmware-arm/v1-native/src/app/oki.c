@@ -104,7 +104,12 @@ static void oki_ms(uint8_t ms)
  * Lazare, whose switch reads raw FD/FE in every position and was taken for
  * "loud" (input.c had Violet's two upper bands the wrong way round): Clara,
  * 2026-11-30, "painfully loud". */
-static const __code uint8_t att[3] = { 0x0F, 0x06, 0x03 };
+/* 2026-11-30, later: the Terrier's program for a v1 plays with no VOL of
+ * its own, so under Violet's firmware a sound keeps the start-up jingle's
+ * volume: C8 on "normal", register 63 at 03 (0x5FFA). That is what Clara
+ * hears from Violet's on Lazare and finds cleaner than ours at 06: both
+ * positions are 03 now, and 00 (the jingle's "loud") stays out. */
+static const __code uint8_t att[3] = { 0x0F, 0x03, 0x03 };
 static uint8_t oki_level;       /* the switch at the last start: 0 silent, 1 normal, 2 loud */
 
 void oki_init(void)
@@ -146,7 +151,7 @@ void oki_init(void)
 }
 
 /* CRC-16/CCITT-FALSE, a byte at a time (board.h). */
-uint16_t crc_v, snd_crc_oki;
+uint16_t crc_v;
 void crc_add(uint8_t b)
 {
   crc_v = (crc_v >> 8) | (crc_v << 8);
@@ -173,7 +178,7 @@ uint16_t oki_waits, oki_ticks;
 void oki_play(uint16_t page, uint32_t length)
 {
   uint8_t  buf[64], n, i, rate;
-  uint16_t off = 16, crc = 0xFFFF;
+  uint16_t off = 16;
   /* The switch on silent is the rabbit's silent mode: nothing plays
    * (Clara, 2026-11-25: "le mode silencieux de lazare (matériel) est
    * ignoré"). */
@@ -196,9 +201,6 @@ void oki_play(uint16_t page, uint32_t length)
     flash_read(page, off, buf, n);
     off += n; length -= n;
     if(off == flash_page_size) { off = 0; page++; }
-    /* The bytes this burst will carry, as the flash gave them (before
-     * OKI_SWAP_NIBBLES), into the CRC of sc=; outside the chip select. */
-    crc_v = crc; for(i = 0; i < n; i++) crc_add(buf[i]); crc = crc_v;
     /* Room in the FIFO: the OKI's IRQ line, RB2, high. Violet's 1.4b polls
      * that pin before each burst (0x0776 -> 0x2292: btfsc PORTB,2) and
      * reads register 0x06 only once everything is sent, to stop when its
@@ -230,7 +232,6 @@ void oki_play(uint16_t page, uint32_t length)
   { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); } }
   oki_ticks = ticks() - oki_ticks;
   oki_wr(0x45, 0x00); oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);    /* Violet's stop, 0x21CA */
-  snd_crc_oki = crc;
   oki_last = 1;
   log_s("oki: done, "); log_dec(oki_bursts); log_s(" bursts, "); log_dec(oki_waits);
   log_s(" waited, "); log_dec(oki_ticks); log_line(" ticks");

@@ -20,7 +20,28 @@ static uint8_t  want = 0xFF;                    /* the index offered, 0xFF none 
 static uint8_t  fetching;
 static uint32_t length, got;
 static uint16_t fill, pg;
-uint16_t snd_crc_net, snd_crc_52;
+uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+
+/* The fetched sound's data read again from the serial flash with one read
+ * opcode, into the CRC of sc=. After the sound, never under it: the CRC
+ * in the burst loop (05fe4ae) took its time between two refills. */
+static uint16_t sound_crc(uint8_t op)
+{
+  uint16_t p = PG_SND_DL, off = 16, k, n;
+  uint32_t left = length - 16;
+  flash_read_op = op;
+  crc_v = 0xFFFF;
+  while(left) {
+    n = flash_page_size - off;
+    if(left < n) n = (uint16_t)left;
+    flash_read(p++, off, xfer_page, n);
+    for(k = 0; k < n; k++) crc_add(xfer_page[k]);
+    left -= n; off = 0;
+    clrwdt();
+  }
+  flash_read_op = 0xE8;
+  return crc_v;
+}
 
 void sound_offer(uint8_t index, uint32_t len)
 {
@@ -58,25 +79,11 @@ void sound_end(uint8_t complete)
   }
   log_line("sound: in, playing");
   oki_play(PG_SND_DL, length - 16);
-  /* The same bytes once more, read with the loader's opcode 52: if the
-   * two reads disagree on the rabbit, sc= says which one the network's
-   * CRC sides with. */
-  {
-    uint16_t p = PG_SND_DL, off = 16, k, n;
-    uint32_t left = length - 16;
-    flash_read_op = 0x52;
-    crc_v = 0xFFFF;
-    while(left) {
-      n = flash_page_size - off;
-      if(left < n) n = (uint16_t)left;
-      flash_read(p++, off, xfer_page, n);
-      for(k = 0; k < n; k++) crc_add(xfer_page[k]);
-      left -= n; off = 0;
-      clrwdt();
-    }
-    snd_crc_52 = crc_v;
-    flash_read_op = 0xE8;
-  }
+  /* The same pages once more with E8, the opcode they were played with,
+   * and with the loader's 52 (which misread on Lazare, 2026-11-30:
+   * sc=B8BFB8BF0A69 for a file of B8BF). */
+  snd_crc_oki = sound_crc(0xE8);
+  snd_crc_52 = sound_crc(0x52);
   log_s("sound: crc net "); log_hex8((uint8_t)(snd_crc_net >> 8)); log_hex8((uint8_t)snd_crc_net);
   log_s(" oki "); log_hex8((uint8_t)(snd_crc_oki >> 8)); log_hex8((uint8_t)snd_crc_oki);
   log_s(" 52 "); log_hex8((uint8_t)(snd_crc_52 >> 8)); log_hex8((uint8_t)snd_crc_52); log_nl();

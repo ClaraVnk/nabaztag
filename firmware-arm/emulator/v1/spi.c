@@ -179,6 +179,8 @@ static unsigned fifo_depth, fifo_level;
 static uint64_t fifo_at, fifo_start;
 static unsigned long fifo_in, fifo_lost, fifo_dry;
 static int fifo_fed;
+static unsigned fifo_low;                /* the least it held when a refill came, once it had been half full */
+static int fifo_primed;
 
 void spi_oki_fifo(unsigned depth) { fifo_depth = depth; }
 
@@ -237,6 +239,8 @@ static uint8_t oki_byte(uint8_t in)
   if(oki_n <= 65) snprintf(oki_hex + 2 * (oki_n - 2), 3, "%02X", in);
   oki_bytes++;
   if(fifo_depth && oki_reg == 0x01) {
+    if(fifo_level > fifo_depth / 2) fifo_primed = 1;
+    if(oki_n == 2 && fifo_primed && fifo_level < fifo_low) fifo_low = fifo_level;
     fifo_in++; fifo_fed = 1;
     if(fifo_level >= fifo_depth) fifo_lost++; else fifo_level++;
   }
@@ -277,11 +281,11 @@ static void oki_release(void)
     if(fifo_depth && oki_reg == 0x33) {
       if((oki_first & 1) && !(oki_regs[0x33] & 1)) {
         fifo_level = 0; fifo_fed = 0; fifo_at = fifo_start = B.pic.cycles;
-        fifo_in = fifo_lost = fifo_dry = 0;
+        fifo_in = fifo_lost = fifo_dry = 0; fifo_low = fifo_depth; fifo_primed = 0;
       }
       if(!(oki_first & 1) && (oki_regs[0x33] & 1))
-        board_log("oki: fifo of %u: %lu bytes in, %lu lost on a full fifo, empty %lu time(s), %lu ms from start to stop",
-                  fifo_depth, fifo_in, fifo_lost, fifo_dry, us(B.pic.cycles - fifo_start) / 1000);
+        board_log("oki: fifo of %u: %lu bytes in, %lu lost on a full fifo, empty %lu time(s), %lu ms from start to stop, %u bytes left at the leanest refill",
+                  fifo_depth, fifo_in, fifo_lost, fifo_dry, us(B.pic.cycles - fifo_start) / 1000, fifo_low);
     }
     oki_regs[oki_reg] = oki_first;
     oki_set[oki_reg] = 1;
