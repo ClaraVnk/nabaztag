@@ -282,6 +282,7 @@ extern uint16_t polls_answered;
 extern uint8_t  boot_rcon;                 /* RCON at this start: rc= on the first poll */
 extern uint8_t  oki_last;                  /* the last sound: sp= on the next poll (oki.c) */
 extern uint16_t oki_bursts, oki_stalls;
+extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
 void    oki_init(void);

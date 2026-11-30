@@ -100,7 +100,7 @@ need "$L" 'uart: oki: done' "the OKI did not finish the fetched sound"
 # outcome on the next poll (sp=01: played to the end; the emulator's FIFO
 # always has room, so no stall), and the start's cause on the first poll.
 need "$OUT/warren.log" '&sp=01' "the sound's outcome was not reported (sp=01)"
-grep -aqE '&sp=01[0-9A-F]{4}0000' "$OUT/warren.log" || fail "the sound's report has stalls, or no bursts, in the emulator"
+grep -aqE '&sp=01[0-9A-F]{4}0000[0-9A-F]{8}' "$OUT/warren.log" || fail "the sound's report has stalls, or no bursts, in the emulator"
 need "$OUT/warren.log" 'st=00&tc=00000000&vl=01&rc=' "the start's cause was not reported on the first poll (rc=)"
 # Frame 14: asleep, the LEDs off; frame 15: the settings, taken at the next boot.
 need "$L" 'uart: leds: ordered 0000' "frame 14 did not put the LEDs out"

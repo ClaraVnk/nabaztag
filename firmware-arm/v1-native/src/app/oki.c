@@ -86,6 +86,10 @@ void oki_init(void)
  * sent, and how many found the FIFO never saying "room" (a time-out). */
 uint8_t  oki_last;
 uint16_t oki_bursts, oki_stalls;
+/* The pace, measured (2026-11-30: 0 stalls and still noise): bursts that
+ * found the IRQ line low and waited, and the play's length in ticks of
+ * 10.92 ms (the tone is 1.5 s: about 137 ticks if the FIFO sets the pace). */
+uint16_t oki_waits, oki_ticks;
 
 /* An "Audi" file in the serial flash from page `page`: 16-byte header (byte
  * 8 gives the rate), the ADPCM from offset 16, `length` data bytes. */
@@ -108,7 +112,7 @@ void oki_play(uint16_t page, uint32_t length)
     oki_wr(0x31, 0x00); oki_wr(0x29, 0x00);
     oki_wr(0x31, 0x01); delay_ms(10); oki_wr(0x29, 0x02);
     lvl = input_volume_read();
-    oki_bursts = 0; oki_stalls = 0;
+    oki_bursts = 0; oki_stalls = 0; oki_waits = 0; oki_ticks = 0;
     if(lvl == 0) {
       oki_wr(0x29, 0x00); oki_wr(0x31, 0x00);
       log_line("oki: silent (sound switch)"); oki_last = 2; return;
@@ -118,6 +122,7 @@ void oki_play(uint16_t page, uint32_t length)
   flash_read(page, 8, &rate, 1);
   rate = rate == 0x1F ? 3 : rate == 0x7D ? 7 : 6;
   log_s("oki: play "); log_dec((uint16_t)length); log_s(" B rate "); log_dec(rate); log_nl();
+  oki_ticks = ticks();
   oki_wr(0x45, 0x01); oki_wr(0x35, rate); oki_wr(0x29, 0x01); oki_wr(0x33, 0x01);
   delay_ms(10);
   while(length) {
@@ -134,8 +139,10 @@ void oki_play(uint16_t page, uint32_t length)
      * Ours waited for that bit before every burst: once the reads were
      * right (SMP, 2026-11-30) the FIFO ran dry between bursts and Lazare
      * played a loud robot, then noise. */
-    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) clrwdt();
+    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); }
+      if(k) oki_waits++;
       if(k == 50000) oki_stalls++; }
+    timer_poll();
     oki_bursts++;
     oki_wr(0x29, 0x00);
     OKI_SEL();
@@ -153,7 +160,8 @@ void oki_play(uint16_t page, uint32_t length)
   }
   /* The tail still in the FIFO plays out: stop when register 0x06 bit 0
    * says the chip is done, as Violet does, not on the last byte sent. */
-  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) clrwdt(); }
+  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); } }
+  oki_ticks = ticks() - oki_ticks;
   oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);
   oki_last = 1;
   log_line("oki: done");
