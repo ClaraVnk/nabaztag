@@ -2005,6 +2005,30 @@ cd firmware-arm/emulator && tools/v1-loader-proof.sh                 # dev VM, P
 V1_EMU_ARGS=--mssp-strict tools/v1-loader-proof.sh                   # the same, BF cleared by a read only
 ```
 
+**Violet's firmware and a long sound: 62 KB at most (2026-11-30).** The
+Advent door is a 120 KB tune (15 s) then a 50 KB line, each in its own
+program frame. On the emulator, Violet's 1.4b (AT45DB081B) and 2.0b
+(AT45DB161) alike:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet-door-proof.sh             # the door as it is: FAIL, the tune never starts
+V1_TUNE=7.75 V1_LINE=1 V1_HOLD=3 tools/v1-violet-door-proof.sh        # a tune that fits, the line three polls later
+# sound in the frame   taken and played whole
+#   12 016 B           yes        30 016 B   yes
+#   60 016 B           yes        62 016 B   yes
+#   64 016 B           no         65 016 B, 65 456 B, 65 536 B, 70 016 B, 100 016 B, 120 416 B: no
+```
+
+A frame that is too long is downloaded whole (33 s for 120 KB), not taken
+(the next poll still says `tc=00000000`), and downloaded again at every
+poll, for ever. The limit is between 62 056 and 64 056 bytes of frame, not
+65 536. A second thing: a program with transition 1 takes over at once,
+so a line handed at the next poll (V1_HOLD=0) cuts the tune where it is
+(60 KB: 1.1 s of 7.5 played on 1.4b, 1.8 s on 2.0b); left three polls
+(V1_HOLD=3) both play whole. The frames are sound-test.vasm's bytecode
+with each sound (`violet-vasm/door-frames.py`), not the Terrier's
+PROGRAM_PLAY.
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned
