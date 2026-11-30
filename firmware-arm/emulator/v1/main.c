@@ -10,6 +10,7 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
+ *         [--mssp-strict]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -194,6 +195,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--trace-oki")) B.trace_oki = 1;
     else if(!strcmp(argv[i], "--trace-oki-time")) B.trace_oki_time = 1;
     else if(!strcmp(argv[i], "--trace-clocks")) B.trace_clocks = 1;
+    else if(!strcmp(argv[i], "--mssp-strict")) B.mssp_strict = 1;
     else if(!strcmp(argv[i], "--oki-fifo") && i + 1 < argc) spi_oki_fifo((unsigned)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--pic-flash") && i + 1 < argc) pic_flash_path = argv[++i];
     else if(!strcmp(argv[i], "--pic") && i + 1 < argc) {
@@ -262,6 +264,9 @@ int main(int argc, char **argv)
               B.pic.audit_escapes);
   if(want_hot) report_hot();
   spi_oki_report();
+  if(B.mssp_strict || B.trace_clocks)
+    board_log("spi: %lu bytes sent, %lu of them with the last byte unread (BF still set)%s", B.spi_bytes, B.spi_stale,
+              B.mssp_strict ? ", strict BF" : "");
   if(B.flash_erases || B.flash_writes)
     board_log("pic flash: %u rows erased, %u blocks of %u written", B.flash_erases, B.flash_writes, B.pic.write_block);
   pic_flash_save();

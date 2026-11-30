@@ -46,6 +46,9 @@ struct board {
   int      oki_power;                  /* the OKI's register 31 bit 0: the sound side on */
   /* MSSP: a byte takes eight SCK periods (board.c), BF comes when it is out */
   int      spi_busy;
+  int      mssp_strict;                /* --mssp-strict: only a read of SSPBUF clears BF */
+  int      spi_unread;                 /* a byte came in and SSPBUF was not read since */
+  unsigned long spi_bytes, spi_stale;  /* bytes sent; those started with the last one unread */
   uint8_t  spi_in;
   uint64_t spi_done_at;
   /* --trace-clocks: the SPI and PWM registers, logged when they change */

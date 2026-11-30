@@ -215,7 +215,7 @@ static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
     case SFR_TMR2: return B.tmr2;
     case SFR_PIR1: return (uint8_t)(pic->ram[a] | 0x10);         /* TXIF: always room */
     case SFR_TXSTA1: return (uint8_t)(pic->ram[a] | 0x02);       /* TRMT */
-    case SFR_SSPBUF: pic->ram[SFR_SSPSTAT] &= (uint8_t)~1; return pic->ram[a];
+    case SFR_SSPBUF: pic->ram[SFR_SSPSTAT] &= (uint8_t)~1; B.spi_unread = 0; return pic->ram[a];
   }
   return pic->ram[a];
 }
@@ -305,18 +305,27 @@ static void sfr_write(struct pic18 *pic, uint16_t a, uint8_t v)
     /* A byte takes eight SCK periods, and BF and SSPIF come when it is out
      * (2026-11-30: it was done at once, so a bus at Fosc/16 and one at
      * Fosc/4 gave the same log, and the pace of a burst could not be
-     * compared). BF falls when the byte starts: Violet's 1.4b writes
-     * through 0x1D40 (movwf SSPBUF, wait for BF, no read) and reads through
-     * 0x1D4C; on a BF left set by the last write its flash reads would
-     * come one byte late, and on the rabbit they do not. A write while a
-     * byte is on the wire is refused, WCOL. */
+     * compared). A write while a byte is on the wire is refused, WCOL.
+     *
+     * BF: on the part only a read of SSPBUF clears it (DS39612 15.3), so a
+     * routine that writes, waits for BF and does not read finds BF still
+     * set at its next write and does not wait at all. That is --mssp-strict,
+     * and every such write is counted either way (spi_stale). By default
+     * BF also falls when a byte starts: Violet's 1.4b writes through
+     * 0x1D40 (movwf SSPBUF, wait for BF, no read) and reads through 0x1D4C
+     * (clrf SSPBUF, wait, read), and under the strict rule its flash reads
+     * come one byte late here and it never reaches its card, which it does
+     * on the rabbit: something of the real timing (its calls are exactly
+     * eight cycles apart at Fosc/4) is not in this model. */
     case SFR_SSPBUF:
       pic->ram[SFR_SSPBUF] = B.spi_in;
       if(B.spi_busy) { pic->ram[SFR_SSPCON1] |= 0x80; board_log("spi: write collision (pc %05X)", pic->pc); return; }
+      B.spi_bytes++;
+      if(B.spi_unread) B.spi_stale++;
       B.spi_in = spi_transfer(v);
       B.spi_busy = 1;
       B.spi_done_at = pic->cycles + 8u * board_sck_cycles();
-      pic->ram[SFR_SSPSTAT] &= (uint8_t)~1;
+      if(!B.mssp_strict) pic->ram[SFR_SSPSTAT] &= (uint8_t)~1;
       return;
     case SFR_ADCON0:
       if(v & 0x02) {                        /* GO: done at once */
@@ -365,6 +374,7 @@ void board_step(void)
     B.pic.ram[SFR_SSPBUF] = B.spi_in;
     B.pic.ram[SFR_SSPSTAT] |= 1;          /* BF */
     B.pic.ram[SFR_PIR1] |= 0x08;          /* SSPIF */
+    B.spi_unread = 1;
   }
   spi_oki_tick();
   if(B.read_pending) {

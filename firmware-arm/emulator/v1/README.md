@@ -79,6 +79,7 @@ Read in the process, against what the sources said:
 | `--trace-flash`, `--trace-oki` | every PIC flash erase and write; the OKI's registers with every byte of a data burst |
 | `--trace-clocks` | SSPSTAT (SMP, CKE), SSPCON1, T2CON, PR2, CCP1CON and CCPR1L each time one changes, decoded (SCK rate, the PWM on RC2 and its duty), with the cycle and the PC |
 | `--trace-oki-time` | the bus at each OKI chip select when it changes (SCK, SMP, CKE, CKP, the clock on RC2); a pause of 0.5 ms or more before a register write; each data burst in microseconds (start, length, time since the last); every register written since the reset when a sound starts |
+| `--mssp-strict` | only a read of SSPBUF clears BF, as the datasheet says (DS39612 15.3); by default BF also falls when a byte starts. Violet's 1.4b writes without reading (0x1D40) and under the strict rule never reaches its card here, which it does on the rabbit; the native firmware reads after every byte and runs the same under both. At exit, with this or `--trace-clocks`: the bytes sent, and how many were started with the last one unread |
 | `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
@@ -124,6 +125,13 @@ playing noise with equal registers and bytes): the SPI bus and the clock
 the OKI is driven with, the boot table's pauses, every register the chip
 holds when the tone starts, and the pace on the modelled FIFO, the native
 firmware against Violet's 1.4b.
+
+`../tools/v1-sound-crc-proof.sh`: a sound's bytes from the server to the
+OKI (2026-11-30, Lazare still playing noise with the pace, the bus and the
+registers Violet's): fetched as frame 13's sound and played under
+`--mssp-strict`, the poll's `sc=` three times the file's CRC, the OKI's
+bytes and the serial flash's equal to the file, no byte sent on a BF left
+set.
 
 The MSSP takes its time since then: a byte lasts eight SCK periods at the
 rate SSPCON1 sets, BF falls when it starts and rises when it is out, a
