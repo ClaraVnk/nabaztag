@@ -51,7 +51,7 @@ emu() {
 # a broadcast reply.
 # A click at 60 s, a long press at 75 s, the right ear (0) turned 4 holes
 # by hand at 95 s: the button and the ears by hand go to sd=.
-# The sound switch on loud (2), a three-position slider read at the sound.
+# The sound switch on loud (2), a three-position slider read at start-up.
 emu --seconds 135 --bcast-deaf --slider 2 --press 60 0.2 --press 75 2 --hand 0 4 95 > "$OUT/run1.log" 2>&1 || true   # several 40-second network reports
 emu --seconds 6 > "$OUT/run2.log" 2>&1 || true
 # No access point at all (Lazare at blue, 2026-11-24/25): after 30 s the
@@ -119,14 +119,15 @@ need "$L" 'leds: .....#..#..#..#.' "the connection's progress does not light the
 # Frame 16 (--rest 6): the base breathes cyan, the owner's colour.
 need "$L" 'uart: leds: rest 06' "frame 16 did not set the base's colour"
 need "$L" 'leds: .............##.' "at rest, not the bottom LED alone in the colour of frame 16"
-# The sound switch (a three-position slider on AN0, fed by the sound side):
-# normal before the first sound (vl=01, the EEPROM's default), read at the
-# sound as loud (raw F0, va=F0), then reported loud (vl=02); on silent, the
-# sound is not played (sp=02) and the state is silent (vl=00).
-need "$OUT/warren.log" '&vl=01' "the sound state is not reported as normal before any sound (vl=01)"
-need "$L" 'uart: input: sound switch 2 (raw f0)' "the switch was not read as loud at the sound"
-need "$OUT/warren.log" '&va=F0' "the switch's raw reading was not reported (va=F0)"
-need "$OUT/warren.log" '&vl=02' "the sound state is not reported as loud after the sound (vl=02)"
+# The sound switch (a three-position slider on AN0, fed by the sound side),
+# read once at start-up as Violet's 1.4b reads it for its jingle (since
+# 2026-11-30: the power-up it needs is the MIDI side's and is not left on
+# under a sound): on loud it reads in Violet's middle band (raw 80, va=80)
+# and is reported loud (vl=02); on silent, the sound is not played (sp=02)
+# and the state is silent (vl=00).
+need "$L" 'uart: input: sound switch 2 (raw 80)' "the switch was not read as loud at start-up"
+need "$OUT/warren.log" '&va=80' "the switch's raw reading was not reported (va=80)"
+need "$OUT/warren.log" '&vl=02' "the sound state is not reported as loud (vl=02)"
 need "$OUT/run4.log" 'uart: oki: silent (sound switch)' "on silent, the sound was played"
 need "$OUT/warren.log" '&sp=02' "on silent, the outcome was not reported (sp=02)"
 need "$OUT/warren.log" '&vl=00' "on silent, the state is not reported (vl=00)"

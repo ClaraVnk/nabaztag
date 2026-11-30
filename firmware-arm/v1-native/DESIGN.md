@@ -29,7 +29,7 @@ are the emulator's, with the PIC's cycle count as its clock):
 | Serial flash | AT45DB081B recognised by its density bits, page 0 written and read back, the boot counter at 2 on the second run |
 | Loader (phase 2) | slot A seeded in 10.1 s, an update downloaded in 1.3 s, verified in 9.9 s, 3 472 blocks written and read back in 0.8 s, the new image polling 14 s after its download; twelve power cuts, a bad key, a corrupt row, a corrupt slot and a crashing image all end on a polling rabbit (section 7.5). With the hash in assembly (2026-11-25): seeded in 5.7 s, verified in 5.4 s |
 | SHA-256 on the PIC (2026-11-25) | FIPS 180-4's "abc", the 448-bit message, the million 'a' and the empty message, RFC 4231's HMAC cases 1-5: all equal to Python's on the emulated PIC; 12 034 µs per 64-byte block (`../emulator/tools/v1-sha-proof.sh`) |
-| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`) |
+| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`). 2026-11-30: the bus (SCK 6 MHz, SMP 1, CKE 1, CKP 0), the 6 MHz clock on RC2, the boot table's pauses and the 21 registers at the tone's start equal to Violet's; on a modelled FIFO nothing lost, 1 510 ms for the 1.5 s tone (`../emulator/tools/v1-oki-timing.sh`) |
 
 ## 1. Prior art, read first
 
@@ -275,13 +275,23 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   10 in the poll's answer, `GET /vl/v1/fw`, the image streamed into the
   other slot a page at a time, the header page last, then `reset`.
 - **The OKI path** (`src/app/oki.c`, `../emulator/tools/v1-audio-proof.sh`):
-  Violet's boot table (22 register writes, measured on its bus log), its
+  Violet's boot table (19 register writes, then the MIDI side off:
+  45, 31, 29; measured on its bus log), its
   start sequence (45, 35 rate, 29, 33), bursts of up to 64 bytes into
   register 01 with 29 toggled around each, 33/29 to 0 at the end; an Audi
   file played from the serial flash's sound region behind a directory
   page. The data bytes reach the chip exactly as Violet's do (compared
   byte for byte, 12 000 of them); `OKI_SWAP_NIBBLES` swaps them for the
   test on the real rabbit.
+  Since 2026-11-30 (Lazare played every sound as noise, Violet's 1.4b on
+  the same rabbit did not) the chip is also driven as Violet drives it,
+  compared by `../emulator/tools/v1-oki-timing.sh`: the bus at Fosc/4
+  (6 MHz, ours was Fosc/16), the boot table's two pauses (2 ms after 41,
+  40 ms after 45, ours had none), register 31 at 00 under an ADPCM sound
+  (ours left the MIDI side on), milliseconds counted on TMR1 instead of
+  10.92 ms ticks, and the volume never above Violet's programs' (register
+  63 at 06 or 03; the switch's two upper bands were the wrong way round).
+  The sound switch is read once, at start-up.
 - **Size** (section 2): the log's decimal routine without the division
   library, the flash address without 32-bit shifts, the configuration bits
   out of the application; the loader measured.

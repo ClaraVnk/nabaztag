@@ -104,6 +104,21 @@ rate (`tools/v1-study.sh ... sound`).
 duty 2/4: a square wave at Fosc/4 = **6 MHz** with the HS crystal (0x69A4
 `movlw 0` before `call 0x25E0`; 1.4b 0x639E). Both firmwares.
 
+**The bus, the table's pauses, the two sides (read 2026-11-30).** The MSSP
+is a master at Fosc/4, 6 MHz, CKE 1, CKP 0 (0x6388-0x639A: SSPCON1 = 0x20),
+with SMP 1 except around the serial flash's chip select. The boot table
+(0x1F48, 19 pairs from 0x2CA) pauses 2 ms after its ninth pair (41 <- 00)
+and 40 ms after its eleventh (45 <- 00). 0x1FE4 (45, 31 <- 01, 10 ms,
+29 <- 02) is the **MIDI** side's start (from 0x03BC and the start-up
+jingle 0x5FDE) and 0x200A its stop (45, 31, 29 <- 00); the ADPCM's are
+0x217E and 0x21CA, and an ADPCM sound plays with register 31 at 00. The
+volume a program sets is the high byte of VOL x MVOL (0x0110), written as
+(0xFF - volume) >> 4 to 0x63 (0x1FBC). The sound switch (0x5A4C): AN0
+below 0x40 is 0 (silent), below 0xC0 is **2** (the jingle's 0xFF), else
+**1** (0xC8): `cpfslt` skips the `retlw 1`. The jingle reads it after
+0x1FE4; the VM's input poll (0x0EAA, 0x0EDC) reads it with no power-up of
+its own.
+
 **The container.** The sound is a file of the program frame (`/name file
 x.audi` in Violet's assembler puts it after the bytecode with a directory of
 4-byte ends; `WAVPLAY rN` plays file N). The firmware reads the directory

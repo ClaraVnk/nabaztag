@@ -84,8 +84,10 @@ static void pic_flash_save(void)
  * Lazare showed (00 in every position at rest) and Violet's 1.4b implies
  * (it reads the switch only after the chip's power-up). --slider POS sets
  * the position from the start (1 by default), --slider-at SECONDS POS moves
- * it; the readings are Violet's three bands (ADRESH < 0x40, < 0xC0, else). */
-static const uint16_t slider_adc[3] = { 0x10 << 2, 0x80 << 2, 0xF0 << 2 };
+ * it; the readings are Violet's three bands (0x5A4C: ADRESH < 0x40 silent,
+ * < 0xC0 loud, else normal -- normal and loud were the other way round here
+ * until 2026-11-30, as in the native firmware). */
+static const uint16_t slider_adc[3] = { 0x10 << 2, 0xF0 << 2, 0x80 << 2 };
 static int slider = 1, slider_moves;
 static struct { uint64_t at; int pos; } slider_move[4];
 

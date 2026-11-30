@@ -1887,6 +1887,41 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
+**The sound as noise on Lazare: what the register log did not show (2026-11-30).**
+Our firmware played every encoding of the test tone as a loud robot noise,
+then scrambled radio, where Violet's 1.4b, on the same rabbit, plays its
+jingle and speaks. `v1-audio-proof.sh` said the two were equal: it compares
+the tone's start registers and its data bytes, and they are. The emulator
+now also says how the chip is driven (`--trace-clocks`, `--trace-oki-time`,
+`--oki-fifo`: `firmware-arm/emulator/v1/README.md`), and
+`v1-oki-timing.sh` compares the two firmwares on it:
+
+```sh
+cd firmware-arm/emulator && tools/v1-oki-timing.sh       # dev VM, ~3 min, PASS/FAIL
+OKI_FIFO=128 tools/v1-oki-timing.sh                      # another depth for the modelled FIFO (256 by default)
+# Before the fix (af1639e), Violet's | ours:
+#   SSPCON1 20 | 21: the bus at 6000 kHz | 1500 kHz (SMP, CKE, CKP and the
+#     6 MHz clock on RC2 at 50 % were equal);
+#   the boot table: 41<-00 (2 ms) 43<-FF 45<-00 (40 ms) 63<-0F ... | no pause;
+#   registers when the tone starts: 31=00 | 31=01 (0x1FE4 is Violet's MIDI
+#     start; ours ran it before every ADPCM sound and left it on);
+#   register 63: never below 03 from a program (VOL x MVOL, 200 at most) |
+#     00, Lazare's FD/FE read as "loud" where Violet's 0x5A4C says "normal".
+# 2026-11-30, the candidate: PASS at 128, 256 and 1024 bytes. Same bus
+# (SCK 6000 kHz, SMP 1 CKE 1 CKP 0, RC2 6000 kHz 50 %), same table with its
+# pauses, the 21 registers equal at the start; on the modelled FIFO nothing
+# lost, empty once (the end), 1510 ms for the 1.5 s tone (Violet's 1511);
+# "oki: done, 227 bursts, 224 waited, 139 ticks"; 63 <- 03 on loud.
+```
+
+Which of the four the chip minded is not known (no datasheet, and the
+emulator's OKI is a log with a FIFO that is an assumption): all four are
+Violet's now, and one test on Lazare says whether the sound is right. Its
+`sp=` should read `01`, `00E3` bursts, `0000` time-outs, about `00E0`
+waits and about `008B` ticks (1.5 s): waits near 0 and a few dozen ticks
+would mean the IRQ line never held a burst back. The sound switch is read
+once at start-up now (the power-up it needs is the MIDI side's).
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned

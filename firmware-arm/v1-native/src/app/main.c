@@ -173,6 +173,14 @@ void main(void)
   timer_init();
   uart_init();
   spi_init();
+  /* The bus at Fosc/4 = 6 MHz, where Violet's 1.4b runs its three chips
+   * (0x638A-0x6396: SSPCON1 = 0x20); ours ran them at Fosc/16, the one
+   * thing v1-oki-timing.sh found different on the wire while Lazare played
+   * every sound as noise (2026-11-30). The loader keeps its own Fosc/16
+   * (common/flash.c), proven on the rabbit. The MSSP is disabled to change
+   * its mode (DS39612 15.3.2). */
+  SSPCON1 = 0x00;
+  SSPCON1 = 0x20;
   ears_init();
   input_init();
   log_nl(); log_line("nabv1 native " FW_VERSION);

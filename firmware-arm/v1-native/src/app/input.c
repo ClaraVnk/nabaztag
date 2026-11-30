@@ -71,10 +71,15 @@ void input_sent(uint16_t v) { if(sd == v) sd = 0; }
  * side, so AN0 reads 0 at rest and only means something with the sound chip
  * powered: Violet's 1.4b reads it at each sound's start, after the chip's
  * power-up (0x5FDE: 0x200A, 0x1FE4, then 0x5A4C: below 0x40 silent, below
- * 0xC0 normal, else loud). Read at rest, ours saw 00 in every position and
+ * 0xC0 LOUD, else NORMAL -- `cpfslt` skips the `retlw 1`, and the emulator
+ * shows it: 0x80 gives 63 <- 00, Violet's 0xFF. Ours had the two upper
+ * bands the other way round until 2026-11-30, so Lazare, which reads FD/FE,
+ * played everything as loud). Read at rest, ours saw 00 in every position and
  * a spike at each move, took the spikes for presses, and counted them
  * round: Lazare said "silent" with the slider in the middle. oki.c reads it
- * now as Violet does, through input_volume_read(); the last level is kept
+ * as Violet does, through input_volume_read(), once at start-up since
+ * 2026-11-30 (the power-up it needs is the MIDI side's, and must not be
+ * left on under an ADPCM sound); the last level is kept
  * in the EEPROM (0x79) for the poll's vl= before the first sound. */
 #define EE_VOLUME 0x79
 uint8_t input_volume_adc;               /* the last raw reading, for &va= */
@@ -90,7 +95,7 @@ uint8_t input_volume_read(void)
   while(ADCON0bits.GO) ;
   v = ADRESH;
   input_volume_adc = v;
-  lvl = v < 0x40 ? 0 : v < 0xC0 ? 1 : 2;
+  lvl = v < 0x40 ? 0 : v < 0xC0 ? 2 : 1;
   if(lvl != input_volume()) { volume = lvl; ee_put(EE_VOLUME, volume); }
   log_s("input: sound switch "); log_dec(lvl); log_s(" (raw "); log_hex8(v); log_line(")");
   return lvl;
