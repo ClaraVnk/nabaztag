@@ -80,6 +80,8 @@ Read in the process, against what the sources said:
 | `--trace-clocks` | SSPSTAT (SMP, CKE), SSPCON1, T2CON, PR2, CCP1CON and CCPR1L each time one changes, decoded (SCK rate, the PWM on RC2 and its duty), with the cycle and the PC |
 | `--trace-oki-time` | the bus at each OKI chip select when it changes (SCK, SMP, CKE, CKP, the clock on RC2); a pause of 0.5 ms or more before a register write; each data burst in microseconds (start, length, time since the last); every register written since the reset when a sound starts |
 | `--mssp-strict` | only a read of SSPBUF clears BF, as the datasheet says (DS39612 15.3); by default BF also falls when a byte starts. Violet's 1.4b writes without reading (0x1D40) and under the strict rule never reaches its card here, which it does on the rabbit; the native firmware reads after every byte and runs the same under both. At exit, with this or `--trace-clocks`: the bytes sent, and how many were started with the last one unread |
+| `--realtime` | never faster than the wall clock: for a server that times what it sends (the Terrier holds a v1 while a sound plays). The emulator runs several times faster otherwise, and a hold of 30 s lasted a dozen polls |
+| `--slider-live` | AN0 reads the sound switch whatever the OKI's register 31 says. Violet's programs read it at rest (`BUT3`, an interrupt on its change) for their master volume; with the divider dead at rest, as modelled from Lazare, every Violet program plays at volume 0 here (63 <- 0F, 45 <- 00) |
 | `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
@@ -132,6 +134,13 @@ registers Violet's): fetched as frame 13's sound and played under
 `--mssp-strict`, the poll's `sc=` three times the file's CRC, the OKI's
 bytes and the serial flash's equal to the file, no byte sent on a BF left
 set.
+
+`../tools/v1-violet20-terrier.sh --terrier <checkout>`: a v1 on Violet's
+firmware (2.0b, or 1.4b with `V1_FW=1.4b`) served by the Terrier's real
+code through a morning of four services' sounds, then to sleep and awake:
+the programs it runs, each answer's size, the volume registers at each
+sound, what an ADPCM2 decoder makes of the bytes, starts and resets, the
+LEDs. It prints, it does not judge (2026-12-01, an owner's three faults).
 
 The MSSP takes its time since then: a byte lasts eight SCK periods at the
 rate SSPCON1 sets, BF falls when it starts and rises when it is out, a

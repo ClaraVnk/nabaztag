@@ -10,7 +10,7 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
- *         [--mssp-strict]
+ *         [--mssp-strict] [--slider-live] [--realtime]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "board.h"
 #include "prism.h"
@@ -90,6 +91,17 @@ static void pic_flash_save(void)
  * until 2026-11-30, as in the native firmware). */
 static const uint16_t slider_adc[3] = { 0x10 << 2, 0xF0 << 2, 0x80 << 2 };
 static int slider = 1, slider_moves;
+/* --slider-live: AN0 reads the slider whatever register 31 says. Violet's
+ * programs read it at rest (BUT3 in @vol, an interrupt on its change) and
+ * set the master volume from it: with the divider dead at rest every
+ * Violet program plays at volume 0 here (63 <- 0F, 45 <- 00), which the
+ * rabbits Violet sold did not (2026-12-01). */
+static int slider_live;
+/* --realtime: never faster than the wall clock. A server that times what it
+ * sends (the Terrier holds a v1 while a sound plays, nabv1._busy) counts in
+ * its own seconds; the emulator runs several times faster, and a hold of
+ * 30 s lasted a dozen polls (2026-12-01). */
+static int realtime;
 static struct { uint64_t at; int pos; } slider_move[4];
 
 static void sound_poll(void)
@@ -101,7 +113,7 @@ static void sound_poll(void)
       board_log("sound switch: moved to %d", slider);
       slider_move[i].at = 0;
     }
-  uint16_t want = B.oki_power ? slider_adc[slider] : 0;
+  uint16_t want = (B.oki_power || slider_live) ? slider_adc[slider] : 0;
   if(B.adc[0] != want) B.adc[0] = want;
 }
 
@@ -196,6 +208,8 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--trace-oki-time")) B.trace_oki_time = 1;
     else if(!strcmp(argv[i], "--trace-clocks")) B.trace_clocks = 1;
     else if(!strcmp(argv[i], "--mssp-strict")) B.mssp_strict = 1;
+    else if(!strcmp(argv[i], "--slider-live")) slider_live = 1;
+    else if(!strcmp(argv[i], "--realtime")) realtime = 1;
     else if(!strcmp(argv[i], "--oki-fifo") && i + 1 < argc) spi_oki_fifo((unsigned)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--pic-flash") && i + 1 < argc) pic_flash_path = argv[++i];
     else if(!strcmp(argv[i], "--pic") && i + 1 < argc) {
@@ -228,6 +242,8 @@ int main(int argc, char **argv)
   ears_init(3, 3);
   gw_init(warren);
   uint64_t end = (uint64_t)(seconds * (double)CYCLES_HZ);
+  struct timespec rt0;
+  clock_gettime(CLOCK_MONOTONIC, &rt0);
   /* The watchdog (DS39612: a 4 ms nominal period times the CONFIG2H
    * postscaler). The 1.4b firmware of Clara's rabbit has it on in its
    * configuration (CONFIG2H 0F: 1:128, ~512 ms), the 2.0b dump off (1E):
@@ -249,6 +265,13 @@ int main(int argc, char **argv)
       soft_reset();
     }
     if((B.pic.cycles & 0x3FF) < 2) {
+      if(realtime) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double wall = (double)(now.tv_sec - rt0.tv_sec) + (double)(now.tv_nsec - rt0.tv_nsec) / 1e9;
+        double ahead = (double)B.pic.cycles / CYCLES_HZ - wall;
+        if(ahead > 0.002) { struct timespec d = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) }; nanosleep(&d, NULL); }
+      }
       prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll();
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }

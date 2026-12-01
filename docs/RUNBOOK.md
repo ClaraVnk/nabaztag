@@ -2029,6 +2029,47 @@ so a line handed at the next poll (V1_HOLD=0) cuts the tune where it is
 with each sound (`violet-vasm/door-frames.py`), not the Terrier's
 PROGRAM_PLAY.
 
+**A v1 on Violet's firmware 2.0 on the Terrier: faint, then frozen (2026-12-01).**
+An owner: the sound barely audible with the rabbit at its loudest; then
+"the 3 belly LEDs fixed blue, no reaction, must unplug"; and restarts
+after bedtime. On the emulator, Violet's 2.0b and 1.4b against the
+Terrier's real code (`tools/v1_warren.py` of its checkout, with
+`--service`, `--asleep-at`, `--awake-at`), in real time:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet20-terrier.sh --terrier ../../../terrier   # 2.0b, 7 min
+V1_FW=1.4b tools/v1-violet20-terrier.sh --terrier ../../../terrier
+V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500 \
+  tools/v1-violet20-terrier.sh --terrier ../../../terrier                             # a night: ears to 0, 25 minutes
+```
+
+- **Frozen: proven, and fixed in the Terrier.** After its sounds the
+  Terrier sends Violet's wait program back; that frame has transition 0
+  ("wait for the running program to end", Violet's manual s5.3), and ours
+  (PROGRAM_PLAY) never ends. Before: from 146 s on every poll was answered
+  3 781 bytes, the wait program, to the end of the run (23 times in
+  270 s), the rabbit still saying `tc=<our program>`, its LEDs not written
+  once after the swap at 57 s: as the swap left them, for good. After
+  (the frame sent with transition 1 over another program): one answer of
+  3 781 bytes at 147 s, `tc=7FFFFFFF` at the next poll, the LEDs and the
+  ears alive again. The same on 1.4b.
+- **Faint: the coding, not the volume.** With the switch on loud Violet's
+  wait program leaves register 63 at 03 and the amplifier comes on
+  (45 <- 01) at each of our sounds, on 2.0b and 1.4b: 255 x 200, more than
+  Violet's own message program's 210 x 200 (it opens the volume before
+  each sound, `vol`; ours had none and played on what the wait program
+  left; with `VOL 255` added, the same 63 <- 03 is written at each sound,
+  06 with the switch on normal: the master volume the wait program read
+  from the switch survives the swap). But a rabbit with no coding
+  chosen was sent Dialogic ADPCM, and the chip decodes ADPCM2 (Lazare,
+  2026-11-30): the bytes the emulator's OKI received, through an ADPCM2
+  decoder, have a likeness of 0.05 to the sound served and sit at -12 260
+  of +-16 384; with ADPCM2 as the default, 1.00 and 0.
+- **Restarts after bedtime: not reproduced.** Ears from 10/10 to 0/0, 25
+  minutes of Violet's wait program on 2.0b: 128 polls, one start, no
+  reset. The dump has the watchdog and the brown-out reset off; what
+  restarts that rabbit is not in the emulator.
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned
