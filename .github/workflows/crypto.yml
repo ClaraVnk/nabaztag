@@ -50,10 +50,10 @@ jobs:
         # not the runner's: Ubuntu 24.04's 3.0.13 refuses our ClientHello's
         # max_fragment_length with an external PSK, which no Terrier serves.
         # 3.13 is the first Python with SSLContext.set_psk_server_callback.
-        # musl has no ASan: UBSan only here.
+        # musl ships neither ASan nor UBSan's runtime: no sanitizer here (the suite above runs both).
         run: |
           docker run --rm -v "$PWD:/src" -w /src/firmware-arm/tests python:3.13-alpine3.22 sh -c \
-            'apk add -q build-base openssl && openssl version && make tls-interop SAN=-fsanitize=undefined'
+            'apk add -q build-base openssl && openssl version && make tls-interop SAN='
       - name: Cross-compile for the ARM7TDMI
         run: |
           sudo apt-get update -qq
