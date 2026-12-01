@@ -45,14 +45,15 @@ jobs:
           diff -u vectors.h vectors.generated.h
       - name: Run every suite under ASan and UBSan
         run: make -C firmware-arm/tests
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
       - name: TLS against OpenSSL and Python ssl, live
+        # Against the OpenSSL the Terrier runs (Alpine's, 3.5 on 2026-12-01),
+        # not the runner's: Ubuntu 24.04's 3.0.13 refuses our ClientHello's
+        # max_fragment_length with an external PSK, which no Terrier serves.
         # 3.13 is the first Python with SSLContext.set_psk_server_callback.
+        # musl has no ASan: UBSan only here.
         run: |
-          openssl version
-          make -C firmware-arm/tests tls-interop
+          docker run --rm -v "$PWD:/src" -w /src/firmware-arm/tests python:3.13-alpine3.22 sh -c \
+            'apk add -q build-base openssl && openssl version && make tls-interop SAN=-fsanitize=undefined'
       - name: Cross-compile for the ARM7TDMI
         run: |
           sudo apt-get update -qq
