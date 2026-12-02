@@ -746,7 +746,7 @@ ipecmd.sh -P18LF6627 -TPPK3 -M -Y -F/tmp/full-wpa2.hex
 ```
 
 `DEV=18f6627`: the WPA2 image is for a PIC18(L)F6627 (a 2.0b board, or a
-board whose PIC was replaced). On Lazare's PIC18LF6525 the link stops:
+board whose PIC was replaced). On Lazare's PIC18LF6525 the script stops:
 the application with WPA2 is larger than the 40 KB left by the loader
 (DESIGN.md section 10 has the numbers and what could be given up for it).
 
