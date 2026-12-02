@@ -301,7 +301,7 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   `../emulator/tools/v1-sound-crc-proof.sh`. Lazare answered
   `sc=B8BFB8BF0A69` for a file of B8BF: 52 misreads on this chip, E8 does
   not, and with Violet's ADPCM2 coding Lazare spoke. The loader reads
-  with E8 too since then (`common/flash.c`), at its own Fosc/16, where 52
+  with E8 too since then (`src/common/flash.c`), at its own Fosc/16, where 52
   was never measured: its state records, slot headers, HMAC, copy and
   compare with the PIC. A loader only changes through the PICkit.
 - **Size** (section 2): the log's decimal routine without the division

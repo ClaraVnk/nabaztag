@@ -2178,14 +2178,14 @@ poll, for ever. The limit is between 62 056 and 64 056 bytes of frame, not
 so a line handed at the next poll (V1_HOLD=0) cuts the tune where it is
 (60 KB: 1.1 s of 7.5 played on 1.4b, 1.8 s on 2.0b); left three polls
 (V1_HOLD=3) both play whole. The frames are sound-test.vasm's bytecode
-with each sound (`violet-vasm/door-frames.py`), not the Terrier's
+with each sound (`firmware-arm/emulator/tools/violet-vasm/door-frames.py`), not the Terrier's
 PROGRAM_PLAY.
 
 **A v1 on Violet's firmware 2.0 on the Terrier: faint, then frozen (2026-12-01).**
 An owner: the sound barely audible with the rabbit at its loudest; then
 "the 3 belly LEDs fixed blue, no reaction, must unplug"; and restarts
 after bedtime. On the emulator, Violet's 2.0b and 1.4b against the
-Terrier's real code (`tools/v1_warren.py` of its checkout, with
+Terrier's real code (the `v1_warren.py` of its checkout's tools, with
 `--service`, `--asleep-at`, `--awake-at`), in real time:
 
 ```sh
