@@ -47,6 +47,18 @@ APP_BASE = 0x2000
 LOBJ    = $(patsubst src/%.c,$(O)/obj-loader/%.o,$(LSRC)) $(O)/obj-loader/loader/sha256_asm.o
 TOBJ    = $(patsubst src/%.c,$(O)/obj-shatest/%.o,$(TSRC)) $(O)/obj-shatest/loader/sha256_asm.o
 AOBJ    = $(patsubst src/%.c,$(O)/obj-app-$(APP_TAG)/%.o,$(ASRC)) $(O)/obj-app-$(APP_TAG)/app/entry.o
+# WPA2=1: WPA2-PSK with CCMP in the application (DESIGN.md section 10), its
+# AES and SHA-1 in assembly. WPA_GTK=0 leaves the group key out (no broadcast
+# is ever decrypted: no AES decryption, no key unwrap).
+ifeq ($(WPA2),1)
+WPA_DEFS  = -DWPA2
+WPA_ASM  =
+ifeq ($(WPA_GTK),0)
+WPA_DEFS += -DWPA_NO_GTK
+WPA_ASM  = -D WPA_NO_GTK=1
+endif
+AOBJ    += $(O)/obj-app-$(APP_TAG)/app/wpa_aes_asm.o $(O)/obj-app-$(APP_TAG)/app/wpa_sha1_asm.o
+endif
 LOADER  = $(O)/loader.hex
 APP     = $(O)/app-$(APP_TAG).hex
 IMG     = $(O)/app-$(APP_TAG).img
@@ -78,7 +90,11 @@ $(O)/obj-shatest/%.o: src/%.c src/board.h src/loader/sha256.h
 
 $(O)/obj-app-$(APP_TAG)/%.o: src/%.c src/board.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) --ivt-loc=$(APP_BASE) -DAPP_VERSION=$(APP_VERSION) $(APP_DEFS) -c $< -o $@
+	$(CC) $(CFLAGS) --ivt-loc=$(APP_BASE) -DAPP_VERSION=$(APP_VERSION) $(APP_DEFS) $(WPA_DEFS) -c $< -o $@
+
+$(O)/obj-app-$(APP_TAG)/app/%_asm.o: src/app/%.asm
+	@mkdir -p $(dir $@)
+	gpasm -p$(DEV) -c $(WPA_ASM) -o $@ $<
 
 $(O)/obj-app-$(APP_TAG)/app/entry.o: src/app/entry.asm
 	@mkdir -p $(dir $@)
@@ -104,8 +120,8 @@ $(O)/full.hex: $(LOADER) $(APP) $(KEY) mkimage.py
 # Flash: every data byte the hex places below the configuration words.
 # RAM: the linker map's data sections (udata, idata, the stack).
 size: $(LOADER) $(APP)
-	@echo "loader:"; python3 size.py $(LOADER) $(O)/loader.map
-	@echo "app-$(APP_TAG):"; python3 size.py $(APP) $(O)/app-$(APP_TAG).map
+	@echo "loader:"; python3 size.py $(LOADER) $(O)/loader.map $(FLASH_END)
+	@echo "app-$(APP_TAG):"; python3 size.py $(APP) $(O)/app-$(APP_TAG).map $(FLASH_END)
 
 clean:
 	rm -rf out

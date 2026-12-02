@@ -52,21 +52,24 @@ marked), the volume wheel's real effect, the sound's level and rate.
 
 ## 3. WPA2
 
-The Prism 2.5 of Lazare runs station firmware 1.4.2: no WPA. The way:
+The Prism 2.5 of Lazare runs station firmware 1.4.2: no WPA. State on
+2026-12-02 (DESIGN.md section 10):
 
-1. **The card's firmware to 1.7.4** (Intersil's, kept off the public
-   repository): written by our firmware through the card's download mode,
-   proven in the emulator, tried first on Gengar's spare card, never on
-   Lazare's before that.
-2. **Host encryption**: the Prism 2.5 has no AES engine, but leaves the
-   encryption to the host (as Linux's hostap driver did): the PIC does
-   CCMP itself, about 40 ms for a poll, a few seconds for a sound.
-3. **The WPA2 handshake in the PIC**: the four messages (HMAC-SHA1,
-   PRF, the group key unwrapped with AES). The PMK (PBKDF2, 4096 rounds,
-   about 30 s on the PIC) computed by the Terrier or the Pi and sent once
-   by frame 15.
-4. Proven in the emulator against hostapd (as the v2's WPA3 was), then on
-   a real access point in WPA2-only mode.
+1. **Done, in the emulator**: the 4-way handshake, the group key and CCMP
+   in the PIC (`make WPA2=1`), against a WPA2 access point of the
+   emulator's, with aircrack-ng and tshark as witnesses
+   (`../emulator/tools/v1-wpa2-proof.sh`). The PMK is computed off the
+   rabbit (`mkimage.py`, 5.4 minutes on the PIC otherwise) and written
+   with the image.
+2. **It does not fit Lazare's PIC18LF6525** beside the sound, the ears and
+   the diagnostics: section 10.4 has the numbers and the options (another
+   PIC, or what to give up). It fits a PIC18F6627.
+3. **The card's firmware to 1.7.4** (Intersil's, kept off the public
+   repository): on a PC with a PCMCIA slot (`docs/RUNBOOK.md`, "Reflashing
+   the card"), RAM first; from the rabbit itself through the card's
+   download mode is not written.
+4. **Then a real access point** in WPA2 mode: what the emulator could not
+   establish is in section 10.5.
 
 ## 4. Getting it to other owners
 

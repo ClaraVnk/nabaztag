@@ -196,6 +196,9 @@ void main(void)
   if(r) { join_r = 0x80 | r; log_s("card: init error "); log_dec(r); log_nl(); }
   else {
     show(LED_BOT_B);
+#ifdef WPA2
+    wpa_init();
+#endif
     r = prism_join(net_ssid);
     join_r = r;
     if(r) { log_s("card: join error "); log_dec(r); log_nl(); }

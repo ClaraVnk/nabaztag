@@ -9,6 +9,9 @@
 
 extern uint8_t prism_mac[6];
 extern char prism_ssid[33];
+extern int prism_fw[3];                  /* station firmware: major, minor, variant */
+void prism_receive_80211(const uint8_t *frame, unsigned len, int undecr);
+void prism_ap_lost(void);
 
 int  prism_link_up(void);
 void prism_link_down(uint64_t at_ms, uint64_t seconds);

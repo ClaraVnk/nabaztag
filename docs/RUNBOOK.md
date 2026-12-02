@@ -666,6 +666,90 @@ try on a PC with a 16-bit PCMCIA slot: the RAM image (`prism2_srec -r`),
 gone at power off; the flash (`-f`, primary and station together) only
 after.
 
+#### Reflashing the card, 1.4.2 to 1.7.4 (procedure, not yet run: 2026-12-02)
+
+What it takes, and it is Clara's hands, not a script's:
+
+- **A PC with a 16-bit PC Card (PCMCIA) slot**: an old laptop, or a
+  PCI/PCIe-to-PCMCIA bridge in a desktop. The v1's card is a 16-bit 5 V/3.3 V
+  PC Card (not CardBus); a CardBus slot takes it. USB "PCMCIA readers" are
+  for memory cards and do not carry an I/O card.
+- **A Linux whose kernel still has the `hostap_cs` driver** built with
+  `CONFIG_HOSTAP_FIRMWARE=y` and `CONFIG_HOSTAP_FIRMWARE_NVRAM=y` (the second
+  is what allows a write to the card's flash): `zgrep HOSTAP /proc/config.gz`
+  or `grep HOSTAP /boot/config-$(uname -r)`. The driver left the kernel tree
+  at the end of 2023; a 6.6 LTS kernel or older has it. `orinoco_cs` must
+  not take the card first (`modprobe -r orinoco_cs; modprobe hostap_cs`).
+- **hostap-utils** (`prism2_srec`, `hostap_diag`), from the hostap project.
+- The three files of `firmware-arm/v1-icsp/prism-fw.sh` (checked by hash).
+- Lazare open, its card out of the PCMCIA connector (it is held by the
+  connector alone on a 1.4b board; power off first).
+
+```sh
+sh firmware-arm/v1-icsp/prism-fw.sh ~/.nabaztag/prism-fw && cd ~/.nabaztag/prism-fw
+hostap_diag wlan0                                  # NICID 0x800c v1.0.0, PRIID, STAID 0x001f v1.4.2: write them down
+cat /proc/net/hostap/wlan0/pda > pda-lazare.txt    # the card's production data: the copy to keep
+prism2_srec -v wlan0 rf010704.hex                  # a dry run: reads the card, checks the image is for it, writes nothing
+prism2_srec -r wlan0 rf010704.hex                  # 1. station 1.7.4 in the card's RAM: gone at power off
+hostap_diag wlan0                                  #    STAID ... v1.7.4, and the card still associates (iwconfig wlan0 essid ...)
+prism2_srec -v wlan0 pk010101.hex sf010704.hex     # 2. dry run of the flash write, both files together
+prism2_srec -f wlan0 pk010101.hex sf010704.hex     #    the write: primary 1.1.1 and station 1.7.4. Mains power, nothing else running, do not touch the card
+hostap_diag wlan0                                  #    after taking the card out and in again: STAID v1.7.4
+```
+
+Step 1 costs nothing (a power cycle undoes it) and says whether this card
+runs 1.7.4 at all; step 2 only after it. Never the primary alone, never a
+station image older than the primary wants. A write that is cut leaves a
+card that may not answer any more: there is no second card of this model
+here, so a spare Prism 2.5 PC Card (they are common second-hand) tried
+first is the cautious order. Back in Lazare, `card-report.py` shows the
+station firmware a WPA2 build read from the card (EEPROM 0x70).
+
+Not established by anything here: that the BenQ's 1.7.4, on a real access
+point, associates by itself with the host's RSN element as the emulator's
+model does (`firmware-arm/emulator/v1/README.md`); Linux's own WPA
+supplicant drove these cards with the host choosing the access point.
+
+### WPA2 on the v1 (2026-12-02)
+
+`firmware-arm/v1-native` built with `WPA2=1`: the 4-way handshake and CCMP
+in the PIC, the card (station firmware 1.7.0 or later) leaving them to it.
+Design, measures and what a real card must still show: `DESIGN.md` section
+10. The proof, on the dev VM (about 6 min):
+
+```sh
+cd firmware-arm/emulator && flock -o ~/heavy.lock tools/v1-wpa2-proof.sh
+# PASS 1..9, then the sizes. Builds three images for the PIC18F6627 (plain,
+# WPA2, WPA2 without the group key), runs them against the emulator's WPA2
+# access point (v1/wpa2ap.c), and gives the capture of the first run to
+# aircrack-ng and tshark (tools/v1-wpa2-witness/Containerfile, Alpine).
+```
+
+The PMK never comes from the rabbit: `mkimage.py full --passphrase-file F
+--ssid NAME` computes it (PBKDF2, 4096 rounds; 5.4 minutes on the PIC) and
+puts it in the data EEPROM at 0x20, beside the loader's key. It is written
+with the image over ICSP and survives every update over the network; a
+change of passphrase or of network name is a new PICkit write. Readable
+over ICSP like the loader's key (code protection is off on Lazare).
+
+The image for a rabbit and its write (the PICkit is Clara's; `-E` erases
+the PIC, `-M` programs flash, EEPROM and configuration, `-Y` verifies):
+
+```sh
+printf '%s\n' '<the passphrase>' > ~/.nabaztag/wifi.txt && chmod 600 ~/.nabaztag/wifi.txt
+DEV=18f6627 WPA2_PASSPHRASE_FILE=~/.nabaztag/wifi.txt \
+  sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.nabaztag/v1-keys/<rabbit>.key /tmp/full-wpa2.hex
+cd firmware-arm/v1-icsp
+./read.sh /tmp/before.hex PIC18LF6627            # what is there, kept
+ipecmd.sh -P18LF6627 -TPPK3 -E
+ipecmd.sh -P18LF6627 -TPPK3 -M -Y -F/tmp/full-wpa2.hex
+```
+
+`DEV=18f6627`: the WPA2 image is for a PIC18(L)F6627 (a 2.0b board, or a
+board whose PIC was replaced). On Lazare's PIC18LF6525 the link stops:
+the application with WPA2 is larger than the 40 KB left by the loader
+(DESIGN.md section 10 has the numbers and what could be given up for it).
+
 What could be improved in the v1's firmware, 1.4b and 2.0b, with the
 evidence: `firmware-arm/v1-icsp/IMPROVEMENTS.md` (2026-11-24). Its tools:
 

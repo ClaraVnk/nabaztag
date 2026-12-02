@@ -88,10 +88,55 @@ Read in the process, against what the sources said:
 | `--link-down AT SECONDS` | the access point is gone from AT for SECONDS (0: for good); the card reports link status 2, then 1 when it is back |
 | `--dns-mute UNTIL` | no DNS answer before UNTIL seconds (0: never) |
 
-The last three are what `../tools/v1-study.sh` uses to see how Violet's
+| `--wpa2 PASSPHRASE` | the access point is WPA2-PSK with CCMP (`wpa2ap.c`, below); the network's name is `--ssid`'s |
+| `--pcap FILE` | with `--wpa2`: every frame on the air as a capture (802.11, link type 105), for tshark and aircrack-ng |
+| `--card-fw 1.4.2` | the card's station firmware (FD20; the default is 1.7.4). Below 1.7.0 the two records WPA needs (FC48, FCBB) do not exist: a write is refused |
+| `--card-undecr` | the card sets "undecryptable" (status bit 1) on every protected frame it hands over: a host that decrypts must not mind |
+| `--ap-rekey AT`, `--ap-reauth AT` | at AT seconds the access point renews its group key (the two-message handshake), or the pairwise key (a 4-way handshake under the old key) |
+| `--ap-bcast EVERY` | every EVERY seconds, a broadcast ARP request for the station's address, under the group key |
+| `--ap-probes AT` | from AT seconds, 1.5 s apart: an echo request under the pairwise key, the same frame again (a replay), one with a bit of its ciphertext flipped, one in clear. Only the first may be answered |
+| `--ap-forge` | before message 1, a message 3 whose MIC and key data are made with keys of zeros (what someone without the passphrase can send): it must not be answered |
+| `--ap-lose N` | the station's Nth EAPOL frame is lost on the air (1: message 2, 2: message 4) |
+
+The last three of the first table are what `../tools/v1-study.sh` uses to see how Violet's
 firmware lives through a broken network (`../../v1-icsp/IMPROVEMENTS.md`,
 2026-11-24): a card re-initialisation after about 52 s on every failure
 path, DNS asked once per power-on.
+
+## The WPA2 access point (`wpa2ap.c`, 2026-12-02)
+
+For the native firmware's WPA2 (`../../v1-native/DESIGN.md` section 10). A
+Prism 2.5 with station firmware 1.7.0 or later leaves WPA to its host, and
+the model follows what Linux's hostap driver does with such a card (read,
+not copied: `hostap_hw.c`, `hostap_main.c`, `hostap_wlan.h`, Linux 6.1):
+
+- the host writes FC28 = 0x0091 (privacy invoked, host encrypts, host
+  decrypts), FCBB = 1 and its RSN element in **FC48**, behind a length;
+  the card puts the element in its association request. (FC4D, which an
+  earlier note here named, is not it.)
+- the host transmits with TX control bit 3: the descriptor carries the
+  802.11 header (frame control at 14, three addresses from 18, the body's
+  length at 44) and the body at 60 is sent as it is; the card fills
+  address 2 and the sequence number;
+- a received frame comes the same way, a protected one with its CCMP
+  header, ciphertext and MIC untouched.
+
+The access point is ours: SHA-1, HMAC, PBKDF2, the PRF, AES, the RFC 3394
+wrap and CCMP written for it and checked at start against the published
+vectors (FIPS 180 and 197, RFC 2202 and 3394, IEEE 802.11 J.4.2 and J.6.4); a run
+with a failing vector stops. It speaks the authenticator's side as hostapd
+does (message 1 with the PMKID, message 3 with the RSN element and the
+group key wrapped, a second apart four times, then a deauthentication),
+refuses a frame in clear once the keys are in, a replayed packet number
+and a wrong MIC, and counts them. Since it is ours it could share a
+mistake with the firmware, so `../tools/v1-wpa2-proof.sh` hands its
+capture to two programs that share nothing with either: aircrack-ng finds
+the passphrase from the PIC's message 2, tshark decrypts the PIC's frames.
+
+Not modelled: the radio (rates, retries, the card's scan and choice of
+access point), TKIP, 802.11w, a card that roams. Whether a real 1.7.4
+associates by itself with our element, as it does here, or wants the host
+to scan and join (hostap's `host_roaming`), only a real card will say.
 
 ## Proofs
 

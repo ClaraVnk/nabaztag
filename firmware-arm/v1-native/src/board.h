@@ -299,6 +299,46 @@ extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
 
+#ifdef WPA2
+/* --- WPA2-PSK with CCMP, in the host (DESIGN.md section 10): a Prism 2.5
+ * with station firmware 1.7.0 or later associates with our RSN element and
+ * hands the frames over as they are on the air; the 4-way handshake and
+ * CCMP are ours. The PMK (PBKDF2 of the passphrase and the network's name,
+ * computed off the rabbit: 5.4 minutes on this PIC) is in the data EEPROM
+ * at 0x20-0x3F, written with the image over ICSP (mkimage.py full --pmk);
+ * all FF: no WPA2, the card joins an open network as before. */
+#define EE_PMK          0x20
+/* wpa_aes.asm: AES-128, CCM byte by byte, the RFC 3394 unwrap */
+extern uint8_t aes_s[16];
+extern __data uint8_t *aes_rk, *aes_ptr;
+void    aes_expand(void);                /* the key in aes_s -> 176 bytes of round keys at aes_rk */
+void    aes_encrypt(void);
+uint8_t aes_unwrap(uint8_t n) __wparam;  /* 8 * (n + 1) bytes at aes_ptr, in place; 0: the check value holds */
+extern uint8_t ccm_b0[16], ccm_aad[32], ccm_x[16], ccm_nomac;
+void    ccm_begin(void);
+uint8_t ccm_dec(uint8_t c) __wparam;
+uint8_t ccm_enc(uint8_t p) __wparam;
+void    ccm_mic(void);
+/* wpa_sha1.asm: HMAC-SHA-1 */
+void    hmac1_init(__data const uint8_t *key, uint8_t klen);
+void    hmac1_update(__data const uint8_t *p, uint16_t n);
+void    hmac1_final(__data uint8_t *out);            /* 20 bytes */
+/* wpa.c: the keys and the handshake */
+extern uint8_t wpa_on;                   /* a PMK in the EEPROM */
+extern uint8_t wpa_keys;                 /* the pairwise key is installed: the port is open */
+extern uint8_t wpa_gtk_id;               /* the group key's index, 0: none */
+extern uint8_t wpa_stage, wpa_eapols, wpa_mic_bad, wpa_dropped;   /* telemetry */
+extern __data uint8_t wpa_bssid[6];
+extern uint8_t wpa_rk_tk[176], wpa_rk_gtk[176];
+extern uint8_t wpa_tx_pn[6], wpa_rx_pn[12];          /* big-endian; received: pairwise, then group */
+void    wpa_init(void);                  /* the PMK from the EEPROM */
+void    wpa_link(void);                  /* associated: no key yet */
+void    wpa_rsn(__data uint8_t *to);     /* our RSN element, 22 bytes */
+void    wpa_eapol_rx(uint16_t len);      /* an EAPOL frame is under the reader */
+extern uint8_t net_tx[340];              /* net.c's one frame buffer: the handshake is built in it */
+void    rx_stream(__data uint8_t *dst, uint16_t n);
+#endif
+
 /* --- app/update.c: a new image into the other slot, then the loader */
 void    update_init(void);
 void    update_offer(uint16_t version);  /* the poll's frame 10: what the Terrier has */

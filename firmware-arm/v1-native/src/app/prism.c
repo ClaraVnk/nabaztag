@@ -54,6 +54,8 @@
 #define RID_BASICRATES 0xFC84
 #define RID_FCB3      0xFCB3
 #define RID_FCB4      0xFCB4
+#define RID_GENERIC   0xFC48          /* an element for the association request (station firmware 1.7.0) */
+#define RID_SSNMODE   0xFCBB          /* "SSN handling mode": WPA is the host's (1.7.0) */
 #define INFO_LINK     0xF200
 
 #define TX_BUF_BYTES  1600
@@ -270,6 +272,23 @@ uint8_t prism_join(__data const char *ssid)
   if(rid_write1(RID_FCB3, 0x000F)) return 6;
   if(rid_write1(RID_FCB4, 0x000F)) return 6;
   if(rid_write1(RID_AUTH, 1)) return 4;              /* open system */
+#ifdef WPA2
+  /* WPA2 is the host's work on this card, and only from station firmware
+   * 1.7.0 (Lazare's came with 1.4.2: these two records do not exist there
+   * and the join stops here, result 8). As Linux's hostap sets them up
+   * (hostap_main.c hostap_set_encryption, hostap_hw.c prism2_setup_rids):
+   * FC28 = privacy invoked, the host encrypts, the host decrypts, frames in
+   * clear not excluded (the handshake's are); FCBB = 1; FC48 = the RSN
+   * element the card puts in its association request, behind its length. */
+  if(wpa_on) {
+    if(rid_write1(RID_WEPFLAGS, 0x0091)) return 4;
+    if(rid_write1(RID_SSNMODE, 1)) return 8;
+    w[0] = 22;
+    wpa_rsn(b);
+    if(rid_write(RID_GENERIC, w, 12)) return 8;
+    wpa_link();
+  }
+#endif
   /* No WEPFLAGS write: Violet writes none (its sequence ends at FC2A, then
    * ENABLE), and Lazare's card never sent a frame after ours (2026-11-25). */
   linked = 0;
@@ -277,7 +296,13 @@ uint8_t prism_join(__data const char *ssid)
   return cmd(CMD_ENABLE, 0) ? 7 : 0;
 }
 
+#ifdef WPA2
+/* On a WPA2 network the link is there once the keys are: until then only
+ * the handshake's frames may go out. */
+uint8_t prism_link(void) { return linked && (!wpa_on || wpa_keys); }
+#else
 uint8_t prism_link(void) { return linked; }
+#endif
 
 /* What the card says when it does not associate, kept in the PIC's data
  * EEPROM from 0x40 (the loader's key is at 0x00-0x1F), read back over ICSP:
@@ -342,6 +367,19 @@ void prism_report(uint8_t join_result)
   rid_read(0xFD43, w, 3); ee_words(0x52, w, 3);
   rid_read(0xFD41, w, 5); ee_words(0x58, w, 5);
   ee_words(0x64, init_diag, 6);
+#ifdef WPA2
+  /* 70 the station firmware (FD20: id, variant, major, minor; WPA2 needs
+   * 1.7.0). F4 the handshake: 'W', the card associated (it is then the
+   * keys that are missing), the stages seen (1: message 1, 2: message 3
+   * and the keys, 4: a group key), EAPOL frames, wrong MICs, frames
+   * dropped. */
+  for(i = 0; i < 4; i++) w[i] = 0xFFFF;
+  rid_read(RID_STAID, w, 4); ee_words(0x70, w, 4);
+  if(wpa_on) {
+    ee_put(0xF4, 'W'); ee_put(0xF5, linked); ee_put(0xF6, wpa_stage);
+    ee_put(0xF7, wpa_eapols); ee_put(0xF8, wpa_mic_bad); ee_put(0xF9, wpa_dropped);
+  }
+#endif
   log_line("card: report in EEPROM 0x40");
 }
 
@@ -358,7 +396,12 @@ void rx_seek(uint16_t offset)
   if(offset & 1) rx_byte();
 }
 
+#ifdef WPA2
+static uint8_t rx_crypt;                /* the reader decrypts (CCMP) what it reads */
+static uint8_t rx_raw(void)
+#else
 uint8_t rx_byte(void)
+#endif
 {
   uint8_t v;
   if(rx_have_hi) { rx_have_hi = 0; v = rx_hi; }
@@ -371,6 +414,15 @@ uint8_t rx_byte(void)
   return v;
 }
 
+#ifdef WPA2
+uint8_t rx_byte(void)
+{
+  uint8_t v = rx_raw();
+  return rx_crypt ? ccm_dec(v) : v;
+}
+void rx_stream(__data uint8_t *dst, uint16_t n) { while(n--) *dst++ = rx_byte(); }
+#endif
+
 uint16_t rx_be16(void)
 {
   uint8_t hi = rx_byte();
@@ -381,6 +433,79 @@ void rx_skip(uint16_t n) { while(n--) rx_byte(); }
 void rx_bytes(__data uint8_t *dst, uint8_t n) { while(n--) *dst++ = rx_byte(); }
 uint16_t rx_remaining(void) { return rx_end > rx_pos ? rx_end - rx_pos : 0; }
 
+#ifdef WPA2
+/* A frame on a WPA2 network. The card was told the host decrypts (FC28),
+ * so the frame is as it came off the air: its 802.11 header in the
+ * descriptor from offset 14 (frame control, duration, three addresses, the
+ * sequence, the fourth address's place, the data length at 44), its body
+ * at 60 -- for a protected frame the CCMP header (8), the ciphertext, the
+ * MIC (8) (hostap_wlan.h struct hfa384x_rx_frame, hostap_hw.c
+ * hostap_rx_skb). CCMP per IEEE 802.11-2016 12.5.3: the frame is read
+ * twice, once whole to check its MIC and its packet number before a byte
+ * of it is believed, once more for net.c's reader, which decrypts as it
+ * goes (nothing is copied, a 1400-byte segment costs no RAM). */
+static void wpa_rx(uint16_t fid)
+{
+  uint8_t fc0, fc1, i;
+  uint16_t len, k;
+  __data uint8_t *pn;
+  if(bap_setup(1, fid, 14)) return;
+  rx_have_hi = 0; rx_crypt = 0;
+  fc0 = rx_raw(); fc1 = rx_raw();
+  /* data, not a QoS or null subtype, from the DS, whole (no fragment) */
+  if(fc0 != 0x08 || (fc1 & 0x07) != 0x02) return;
+  rx_raw(); rx_raw();
+  ccm_aad[1] = 22;
+  ccm_aad[2] = 0x08; ccm_aad[3] = (fc1 & 0xC7) | 0x40;
+  for(i = 4; i < 22; i++) ccm_aad[i] = rx_raw();     /* addresses 1, 2, 3 */
+  if(rx_raw() & 0x0F) return;                        /* a fragment number */
+  for(i = 0; i < 7; i++) rx_raw();
+  len = rx_raw(); len |= (uint16_t)rx_raw() << 8;
+  for(i = 0; i < 14; i++) rx_raw();
+  rx_pos = 60;
+  if(!(fc1 & 0x40)) {
+    /* In clear: the handshake's frames before the keys, nothing after
+     * (net_rx takes EAPOL only from a frame that was not decrypted). */
+    if(wpa_keys) { wpa_dropped++; return; }
+    rx_end = 60 + len;
+    net_rx(len);
+    return;
+  }
+  if(len < 16) return;
+  /* the CCMP header: PN0 PN1 0 (ExtIV, key index) PN2 PN3 PN4 PN5 */
+  for(i = 0; i < 6; i++) ccm_b0[2 + i] = ccm_aad[10 + i];
+  ccm_b0[1] = 0;
+  ccm_b0[13] = rx_raw(); ccm_b0[12] = rx_raw(); rx_raw(); i = rx_raw();
+  ccm_b0[11] = rx_raw(); ccm_b0[10] = rx_raw(); ccm_b0[9] = rx_raw(); ccm_b0[8] = rx_raw();
+  if(ccm_aad[4] & 1) {                               /* to a group: the group key */
+    if(!wpa_gtk_id || (i >> 6) != wpa_gtk_id) return;
+    aes_rk = wpa_rk_gtk; pn = wpa_rx_pn + 6;
+  } else {
+    if(!wpa_keys || (i >> 6)) return;
+    aes_rk = wpa_rk_tk; pn = wpa_rx_pn;
+  }
+  /* a packet number not above the last accepted: a replay */
+  for(i = 0; i < 6; i++) if(ccm_b0[8 + i] != pn[i]) break;
+  if(i == 6 || ccm_b0[8 + i] < pn[i]) { wpa_dropped++; return; }
+  len -= 16;
+  ccm_b0[14] = (uint8_t)(len >> 8); ccm_b0[15] = (uint8_t)len;
+  ccm_nomac = 0;
+  ccm_begin();
+  for(k = len; k; k--) ccm_dec(rx_raw());
+  ccm_mic();
+  for(i = 0; i < 8; i++) if(rx_raw() != ccm_x[i]) { wpa_mic_bad++; return; }
+  for(i = 0; i < 6; i++) pn[i] = ccm_b0[8 + i];
+  if(bap_setup(1, fid, 68)) return;
+  rx_have_hi = 0; rx_pos = 68; rx_end = 68 + len;
+  ccm_nomac = 1;
+  ccm_begin();
+  rx_crypt = 1;
+  net_rx(len);
+  rx_crypt = 0;
+}
+uint8_t rx_decrypted(void) { return rx_crypt; }
+#endif
+
 static void handle_rx(void)
 {
   uint16_t fid = rd16(R_RXFID), status, len;
@@ -388,6 +513,10 @@ static void handle_rx(void)
   if(bap_setup(1, fid, 0)) { rx_bap_fail++; goto done; }
   status = bap_rd(1);
   rx_frames++; rx_status_last = status;
+#ifdef WPA2
+  /* Bit 1 ("undecryptable") is not an error here: decrypting is ours. */
+  if(wpa_on) { if(status & 0x0001) rx_bad++; else wpa_rx(fid); goto done; }
+#endif
   if(status & 0x0003) { rx_bad++; goto done; }   /* FCS or other receive error */
   if(bap_setup(1, fid, 44)) goto done;
   rx_have_hi = 0;
@@ -411,6 +540,16 @@ static void handle_info(void)
       uint16_t st = bap_rd(1);
       link_last = st;
       linked = st == 1;
+#ifdef WPA2
+      /* A new association: no key yet, and the access point's address,
+       * which goes into every frame's header and into the PTK. */
+      if(linked && wpa_on) {
+        uint16_t w[3];
+        wpa_link();
+        rid_read(0xFD42, w, 3);
+        for(type = 0; type < 3; type++) { wpa_bssid[2 * type] = (uint8_t)w[type]; wpa_bssid[2 * type + 1] = (uint8_t)(w[type] >> 8); }
+      }
+#endif
       log_s("card: link "); log_dec(st); log_line(linked ? " up" : " down");
     }
   }
@@ -429,12 +568,63 @@ void prism_poll(void)
 
 /* --- transmitting: one buffer, reclaimed after each frame ---------------- */
 
+#ifdef WPA2
+/* The frame's bytes into BAP0 one at a time: the low byte waits, the high
+ * one writes the word. */
+static uint8_t tx_odd;
+static void tx_put(uint8_t b) { wr8(R_DATA0 + tx_odd, b); tx_odd ^= 1; }
+
+/* A frame on a WPA2 network: the descriptor carries our own 802.11 header
+ * (TX control bit 3, as hostap_hw.c prism2_tx_80211: frame control,
+ * address 1 the access point, address 3 the destination; the card fills
+ * address 2 and the sequence number, which CCMP's additional data leaves
+ * out or, for address 2, is ours anyway), and the body is CCMP's: header,
+ * ciphertext, MIC. Before the keys, in clear: the handshake's frames. */
+static void wpa_tx(__data const uint8_t *frame, uint16_t n)
+{
+  uint8_t i, prot = wpa_keys;
+  uint16_t k = prot ? n + 16 : n;
+  for(i = 0; i < 6; i++) bap_wr(0, 0);
+  bap_wr(0, 0x0008);
+  ccm_aad[1] = 22;
+  ccm_aad[2] = 0x08; ccm_aad[3] = prot ? 0x41 : 0x01;     /* data, to the DS, protected */
+  for(i = 0; i < 6; i++) { ccm_aad[4 + i] = wpa_bssid[i]; ccm_aad[10 + i] = our_mac[i]; ccm_aad[16 + i] = frame[i]; }
+  tx_odd = 0;
+  tx_put(ccm_aad[2]); tx_put(ccm_aad[3]); tx_put(0); tx_put(0);
+  for(i = 4; i < 22; i++) tx_put(ccm_aad[i]);
+  for(i = 0; i < 8; i++) tx_put(0);                        /* sequence, address 4 */
+  tx_put((uint8_t)k); tx_put((uint8_t)(k >> 8));           /* data length */
+  for(i = 0; i < 12; i++) tx_put(0);                       /* the 802.3 header: unused, but its length */
+  tx_put((uint8_t)(k >> 8)); tx_put((uint8_t)k);
+  frame += 14;
+  if(prot) {
+    i = 5;
+    do { if(++wpa_tx_pn[i]) break; } while(i--);           /* the packet number, never used twice */
+    ccm_b0[1] = 0;
+    for(i = 0; i < 6; i++) { ccm_b0[2 + i] = our_mac[i]; ccm_b0[8 + i] = wpa_tx_pn[i]; }
+    ccm_b0[14] = (uint8_t)(n >> 8); ccm_b0[15] = (uint8_t)n;
+    aes_rk = wpa_rk_tk;
+    ccm_nomac = 0;
+    ccm_begin();
+    tx_put(wpa_tx_pn[5]); tx_put(wpa_tx_pn[4]); tx_put(0); tx_put(0x20);
+    tx_put(wpa_tx_pn[3]); tx_put(wpa_tx_pn[2]); tx_put(wpa_tx_pn[1]); tx_put(wpa_tx_pn[0]);
+    while(n--) tx_put(ccm_enc(*frame++));
+    ccm_mic();
+    for(i = 0; i < 8; i++) tx_put(ccm_x[i]);
+  } else while(n--) tx_put(*frame++);
+  if(tx_odd) tx_put(0);
+}
+#endif
+
 void prism_tx(__data const uint8_t *frame, uint16_t len)
 {
   uint8_t i;
   uint16_t n;
   for(i = 0; i < 16; i++) tx_head[i] = i < len ? frame[i] : 0;
   if(bap_setup(0, txfid, 0)) { log_line("card: tx bap"); return; }
+#ifdef WPA2
+  if(wpa_on) { wpa_tx(frame, len - 14); goto send; }
+#endif
   for(i = 0; i < 6; i++) bap_wr(0, 0);    /* status .. retry/rate */
   bap_wr(0, 0x0000);                      /* tx_control: 802.3 frame, no TX events, as Violet
                                              (v1-tx-compare.sh: Violet 0000, ours was 0006;
@@ -443,6 +633,9 @@ void prism_tx(__data const uint8_t *frame, uint16_t len)
   bap_wr(0, len - 14);                    /* data length, little-endian */
   for(n = 0; n + 1 < len; n += 2) bap_wr(0, (uint16_t)frame[n] | ((uint16_t)frame[n + 1] << 8));
   if(n < len) bap_wr(0, frame[n]);
+#ifdef WPA2
+send:
+#endif
   if(cmd(CMD_TX_RECLAIM, txfid)) { log_line("card: tx cmd"); return; }
   tx_frames++;
   /* With no TX events asked for, the reclaimed buffer comes back as an

@@ -31,6 +31,7 @@
 
 #include "board.h"
 #include "prism.h"
+#include "wpa2ap.h"
 #include "../src/gw.h"
 
 extern int net_trace;
@@ -168,6 +169,7 @@ void gw_rabbit_closed_hook(unsigned long down)
 int main(int argc, char **argv)
 {
   const char *hex = "nabaztag.hex", *flash = NULL, *warren = NULL;
+  const char *wpa2_pass = NULL, *pcap = NULL;
   double seconds = 10;
   int want_hot = 0;
 
@@ -184,6 +186,18 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--ssid") && i + 1 < argc) snprintf(prism_ssid, sizeof(prism_ssid), "%s", argv[++i]);
     else if(!strcmp(argv[i], "--port80") && i + 1 < argc) gw_set_port80((uint16_t)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--bcast-deaf")) gw_set_bcast_deaf(1);
+    else if(!strcmp(argv[i], "--wpa2") && i + 1 < argc) wpa2_pass = argv[++i];
+    else if(!strcmp(argv[i], "--pcap") && i + 1 < argc) pcap = argv[++i];
+    else if(!strcmp(argv[i], "--card-fw") && i + 1 < argc) {
+      if(sscanf(argv[++i], "%d.%d.%d", &prism_fw[0], &prism_fw[1], &prism_fw[2]) != 3) { fprintf(stderr, "--card-fw takes MAJOR.MINOR.VARIANT\n"); return 2; }
+    }
+    else if(!strcmp(argv[i], "--card-undecr")) wpa2ap_schedule(WPA2AP_UNDECR, 0);
+    else if(!strcmp(argv[i], "--ap-forge")) wpa2ap_schedule(WPA2AP_FORGE, 0);
+    else if(!strcmp(argv[i], "--ap-lose") && i + 1 < argc) wpa2ap_schedule(WPA2AP_LOSE, atof(argv[++i]));
+    else if(!strcmp(argv[i], "--ap-rekey") && i + 1 < argc) wpa2ap_schedule(WPA2AP_REKEY, atof(argv[++i]));
+    else if(!strcmp(argv[i], "--ap-reauth") && i + 1 < argc) wpa2ap_schedule(WPA2AP_REAUTH, atof(argv[++i]));
+    else if(!strcmp(argv[i], "--ap-bcast") && i + 1 < argc) wpa2ap_schedule(WPA2AP_BCAST, atof(argv[++i]));
+    else if(!strcmp(argv[i], "--ap-probes") && i + 1 < argc) wpa2ap_schedule(WPA2AP_PROBES, atof(argv[++i]));
     else if(!strcmp(argv[i], "--press") && i + 2 < argc && presses < 8) {
       press[presses].at_ms = (uint64_t)(atof(argv[i+1]) * 1000);
       press[presses].until_ms = press[presses].at_ms + (uint64_t)(atof(argv[i+2]) * 1000);
@@ -232,6 +246,7 @@ int main(int argc, char **argv)
   }
 
   board_reset();
+  if(wpa2_pass && wpa2ap_start(wpa2_pass, pcap)) return 2;
   int n = pic18_load_hex(&B.pic, hex);
   if(n <= 0) { fprintf(stderr, "cannot read %s\n", hex); return 2; }
   board_log("firmware: %d bytes from %s, CONFIG4L %02X", n, hex, B.pic.config[6]);
@@ -272,7 +287,7 @@ int main(int argc, char **argv)
         double ahead = (double)B.pic.cycles / CYCLES_HZ - wall;
         if(ahead > 0.002) { struct timespec d = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) }; nanosleep(&d, NULL); }
       }
-      prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll();
+      prism_tick(); wpa2ap_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll();
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }
       if(close_at >= 0 && now >= close_at) { close_at = -1; gw_server_close(0); }
@@ -294,6 +309,7 @@ int main(int argc, char **argv)
     board_log("pic flash: %u rows erased, %u blocks of %u written", B.flash_erases, B.flash_writes, B.pic.write_block);
   pic_flash_save();
   flash_save();
+  wpa2ap_report();
   gw_close();
   return 0;
 }

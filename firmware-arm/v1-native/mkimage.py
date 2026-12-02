@@ -12,6 +12,13 @@
         words), the application with its length patched in, the key in the
         data EEPROM (0xF00000). The loader seeds slot A from these bytes at
         the first boot, with the same HMAC as `image` prints.
+        For a WPA2 network (an application built with WPA2=1), the PMK goes
+        in the EEPROM at 0x20 (0xF00020), either given (--pmk, 64 hex
+        digits) or computed here from the passphrase and the network's name
+        (--passphrase-file FILE --ssid NAME: PBKDF2-HMAC-SHA1, 4096 rounds,
+        which the PIC would take 5.4 minutes over). The passphrase is read
+        from a file's first line so that it stays out of the command line;
+        neither it nor the PMK is printed.
     mkimage.py hmac --img app.img --key KEY
         Recompute an image's HMAC and compare (the proof's check).
 
@@ -27,6 +34,7 @@ APP_BASE = 0x2000
 HDR_OFF = 0x40
 HDR_SIZE = 64
 HMAC_OFF = 16
+PMK_OFF = 0x20          # board.h EE_PMK
 
 
 def read_hex(path):
@@ -126,9 +134,25 @@ def cmd_full(a):
     key = read_key(a.key)
     for i, b in enumerate(key):
         mem[0xF00000 + i] = b
+    pmk = None
+    if a.pmk:
+        pmk = bytes.fromhex(a.pmk)
+    elif a.passphrase_file:
+        if not a.ssid:
+            sys.exit("--passphrase-file needs --ssid: the PMK depends on the network's name")
+        phrase = open(a.passphrase_file).readline().rstrip("\r\n")
+        if not 8 <= len(phrase) <= 63:
+            sys.exit("a WPA2 passphrase is 8 to 63 characters")
+        pmk = hashlib.pbkdf2_hmac("sha1", phrase.encode(), a.ssid.encode(), 4096, 32)
+    if pmk is not None:
+        if len(pmk) != 32:
+            sys.exit("the PMK must be 32 bytes")
+        for i, b in enumerate(pmk):
+            mem[0xF00000 + PMK_OFF + i] = b
     write_hex(a.out, mem)
     mac = sign(hdr, img, key)
-    print(f"full: loader {sum(1 for x in mem if x < APP_BASE)} B, app {len(img)} B, key in EEPROM; app hmac {mac.hex()}")
+    print(f"full: loader {sum(1 for x in mem if x < APP_BASE)} B, app {len(img)} B, key in EEPROM"
+          f"{', WPA2 PMK in EEPROM 0x20' if pmk is not None else ''}; app hmac {mac.hex()}")
 
 
 def cmd_hmac(a):
@@ -145,6 +169,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("image"); s.add_argument("--app", required=True); s.add_argument("--key", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("full"); s.add_argument("--loader", required=True); s.add_argument("--app", required=True); s.add_argument("--key", required=True); s.add_argument("--out", required=True)
+    s.add_argument("--pmk"); s.add_argument("--passphrase-file"); s.add_argument("--ssid")
     s = sub.add_parser("hmac"); s.add_argument("--img", required=True); s.add_argument("--key", required=True)
     a = p.parse_args()
     {"image": cmd_image, "full": cmd_full, "hmac": cmd_hmac}[a.cmd](a)
