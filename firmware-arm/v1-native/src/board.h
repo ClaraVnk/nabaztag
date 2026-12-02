@@ -248,6 +248,22 @@ uint8_t  input_volume_raw(void);
 #define EAR_LEFT    1
 uint8_t ears_busy(void);
 
+#ifdef LINK_ESP
+/* --- app/esp.c: the Wi-Fi bridge on the serial header (DESIGN.md 11).
+ * One command, its payload in net_tx; the answer's status in esp_status,
+ * its payload back in net_tx, esp_len bytes. 0: answered. */
+#define ESP_MAX         240
+#define ESP_OPEN        0               /* 'R': connected (the payload may be empty) */
+#define ESP_CONNECTING  1
+#define ESP_EOF         2               /* closed by the server, everything read */
+#define ESP_FAILED      3               /* no such name, refused, timed out */
+#define ESP_RESET       4               /* the connection broke, or there is none */
+#define ESP_NO_WIFI     5
+extern uint8_t net_tx[340];
+extern uint8_t esp_status, esp_len, esp_setup_wanted;
+uint8_t esp_cmd(uint8_t cmd, uint8_t len);
+#endif
+
 /* --- app/prism.c: the card */
 extern __data uint8_t our_mac[6];
 uint8_t prism_init(void);                /* 0 ok */

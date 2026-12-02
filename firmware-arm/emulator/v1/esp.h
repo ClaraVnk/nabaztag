@@ -1,0 +1,16 @@
+/**
+ * @file esp.h
+ * @brief The Wi-Fi bridge on the v1's serial header, as the emulator has it (esp.c).
+ */
+#ifndef _ESP_H_
+#define _ESP_H_
+
+#include <stdint.h>
+
+void esp_attach(const char *warren_host, uint16_t port80);
+void esp_set(const char *what, double value);     /* "wifi-at", "latency", "lose", "corrupt", "garble", "down-at", "down-for" */
+void esp_set_serial(const uint8_t sn[6]);
+void esp_from_pic(uint8_t c);
+void esp_report(void);
+
+#endif /* _ESP_H_ */

@@ -128,6 +128,16 @@ the OKI is driven with, the boot table's pauses, every register the chip
 holds when the tone starts, and the pace on the modelled FIFO, the native
 firmware against Violet's 1.4b.
 
+`../tools/v1-esp32-proof.sh`: the native firmware built with `LINK=esp`,
+its Wi-Fi through a bridge on UART1 (`--esp`; `esp.c` around the bridge's
+own `../../v1-esp32/main/link.c`): polls, a sound, the PIC's update, on a
+clean line, a bad one (`--esp-lose N`, `--esp-corrupt N`, `--esp-garble N`:
+the Nth answer lost or flipped, the Nth command flipped), a slow one
+(`--esp-latency MS`) and with the Wi-Fi gone (`--esp-wifi-down AT SECONDS`;
+`--esp-wifi-at SECONDS` is when it first comes up). With `--esp`, UART1 has
+its timing (ten bit times a byte each way) and the part's two-byte receiver
+with its overrun.
+
 `../tools/v1-sound-crc-proof.sh`: a sound's bytes from the server to the
 OKI (2026-11-30, Lazare still playing noise with the pace, the bus and the
 registers Violet's): fetched as frame 13's sound and played under

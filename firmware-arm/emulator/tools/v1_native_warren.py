@@ -78,8 +78,13 @@ while True:
         # Counted from each start (st=00): the once-frames come to every run
         # of a proof that starts the rabbit several times (the sound switch
         # on silent, 2026-11-26), not to the first run alone.
-        polls = 1 if "st=00" in first else polls + 1
-        body = BODY[:-2] + (ONCE if polls == 2 else THIRD if polls == 3 else b"") + BODY[-2:]
+        # Only the rabbit's polls count: a stranger's "GET / HTTP/1.1" on
+        # the port took the second answer, and the sound with it
+        # (v1-esp32-proof.sh, 2026-12-03).
+        mine = "p3.jsp" in first
+        if mine:
+            polls = 1 if "st=00" in first else polls + 1
+        body = BODY[:-2] + ((ONCE if polls == 2 else THIRD if polls == 3 else b"") if mine else b"") + BODY[-2:]
         ctype = b"text/html;charset=ISO-8859-1"
     head = (b"HTTP/1.0 200 OK\r\nContent-Type: " + ctype + b"\r\n"
             b"Content-Length: %d\r\n\r\n" % len(body))

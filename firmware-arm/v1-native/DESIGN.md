@@ -554,3 +554,29 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
   on J2 beats everything anyway (it does: it can flash anything).
 - **RAM on the 2.0b boards** is the same 3 968 bytes (PIC18F6627); their
   flash is 96 KB. One source, two link scripts.
+
+## 11. The Wi-Fi through an ESP32 on J3 (`LINK=esp`)
+
+(Section 10 is WPA2 on the card, on its own branch: it does not fit the
+18LF6525.) The card's driver and the IP stack leave the PIC; an ESP32-C3 on
+the serial header J3 (UART1, 115,200 baud) makes the connections. The
+hardware, the protocol, the bridge's firmware and what remains to measure on
+a rabbit are in `../v1-esp32/README.md`.
+
+- `src/app/esp.c` replaces `src/app/prism.c`: `esp_cmd()`, one command and its
+  answer, 300 ms and three tries, and the calls `main.c` makes to the card.
+  The card, if it is still in its slot, is held in reset.
+- `src/app/net.c` under `LINK_ESP` keeps `tcp_send`'s request, `http_open` and
+  `http_byte` and replaces the rest by a `net_poll` that asks the bridge:
+  its state once a second until the Wi-Fi is up, then, a connection open,
+  what came in. The rabbit's serial number is the one the bridge gives.
+- `src/common/uart.c` under `UART_FAST`: 115,200 baud (BRGH, SPBRG 12: + 0.16 %).
+  The loader keeps 9600; the bridge drops what it hears then.
+- The head button held at power-on asks the bridge for its set-up access
+  point.
+
+Why the PIC is the master and reads only when it has asked: the firmware
+has no interrupts, the receiver holds two bytes, and a flash page write or
+an OKI burst would lose the third. Measured on the 18LF6525: 24,358 B of
+flash against 40,430 B with the card, 2,174 B of RAM against 2,362 B. Proof:
+`../emulator/tools/v1-esp32-proof.sh`.

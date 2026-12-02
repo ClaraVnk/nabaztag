@@ -60,7 +60,16 @@ static uint16_t not_snap, dhcp_replies, ip_frames, arp_frames, dns_replies;
 static uint8_t  connects, established, refused, resets, timeouts, max_state;
 static uint8_t  last_head[8];
 
+#ifdef LINK_ESP
+/* The Wi-Fi is an ESP32's, on the serial header (esp.c, DESIGN.md section
+ * 11): this file keeps the poll, the answer's frames and the two
+ * downloads, and loses everything below the TCP connection. The one
+ * buffer is shared with esp.c, a command's payload out, its answer's in. */
+uint8_t net_tx[TX_SIZE];
+#define tx net_tx
+#else
 static uint8_t  tx[TX_SIZE];
+#endif
 static uint16_t txp, ip_at, tp_at;       /* cursor; where the IP and the transport header start */
 
 /* --- building a frame ---------------------------------------------------- */
@@ -77,6 +86,7 @@ static void put_hex_upper(uint8_t v)
   put8((uint8_t)hex[v >> 4]); put8((uint8_t)hex[v & 15]);
 }
 
+#ifndef LINK_ESP
 static void frame_begin(__data const uint8_t *dst, uint16_t ethertype)
 {
   txp = 0;
@@ -336,6 +346,8 @@ static void icmp_rx(__data const uint8_t *src, uint16_t len)
   ip_send(0xFF);
 }
 
+#endif /* !LINK_ESP */
+
 /* --- TCP, one client connection, and the HTTP poll on it ----------------- */
 
 #define T_CLOSED   0
@@ -364,12 +376,17 @@ static struct {
 
 static void tcp_send(uint8_t flags, uint8_t with_request)
 {
+#ifdef LINK_ESP
+  (void)flags;
+  txp = 0;
+#else
   ip_begin(IP_TCP, server_ip, hop_mac);
   put16(t.lport); put16(80);
   put32(t.snd_nxt); put32(flags & TCP_ACK ? t.rcv_nxt : 0);
   put8(flags & TCP_SYN ? 0x60 : 0x50); put8(flags);
   put16(2048); put16(0); put16(0);                  /* window, checksum, urgent */
   if(flags & TCP_SYN) { put8(2); put8(4); put16(1400); }   /* MSS */
+#endif
   if(with_request) {
     uint8_t i;
     puts_code(t.kind == REQ_IMAGE ? "GET " FW_PATH : t.kind == REQ_SOUND ? "GET " SND_PATH : "GET " POLL_PATH);
@@ -412,9 +429,13 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
     puts_code(" HTTP/1.0\r\nUser-Agent: VIOLET\r\nHost: ");
     { __data const char *h = net_server; while(*h) put8((uint8_t)*h++); }
     puts_code("\r\n\r\n");
+#ifndef LINK_ESP
     t.unacked = txp - tp_at - 20;
   }
   ip_send(16);
+#else
+  }
+#endif
 }
 
 static void tcp_close(const __code char *why)
@@ -434,6 +455,24 @@ static void http_open(uint8_t kind)
   t.kind = kind; t.ok = 0;
   if(kind == REQ_IMAGE) update_begin();
   if(kind == REQ_SOUND) sound_begin();
+#ifdef LINK_ESP
+  /* Open (no TLS, port 80, the server's name: the bridge resolves it at
+   * every connection), then the request in one write; the bridge keeps it
+   * until the connection is up. */
+  {
+    uint8_t n = 3;
+    __data const char *h = net_server;
+    tx[0] = 0; tx[1] = 0; tx[2] = 80;
+    while(*h) tx[n++] = (uint8_t)*h++;
+    t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0;
+    t.st = T_OPEN;
+    timer = ticks();
+    if(esp_cmd('O', n)) return;
+    tcp_send(0, 1);
+    if(txp <= ESP_MAX) esp_cmd('W', (uint8_t)txp);
+    else log_line("net: request too long");
+  }
+#else
   t.lport = 0x1000 | (ticks() & 0x0FFF);
   t.snd_nxt = ((uint32_t)ticks() << 16) | (uint16_t)(our_mac[5] << 8) | our_mac[4];
   t.unacked = 0; t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0;
@@ -441,6 +480,7 @@ static void http_open(uint8_t kind)
   tcp_send(TCP_SYN, 0);
   t.snd_nxt++;
   timer = ticks();
+#endif
 }
 
 /* One byte of the answer: the status line is logged, the headers skipped,
@@ -519,6 +559,7 @@ static void http_byte(uint8_t c)
   }
 }
 
+#ifndef LINK_ESP
 static void tcp_rx(uint16_t len)
 {
   uint16_t sport, dport, hl, dlen;
@@ -606,8 +647,67 @@ void net_rx(uint16_t len)
   else if(type == ETH_IP) { ip_frames++; ip_rx(len); }
 }
 
+#endif /* !LINK_ESP */
+
 /* --- the clock ----------------------------------------------------------- */
 
+#ifdef LINK_ESP
+void net_init(void) { state = NET_DOWN; timer = ticks(); }
+uint8_t net_state(void) { return state; }
+/* The card's and the stack's reports in the EEPROM have nothing to say
+ * here: the bridge has a page for its own state, and for this log. */
+void net_report(void) {}
+
+/* The bridge is asked, never heard unasked: its state once a second until
+ * the Wi-Fi is up, then, a connection open, what came in. */
+void net_poll(void)
+{
+  uint16_t age = ticks() - timer;
+  uint8_t i, n;
+  if(state == NET_DOWN) {
+    if(age < MS_TO_TICKS(1000)) return;
+    timer = ticks();
+    if(esp_cmd('S', 0)) return;
+    if(esp_setup_wanted) { esp_setup_wanted = 0; esp_cmd('P', 0); log_line("esp: set-up asked"); return; }
+    if(esp_status) return;
+    for(i = 0; i < 6; i++) our_mac[i] = tx[i];      /* the rabbit's serial number is the bridge's to keep */
+    log_s("esp: up, sn "); log_mac(our_mac); log_nl();
+    state = NET_READY; t.st = T_CLOSED; tries = 0;
+    timer = ticks() - POLL_INTERVAL;
+    return;
+  }
+  if(t.st == T_CLOSED) {
+    if(update_wanted()) { log_line("http: image"); http_open(REQ_IMAGE); return; }
+    if(sound_wanted()) { log_line("http: sound"); http_open(REQ_SOUND); return; }
+    if(age < POLL_INTERVAL) return;
+    log_s("http: connect "); log_str(net_server); log_nl();
+    connects++;
+    http_open(REQ_POLL);
+    return;
+  }
+  if(esp_cmd('R', 0)) { tcp_close("timeout"); state = NET_DOWN; return; }   /* the bridge is silent */
+  n = esp_len;
+  for(i = 0; i < n; i++) http_byte(tx[i]);
+  if(n) timer = ticks();
+  if(esp_status == ESP_EOF) {
+    t.st = T_CLOSED;
+    timer = ticks();
+    if(t.kind == REQ_IMAGE) update_end(1);
+    else if(t.kind == REQ_SOUND) sound_end(1);
+    else {
+      polls_answered++;
+      if(t.sd) input_sent(t.sd);
+      log_s("poll "); log_dec(polls_answered); log_s(" done, "); log_dec(t.body); log_line(" B");
+    }
+  } else if(esp_status > ESP_EOF) {
+    tcp_close(esp_status == ESP_FAILED ? "refused" : "reset");
+    if(esp_status == ESP_NO_WIFI) state = NET_DOWN;
+  } else if(!n && age >= 3 * RETRY) {
+    esp_cmd('C', 0);
+    tcp_close("timeout");
+  }
+}
+#else
 void net_init(void)
 {
   uint8_t i;
@@ -726,3 +826,4 @@ void net_poll(void)
     default: break;
   }
 }
+#endif /* LINK_ESP */
