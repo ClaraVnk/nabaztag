@@ -1315,6 +1315,15 @@ emulator's GPIO raises EINT0 only when the pin is in EINT mode, as the chip:
     # 2026-12-03, main as the witness: "rabbit_button, key_enter", 0 -> 0, nohwcrypt N
     # 2026-12-03, the fix: "PASS: the head button's interrupt (0 -> 1), PMF in software"
 
+Three presses through the driver and Terrier OS's `hotspot.sh press`
+(nabaztag #304): `<dir>` holds the zImage, the rootfs and LapinLibre's
+`hotspot.sh` with `karotz/lapinlibre/patches/` applied; the emulator taps the
+head (`MINI2440_HEAD_PRESSES`, a 5 ms bounce then three taps):
+
+    karotz/kernel/qemu-mini2440/press-proof.sh /tmp/kz
+    # 2026-12-03, 0006 with usleep (the witness): wanted, but 306 ticks in 18 s of waiting
+    # 2026-12-03, 0006 with read -t (#304): "PASS: three taps opened the setup network, 0 ticks"
+
 On the rabbit: `BUTTON_WAIT=20 sh -s < karotz/kernel/drivers-check.sh`
 (`button-irq`, `wifi-pmf`).
 
