@@ -1305,6 +1305,19 @@ on nandsim). On the dev VM, from the repository root:
     karotz/kernel/qemu-mini2440/boot.sh /tmp/kz
     # 2026-11-22: Linux 6.1.192, ARM920T, cramfs root, "PASS: a shell on the 6.1 kernel"
 
+### Linux 6.1 for the Karotz: the head button and PMF
+
+nabaztag #302 and #301. With the zImage and rootfs of the step above, the
+head held from power-up and released at 75 s (one edge on GPF0); the
+emulator's GPIO raises EINT0 only when the pin is in EINT mode, as the chip:
+
+    karotz/kernel/qemu-mini2440/button-proof.sh /tmp/kz
+    # 2026-12-03, main as the witness: "rabbit_button, key_enter", 0 -> 0, nohwcrypt N
+    # 2026-12-03, the fix: "PASS: the head button's interrupt (0 -> 1), PMF in software"
+
+On the rabbit: `BUTTON_WAIT=20 sh -s < karotz/kernel/drivers-check.sh`
+(`button-irq`, `wifi-pmf`).
+
 ### Linux 6.1 for the Karotz: YAFFS1
 
 Step 3. The 6.1 kernel carries YAFFS from Yocto's 6.1 tree
