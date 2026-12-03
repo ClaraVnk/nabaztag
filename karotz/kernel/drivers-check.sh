@@ -113,6 +113,12 @@ sleep 2
 rose s3c2440-i2c "$n" rfid "reader polled over I2C"
 rose s3c2440-uart "$u" uart "serial-daemon talking"
 
+# GPF0 is the button's alone: a second handler on it (gpio-keys' key_enter) left the pin a plain
+# input, and no press ever raised an interrupt (nabaztag #302, 2026-12-03).
+grep -q key_enter /proc/interrupts && fail button-irq "gpio-keys shares GPF0" || pass button-irq "GPF0 not shared"
+# PMF in software on the RT73 (rt73usb-mfp.patch): nohwcrypt on by default (nabaztag #301).
+[ "$(cat /sys/module/rt73usb/parameters/nohwcrypt 2>/dev/null)" = Y ] && pass wifi-pmf "rt73usb nohwcrypt=Y (BIP in software)" ||
+    fail wifi-pmf "rt73usb nohwcrypt not Y: no PMF"
 # Head button: a press waited for, only when asked.
 if [ "$BUTTON_WAIT" -gt 0 ]; then
     n=$(irq rabbit_button)

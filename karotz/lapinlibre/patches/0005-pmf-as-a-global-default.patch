@@ -1,0 +1,32 @@
+diff --git a/image/core/rootfs/karotz/scripts/hotspot.sh b/image/core/rootfs/karotz/scripts/hotspot.sh
+index 79d20b1..fa70963 100755
+--- a/image/core/rootfs/karotz/scripts/hotspot.sh
++++ b/image/core/rootfs/karotz/scripts/hotspot.sh
+@@ -123,7 +123,8 @@ take() {
+     [ ${#ssid} -ge 1 ] && [ ${#ssid} -le 32 ] && [ ${#psk} -ge 8 ] && [ ${#psk} -le 63 ] ||
+         { log "settings refused: name ${#ssid} bytes, password ${#psk} (1-32, 8-63)"; return 1; }
+     case "$ssid$psk" in *[\"\\]* | *[![:print:]]*) log "settings refused: a quote, a backslash or a character it can't take"; return 1 ;; esac
+-    (umask 077 && printf 'network={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nieee80211w=1\nscan_ssid=1\nproto=WPA RSN\n}\n' \
++    # Terrier OS: PMF as a global default, as applysettings.sh writes it (nabaztag #301).
++    (umask 077 && printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=WPA RSN\n}\n' \
+         "$ssid" "$psk" > /usr/etc/conf/wpa.conf.new) && mv -f /usr/etc/conf/wpa.conf.new /usr/etc/conf/wpa.conf || return 1
+     printf 'IP=""\nNETMASK=""\nGATEWAY=""\nDNS=""\n' > /usr/etc/conf/network.conf
+     log "Wi-Fi network $ssid saved"
+diff --git a/image/usbkey/applysettings.sh b/image/usbkey/applysettings.sh
+index e1a1b36..796c6ab 100644
+--- a/image/usbkey/applysettings.sh
++++ b/image/usbkey/applysettings.sh
+@@ -121,8 +121,11 @@ is_host() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; }
+ mkdir -p "${CONF}"
+ if [ -n "${WIFI_SSID}" ]; then
+     # WPA2 and WPA3 (SAE) with the same password; management frames protected when the
+-    # network offers it (ieee80211w=1), as WPA3 requires.
+-    printf 'network={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nieee80211w=1\nscan_ssid=1\nproto=WPA RSN\n}\n' \
++    # network offers it, as WPA3 requires. Terrier OS: PMF as a global default (pmf=1), not
++    # ieee80211w=1 in the block, so wpa_supplicant drops it, and SAE with it (sae_check_mfp),
++    # when the kernel's driver cannot do it, and joins in WPA2 instead of looping cyan/red
++    # (nabaztag #301, 2026-12-03).
++    printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=WPA RSN\n}\n' \
+         "${WIFI_SSID}" "${WIFI_PASSWORD}" > "${CONF}/wpa.conf"
+     chmod 600 "${CONF}/wpa.conf"
+     # The address settings, read by /usr/scripts/waitfornetwork.sh: empty IP means DHCP.

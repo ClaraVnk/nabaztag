@@ -59,6 +59,12 @@ RUN cd /linux && patch -p1 < /k/s3c24xx-dma-tx-status.patch
 # device trees only, Gengar's /dev/rtc0 had no driver, 2026-11-27.
 COPY rtc-s3c-platform.patch /k/
 RUN cd /linux && patch -p1 < /k/rtc-s3c-platform.patch
+# PMF on the RT73 (rt73usb-mfp.patch): mac80211 does BIP in software, as
+# LapinLibre's 2.6.32 did with its patch 75. Without it the Karotz refused
+# the IGTK of a PMF-capable access point and never joined (nabaztag #301,
+# 2026-12-03).
+COPY rt73usb-mfp.patch /k/
+RUN cd /linux && patch -p1 < /k/rt73usb-mfp.patch
 # The Karotz's board file (step 4): machine 1912, ported from 2.6.32.
 COPY rabbitv3/ /k/rabbitv3/
 RUN sh /k/rabbitv3/hook.sh /linux

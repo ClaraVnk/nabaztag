@@ -1,0 +1,15 @@
+diff --git a/image/core/rootfs/karotz/scripts/hotspot.sh b/image/core/rootfs/karotz/scripts/hotspot.sh
+index fa70963..e5a4785 100755
+--- a/image/core/rootfs/karotz/scripts/hotspot.sh
++++ b/image/core/rootfs/karotz/scripts/hotspot.sh
+@@ -72,6 +72,10 @@ press() {
+     up=0
+     while :; do
+         b=$(dd if=$BUTTON bs=1 count=1 2> /dev/null) || { sleep 5; continue; }
++        # Terrier OS: the driver's read does not block, so an empty read waits 30 ms rather than
++        # spin: a head that gave nothing cost 56 s of CPU in 322 s (nabaztag #302, 2026-12-03).
++        # 3 cs at most on a press's timing, under a tap's 8 to 13.
++        [ -n "$b" ] || { usleep 30000; continue; }
+         t=$(cs)
+         if [ "$b" = 1 ]; then
+             up=$t
