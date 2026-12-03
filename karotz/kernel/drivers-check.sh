@@ -133,7 +133,11 @@ fi
 # The rest: bound to their devices.
 [ -c /dev/rabbit_power ] && pidof power >/dev/null && pass power "/dev/rabbit_power, power daemon up" || fail power "device or daemon"
 bound s3c2410-wdt && pass watchdog "bound (not opened)" || fail watchdog "not bound"
-if bound s3c2410-rtc && hwclock -r >/dev/null 2>&1; then pass rtc "bound, $(hwclock -r 2>&1 | head -1)"
-else fail rtc "not bound to s3c-rtc"; fi
+# Bound and readable are two things: a Karotz whose clock was never set (no battery keeps it)
+# has the driver bound and hwclock refusing, "hctosys: unable to read the hardware clock" at
+# boot. The check said "not bound" for both (nabaztag #303, 2026-12-03).
+if ! bound s3c2410-rtc; then fail rtc "not bound to s3c-rtc"
+elif hwclock -r >/dev/null 2>&1; then pass rtc "bound, $(hwclock -r 2>&1 | head -1)"
+else fail rtc "bound, but the clock does not read: never set? (hwclock -w once the time is right)"; fi
 bound s3c2440-usbgadget && pass gadget "bound (g_serial)" || fail gadget "not bound"
 echo "drivers: $ok ok, $bad failed"
