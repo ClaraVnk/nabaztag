@@ -41,8 +41,9 @@ for f in image/usbkey/applysettings.sh image/core/rootfs/karotz/scripts/hotspot.
     grep -q 'pmf=1\\nsae_check_mfp=1\\nnetwork=' "$W/$f" || { echo "FAIL: $f has no global pmf=1"; exit 1; }
     ! grep -q 'ieee80211w=1\\n' "$W/$f" || { echo "FAIL: $f still writes ieee80211w=1"; exit 1; }
 done
-# 0006: hotspot.sh press waits on an empty read (nabaztag #302).
-grep -q '\[ -n "\$b" \] || { usleep 30000; continue; }' "$W/image/core/rootfs/karotz/scripts/hotspot.sh" ||
+# 0006: hotspot.sh press waits in poll(), the button opened once, no dd per try (nabaztag #302).
+H="$W/image/core/rootfs/karotz/scripts/hotspot.sh"
+grep -q 'read -r -n 1 -t 60 b <&3' "$H" && ! grep -q 'dd if=\$BUTTON' "$H" ||
     { echo "FAIL: hotspot.sh press still spins"; exit 1; }
 sh -n "$W/image/core/rootfs/karotz/scripts/hotspot.sh" || { echo "FAIL: hotspot.sh syntax"; exit 1; }
 echo "PASS: $(ls "$HERE"/patches/*.patch | wc -l | tr -d ' ') patches apply to $COMMIT, image.py compiles, LL_BUILD_VERSION taken"
