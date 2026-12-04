@@ -330,3 +330,42 @@ Terrier ever serves them.
 | bytecode HMAC | `kxCheck`, `adoption.mtl`; Terrier `sign_bytecode` | done, emulator |
 | TLS 1.3 PSK | `../crypto/nab_tls.c`, step `tls_psk`, `bytecode/patch_tls.py`; Terrier xmpp.py | done, OpenSSL and Python ssl; emulator against a real Terrier |
 | RFID report inside the session | `bytecode/patch_rfid_xmpp.py`; Terrier xmpp.py, protocol.py | done, emulator against a real Terrier |
+
+## Post-quantum: what ML-KEM-768 costs on the rabbit (measured 2026-12-04)
+
+Clara, 2026-12-04: the answer to the threat on X25519 is a hybrid exchange,
+X25519 + ML-KEM-768, as the Karotz does since client 0.1.25 (terrier #639).
+Before any design, the cost on the rabbit's CPU, with the cost harness
+(`tools/cost`, cases `mlkem_keygen`, `mlkem_enc`, `mlkem_dec`, each built
+with only its side of mlkem-native v2.1.0, `vendor/mlkem-native`, and
+checked against terrier/tests/test_mlkem.py's values):
+
+    podman run --rm -v $PWD:/m:Z -w /m -e MLKDEF=-DMLK_CONFIG_SERIAL_FIPS202_ONLY \
+      -e OPT=-Os localhost/nab-qemu bash -c "NOSIZES=1 bash run.sh nop x25519 mlkem_enc"
+
+Code is the linked text less the embedded key/ciphertext blobs (4 672 bytes);
+instructions are qemu's count (X25519, for scale: 50.6 M, 18 s on a real
+ARM7 inside the 60 s kx budget).
+
+| Case | -O1 code | -O1 instructions | -Os code | -Os instructions |
+|---|---|---|---|---|
+| key pair | 7 888 | 1 570 465 | | |
+| encapsulation | 7 640 | 1 779 544 | 5 968 | 1 651 351 |
+| decapsulation | 9 552 | 2 151 325 | | |
+| key pair, serial Keccak | 6 576 | 1 445 097 | 5 536 | 1 364 169 |
+| encapsulation, serial Keccak | 6 264 | 1 676 816 | 5 208 | 1 537 519 |
+| decapsulation, serial Keccak | 8 088 | 2 048 055 | 6 896 | 1 884 886 |
+
+What follows from it:
+
+- Time is no issue: an encapsulation is 30 times cheaper than one X25519,
+  about half a second on the rabbit.
+- Flash is: Naboot 1.2.1.4 leaves 8 208 bytes. Only the encapsulation fits,
+  serial Keccak, with room for its glue (5.2 KB at -Os for this one file,
+  6.3 KB at -O1). The Karotz's shape -- the rabbit makes the key pair and
+  decapsulates -- needs both sides, more than is left.
+- So on a v2 the warren holds the ML-KEM key pair and the rabbit
+  encapsulates to it: the reverse of the Karotz, the same hybrid key.
+- -Os on mlkem_native.c alone is not the global -Os that failed on
+  Nabazprout (2026-11-16): one new file, nothing else moves. It still goes
+  through the emulator proofs and the kx timing before a rabbit.

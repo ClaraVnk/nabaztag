@@ -55,6 +55,9 @@ static void hexout(const uint8_t *p, unsigned n)
 #define BENCH_ecdsa_p384 34
 #define BENCH_rsa2048_pss 35
 #define BENCH_rsa4096_pkcs1 36
+#define BENCH_mlkem_keygen 37
+#define BENCH_mlkem_enc 38
+#define BENCH_mlkem_dec 39
 #define SEL CAT(BENCH_, BENCH)
 
 #if SEL == BENCH_nop
@@ -432,6 +435,36 @@ int bench(void)
   return edsign_verify(SIG, nab_signing_pubkey, MSG, len) != 0;
 }
 #endif
+
+#elif SEL == BENCH_mlkem_keygen || SEL == BENCH_mlkem_enc || SEL == BENCH_mlkem_dec
+/* ML-KEM-768 (mlkem-native, firmware-arm/vendor/mlkem-native), for the
+ * post-quantum adoption (Clara, 2026-12-04). Seeds and expected values are
+ * terrier/tests/test_mlkem.py's; mlkem/*.bin are its key, ciphertext and
+ * decapsulation key (made with terrier/mlkem.py, OpenSSL 3.5's twin). */
+#include "mlkem_native.h"
+#include "mlkem/vec.h"
+extern const unsigned char _binary_ek_bin_start[], _binary_dk_bin_start[], _binary_ct_bin_start[];
+static uint8_t big[2400];
+int bench(void)
+{
+  uint8_t ss[32], seed[64];
+  unsigned i;
+#if SEL == BENCH_mlkem_keygen
+  static uint8_t ek[1184];
+  for (i = 0; i < 64; i++) seed[i] = (uint8_t)i;
+  if (mlkem_keypair_derand(ek, big, seed) != 0) return 0;
+  (void)ss;
+  return memcmp(ek, _binary_ek_bin_start, 1184) == 0 && memcmp(big, _binary_dk_bin_start, 2400) == 0;
+#elif SEL == BENCH_mlkem_enc
+  for (i = 0; i < 32; i++) seed[i] = (uint8_t)(100 + i);
+  if (mlkem_enc_derand(big, ss, _binary_ek_bin_start, seed) != 0) return 0;
+  return memcmp(big, _binary_ct_bin_start, 1088) == 0 && memcmp(ss, mlkem_ss, 32) == 0;
+#else
+  (void)seed; (void)i; (void)big;
+  if (mlkem_dec(ss, _binary_ct_bin_start, _binary_dk_bin_start) != 0) return 0;
+  return memcmp(ss, mlkem_ss, 32) == 0;
+#endif
+}
 
 #else
 #error "unknown BENCH"
