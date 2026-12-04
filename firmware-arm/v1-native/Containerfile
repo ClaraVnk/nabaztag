@@ -11,7 +11,7 @@
 # behind a login; SDCC is GPL, pins by version and knows the PIC18LF6525
 # (device/non-free: Microchip's register headers, usable, not GPL). Size
 # is what matters on 48 KB; SDCC's pic16 code is measured in DESIGN.md.
-FROM docker.io/library/alpine:3.21
+FROM docker.io/library/alpine:3.25
 RUN apk add --no-cache build-base bison flex boost-dev zlib-dev curl bash python3 \
     && mkdir -p /build
 WORKDIR /build
