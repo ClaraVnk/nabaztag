@@ -64,7 +64,11 @@ COPY firmware-arm/crypto/p256.c firmware-arm/crypto/p256.h \
      firmware-arm/crypto/nab_pki.h firmware-arm/crypto/nab_bn.c firmware-arm/crypto/nab_rsa.c \
      firmware-arm/crypto/nab_ecdsa.c firmware-arm/crypto/nab_x509.c firmware-arm/crypto/nab_sha384.c \
      firmware-arm/crypto/chachapoly.c firmware-arm/crypto/chachapoly.h firmware-arm/crypto/nab_https_vm.c \
+     firmware-arm/crypto/nab_mlkem.c firmware-arm/crypto/nab_mlkem.h \
      /build/sae-crypto/
+# adoption_pq (2026-12-04): mlkem-native, where apply-mods.py and the
+# emulator's Makefile (../vendor/mlkem-native) both look for it.
+COPY firmware-arm/vendor/mlkem-native /build/vendor/mlkem-native
 
 # TweetNaCl goes where the firmware Dockerfile puts it, so sign_open_alias
 # patches the copy this build compiles and not a vendored one it never sees.

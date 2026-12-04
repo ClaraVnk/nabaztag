@@ -41,6 +41,8 @@ emu += ["usb_watch"]
 # reset (reason 6); without it the triple-press proof of naboot-1.2.1.3 saw a
 # station where the rabbit should be its own access point.
 emu += ["config_boot"]
+# adoption_pq (2026-12-04): kxEncap, after config_boot as in the image.
+emu += ["adoption_pq"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:

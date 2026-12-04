@@ -678,6 +678,19 @@
  */
 /* #define MLK_CONFIG_SERIAL_FIPS202_ONLY */
 
+/* Naboot (2026-12-04): the encapsulation needs 15 KB of stack, and the
+ * rabbit's C stacks share 16 KB of internal RAM with .bss. With
+ * NAB_MLKEM_ARENA the big buffers come from an arena the caller places in
+ * external RAM (nab_mlkem_alloc: LIFO, nothing returned to libc). */
+#if defined(NAB_MLKEM_ARENA) && !defined(__ASSEMBLER__)
+#include <stddef.h>
+void *nab_mlkem_alloc(size_t n);
+void nab_mlkem_free(void *p);
+#define MLK_CONFIG_CUSTOM_ALLOC_FREE
+#define MLK_CUSTOM_ALLOC(v, T, N) T *(v) = (T *)nab_mlkem_alloc(sizeof(T) * (N))
+#define MLK_CUSTOM_FREE(v, T, N) nab_mlkem_free(v)
+#endif
+
 /*************************  Config internals  ********************************/
 
 /* Default namespace

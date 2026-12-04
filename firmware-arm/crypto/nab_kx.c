@@ -84,6 +84,41 @@ int nab_kx_derive(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
   return 1;
 }
 
+#ifdef NAB_KX_PQ
+int nab_kx_derive_hybrid(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
+                         const uint8_t priv[32],
+                         const uint8_t peer_pub[NAB_KX_PUB],
+                         const uint8_t rabbit_pub[NAB_KX_PUB],
+                         const uint8_t warren_pub[NAB_KX_PUB],
+                         const uint8_t pq[96])
+{
+  /* The Terrier's kx.derive_hybrid: X25519's secret then ML-KEM's as the
+     input, and the info commits to the ML-KEM key and ciphertext too. */
+  static const char salt[] = "nabaztag adoption v2";
+  uint8_t ikm[64], info[6 + 2 * NAB_KX_PUB + 64], okm[NAB_KX_KEY + 4];
+  uint8_t zero = 0;
+  uint32_t i, bits;
+
+  crypto_scalarmult(ikm, priv, peer_pub);
+  for(i = 0; i < 32; i++) zero |= ikm[i];
+  if(!zero) return 0;
+  memcpy(ikm + 32, pq, 32);
+  memcpy(info, "nabkx2", 6);
+  memcpy(info + 6, rabbit_pub, NAB_KX_PUB);
+  memcpy(info + 6 + NAB_KX_PUB, warren_pub, NAB_KX_PUB);
+  memcpy(info + 6 + 2 * NAB_KX_PUB, pq + 32, 64);
+  nab_hkdf(okm, sizeof okm, (const uint8_t *)salt, sizeof salt - 1,
+           ikm, sizeof ikm, info, sizeof info);
+  memcpy(key, okm, NAB_KX_KEY);
+  bits = ((uint32_t)okm[NAB_KX_KEY] << 8) | okm[NAB_KX_KEY + 1];
+  for(i = 0; i < NAB_KX_LEDS; i++)
+    check[i] = (uint8_t)((bits >> (3 * (NAB_KX_LEDS - 1 - i))) & 7);
+  memset(ikm, 0, sizeof ikm);
+  memset(okm, 0, sizeof okm);
+  return 1;
+}
+#endif
+
 void nab_hmac_long(uint8_t out[32], const uint8_t key[NAB_KX_KEY],
                    const uint8_t *data, uint32_t len, void (*tick)(void))
 {

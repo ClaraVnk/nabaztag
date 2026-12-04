@@ -21,7 +21,7 @@ INC     := -I. -I../crypto -Inet
 SRC     := ../crypto/aes128.c
 # Defined before any rule that uses it: a prerequisite list is
 # expanded when the rule is read, not when it runs.
-CRYPTO_H := net/aes128.h net/p256.h net/sha256.h net/cmac.h net/sae.h net/nab_kx.h net/nab_tls.h net/nab_rng.h net/nab_pki.h net/chachapoly.h
+CRYPTO_H := net/aes128.h net/p256.h net/sha256.h net/cmac.h net/sae.h net/nab_kx.h net/nab_tls.h net/nab_rng.h net/nab_pki.h net/chachapoly.h net/nab_mlkem.h
 
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
@@ -109,6 +109,17 @@ kx: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -o /tmp/t_kx test_kx.c \
 		../crypto/nab_kx.c ../crypto/sha256.c /tmp/tn_kx.o && /tmp/t_kx
 
+# The hybrid exchange (adoption_pq, 2026-12-04): mlkem-native's
+# encapsulation in nab_mlkem.c and nab_kx_derive_hybrid, against OpenSSL's
+# ML-KEM-768 and HKDF (vectors_kx_pq.py).
+kx-pq: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
+	@echo "== the hybrid adoption exchange, against OpenSSL"
+	@python3 vectors_kx_pq.py > /tmp/vectors_kx_pq.h
+	@$(CC) $(TNFLAGS) $(SAN) -I$(TNKX_DIR) -c -o /tmp/tn_kxpq.o $(TNKX_DIR)/tweetnacl.c
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -I/tmp -I../vendor/mlkem-native -I../crypto/mlk-host -DNAB_KX_PQ \
+		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_pq test_kx_pq.c ../crypto/nab_mlkem.c \
+		../crypto/nab_kx.c ../crypto/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
+
 # TLS 1.3 PSK. `tls` replays the recorded OpenSSL session offline
 # (test_tls.c) and needs nothing; `tls-interop` runs the live client against
 # `openssl s_server` and Python's ssl (tls_interop.py), which needs an
@@ -185,7 +196,7 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 		../crypto/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
-all: $(CRYPTO_H) sign_open uart_fmt sbox kx tls wdt_order rng pki chachapoly vm_strcmp
+all: $(CRYPTO_H) sign_open uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c ../crypto/aes128.c && /tmp/t_aes
 	@echo

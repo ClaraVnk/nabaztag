@@ -90,6 +90,9 @@ OPCODES: dict[int, str] = {
     164: "OPhttpsStart", 165: "OPhttpsIn", 166: "OPhttpsOut", 167: "OPhttpsState",
     168: "OPhttpsClose",
     169: "OPwifiDiag",
+    170: "OPconfigBoot", 171: "OPconfigBooted",
+    # apply-mods.py adoption_pq (naboot-1.2.1.4-pq)
+    172: "OPkxEncap",
 }
 
 

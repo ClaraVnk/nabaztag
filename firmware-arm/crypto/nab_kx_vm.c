@@ -10,6 +10,10 @@
 #include <string.h>
 
 #include "net/nab_kx.h"
+#ifdef NAB_KX_PQ
+#include "net/nab_mlkem.h"
+#include "net/sha256.h"
+#endif
 
 /* The entropy pool (nab_rng.h), through the driver's gate: 0 until the pool
    has accrued its minimum credit, and the bootloader then asks again on its
@@ -33,14 +37,52 @@ int nab_kx_vm_begin(uint8_t pub[NAB_KX_PUB])
   return 1;
 }
 
+#ifdef NAB_KX_PQ
+/* adoption_pq: the ML-KEM secret, then SHA-256 of the warren's key and of
+   the ciphertext, for kxFinish; kx_pq is 1 when they are there, 2 when
+   the encapsulation failed: kxFinish then refuses rather than fall back to
+   X25519 alone. */
+static uint8_t kx_pqin[96], kx_pq;
+
+int nab_kx_vm_encap(const uint8_t ek[NAB_MLKEM_EK], uint8_t ct[NAB_MLKEM_CT],
+                    uint8_t *scratch, uint32_t len)
+{
+  uint8_t coins[32];
+  int ok;
+  if(nab_kx_latched || !kx_have) return 0;
+  if(!ieee80211_rng_key_bytes(coins, sizeof coins)) return 0;
+  ok = nab_mlkem_encaps(ct, kx_pqin, ek, coins, scratch, len);
+  memset(coins, 0, sizeof coins);
+  if(ok) {
+    sha256(kx_pqin + 32, ek, NAB_MLKEM_EK);
+    sha256(kx_pqin + 64, ct, NAB_MLKEM_CT);
+  }
+  kx_pq = ok ? 1 : 2;
+  return ok;
+}
+#else
+#define kx_pq 0
+#define kx_pqin NULL
+#define nab_kx_derive_hybrid(k, c, p, w, r, w2, q) 0
+#endif
+
 int nab_kx_vm_finish(const uint8_t warren_pub[NAB_KX_PUB],
                      uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS])
 {
   int ok;
   if(nab_kx_latched || !kx_have) return 0;
-  ok = nab_kx_derive(key, check, kx_priv, warren_pub, kx_pub, warren_pub);
+  if(kx_pq == 2)
+    ok = 0;
+  else if(kx_pq)
+    ok = nab_kx_derive_hybrid(key, check, kx_priv, warren_pub, kx_pub, warren_pub, kx_pqin);
+  else
+    ok = nab_kx_derive(key, check, kx_priv, warren_pub, kx_pub, warren_pub);
   memset(kx_priv, 0, sizeof kx_priv);
   kx_have = 0;
+#ifdef NAB_KX_PQ
+  memset(kx_pqin, 0, sizeof kx_pqin);
+  kx_pq = 0;
+#endif
   return ok;
 }
 

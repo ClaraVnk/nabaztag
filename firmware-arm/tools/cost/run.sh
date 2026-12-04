@@ -80,6 +80,7 @@ srcs() {
     mc_x25519) echo "$MC/monocypher.c" ;;
     mc_*) echo "$MC/monocypher.c $MC/monocypher-ed25519.c" ;;
     mlkem_*) echo "$MLK/mlkem_native.c" ;;
+    naboot_encaps) echo "$FW/nab_mlkem.c" ;;
     c25519_*) echo "$C25/c25519.c $C25/f25519.c $C25/fprime.c $C25/ed25519.c $C25/edsign.c $C25/sha512.c" ;;
   esac
 }
@@ -88,7 +89,12 @@ objs() {
     ed_short|mc_ed_short|c25519_ed_short) echo "$OUT/msg64.o $OUT/sig64.o" ;;
     ed_long|mc_ed_long|c25519_ed_long) echo "$OUT/bootcode.o $OUT/sigboot.o" ;;
     sha512_long|sha512_short|memcpy_105k|mc_sha512_long) echo "$OUT/bootcode.o" ;;
-    mlkem_*) echo "$OUT/ek.o $OUT/dk.o $OUT/ct.o" ;;
+    # Only the blobs each case reads: --gc-sections drops the others, and
+    # counting them made the encapsulation look 2,400 bytes smaller than it
+    # is (5.2 KB measured, 7.6 KB in the image; 2026-12-04).
+    mlkem_keygen) echo "$OUT/ek.o $OUT/dk.o" ;;
+    mlkem_enc|naboot_encaps) echo "$OUT/ek.o $OUT/ct.o" ;;
+    mlkem_dec) echo "$OUT/dk.o $OUT/ct.o" ;;
   esac
 }
 
@@ -103,6 +109,7 @@ for b in $ALL; do
     mlkem_keygen) def="-DMLK_CONFIG_NO_ENCAPS_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
     mlkem_enc) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
     mlkem_dec) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_ENCAPS_API $MLKDEF" ;;
+    naboot_encaps) def="$MLKDEF" ;;
   esac
   for s in rt.c bench.c $(srcs $b); do
     obj=$OUT/$b-$(basename ${s%.c}).o

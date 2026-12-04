@@ -62,8 +62,11 @@ COPY crypto/p256.c crypto/p256.h crypto/sha256.c crypto/sha256.h \
      crypto/nab_rng.c crypto/nab_rng.h \
      crypto/nab_pki.h crypto/nab_bn.c crypto/nab_rsa.c crypto/nab_ecdsa.c \
      crypto/nab_x509.c crypto/nab_sha384.c crypto/chachapoly.c crypto/chachapoly.h \
-     crypto/nab_https_vm.c \
+     crypto/nab_https_vm.c crypto/nab_mlkem.c crypto/nab_mlkem.h \
      /build/sae-crypto/
+# adoption_pq (2026-12-04): mlkem-native v2.1.0, beside the tree as
+# apply-mods.py looks for it; only the modes with adoption_pq compile it.
+COPY vendor/mlkem-native /build/mlkem-native
 COPY keys/signing_pubkey.h          /build/nabgcc/inc/signing_pubkey.h
 # boot_https: the root the bootloader trusts for its warren (ISRG Root X2),
 # and the warren. The emulator proof passes its own test root and host.

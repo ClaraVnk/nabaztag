@@ -48,6 +48,20 @@ int nab_kx_derive(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
                   const uint8_t rabbit_pub[NAB_KX_PUB],
                   const uint8_t warren_pub[NAB_KX_PUB]);
 
+/**
+ * @brief nab_kx_derive with ML-KEM-768 beside X25519 (Naboot adoption v2).
+ *
+ * `pq` is the ML-KEM shared secret (32), then SHA-256 of the warren's
+ * encapsulation key (32) and of the ciphertext (32). Same key and colours
+ * as the Terrier's kx.derive_hybrid.
+ */
+int nab_kx_derive_hybrid(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
+                         const uint8_t priv[32],
+                         const uint8_t peer_pub[NAB_KX_PUB],
+                         const uint8_t rabbit_pub[NAB_KX_PUB],
+                         const uint8_t warren_pub[NAB_KX_PUB],
+                         const uint8_t pq[96]);
+
 /** RFC 5869 HKDF-SHA-256, one Extract and an Expand of up to 255*32 bytes. */
 void nab_hkdf(uint8_t *out, uint32_t outlen,
               const uint8_t *salt, uint32_t saltlen,
