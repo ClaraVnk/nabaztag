@@ -370,6 +370,9 @@ tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4
 #   PASS on: the rabbit's key is the warren's        (bytes 224-256 of its configuration page)
 #   PASS on: the belly shows the warren's colours
 #   PASS badkey: no ciphertext, no fallback          (never X25519 alone after ML-KEM was offered)
+#   PASS renew: the rabbit and the Terrier hold the same renewed key, the old one is gone
+#   PASS renew: the next boot renews nothing and keeps the key
+#                                                    (--terrier only; needs port 5223 free)
 ```
 
 The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case

@@ -76,7 +76,7 @@ VM += ../crypto/nab_kx.c ../crypto/nab_kx_vm.c
 ifneq ($(wildcard $(NABGCC)/src/net/nab_mlkem.c),)
 VM += ../crypto/nab_mlkem.c
 CRYPTO_H += obj/include/net/nab_mlkem.h
-obj/nab_mlkem.o obj/nab_kx.o obj/nab_kx_vm.o: CFLAGS += -DNAB_KX_PQ -I../vendor/mlkem-native -I../crypto/mlk-host
+obj/nab_mlkem.o obj/nab_kx.o obj/nab_kx_vm.o obj/nab_tls_vm.o: CFLAGS += -DNAB_KX_PQ -I../vendor/mlkem-native -I../crypto/mlk-host
 obj/vm_main.o: CFLAGS += -DNAB_KX_PQ
 PQ_WRAP = -Wl,--wrap=nab_mlkem_encaps
 endif

@@ -17,6 +17,18 @@ void randombytes(unsigned char *x, unsigned long long n) { (void)x; (void)n; }
 void nab_verify_tick(void);
 void nab_verify_tick(void) { }
 
+/* nab_kx_vm.c's entropy: the vectors' coins, so the renewal is repeatable. */
+int ieee80211_rng_key_bytes(uint8_t *out, uint32_t len);
+int ieee80211_rng_key_bytes(uint8_t *out, uint32_t len)
+{
+  uint32_t i;
+  for(i = 0; i < len; i++) out[i] = (uint8_t)(100 + i);
+  return 1;
+}
+int nab_kx_vm_use(const uint8_t *key);
+int nab_kx_vm_renew(const uint8_t *in, uint32_t len, uint8_t *out, uint8_t *scratch, uint32_t slen);
+extern uint8_t nab_kx_pq, nab_kx_key[32];
+
 static void check(const char *what, const uint8_t *got, const uint8_t *want, size_t n)
 {
   if(memcmp(got, want, n) == 0) printf("  ok    %s\n", what);
@@ -77,6 +89,36 @@ int main(void)
   nab_kx_derive_hybrid(key, chk, priv, pq_wpub, pq_rpub, pq_wpub, pq);
   if(memcmp(key, pq_key, 32) != 0) printf("  ok    another ML-KEM secret, another key\n");
   else { printf("  FAIL  the ML-KEM secret does not count\n"); fails++; }
+
+  /* The renewal (kxRenew), against the Terrier's derive_rekey. */
+  {
+    static uint8_t out[NAB_MLKEM_CT + 32];
+    uint8_t kz[96], next[32], bad[32];
+    for(i = 0; i < 32; i++) kz[i] = (uint8_t)(32 + i);
+    memset(ek, 1, sizeof ek); sha256(kz + 32, ek, sizeof ek);
+    memset(ct, 2, sizeof ct); sha256(kz + 64, ct, sizeof ct);
+    nab_kx_derive_rekey(next, rk_old, kz);
+    check("the Karotz's renewal vector (karotz/test/unit.c RKEY)", next, kz_next, 32);
+    load(VEC "/ek.bin", ek, sizeof ek);
+
+    nab_kx_vm_use(rk_old);
+    if(nab_kx_vm_renew(ek, sizeof ek, out, scratch, NAB_MLKEM_SCRATCH) == (int)sizeof out)
+      printf("  ok    kxRenew ek gives the ciphertext and its HMAC\n");
+    else { printf("  FAIL  kxRenew ek\n"); fails++; }
+    check("the ciphertext", out, want_ct, NAB_MLKEM_CT);
+    check("its HMAC under the old key", out + NAB_MLKEM_CT, rk_tag, 32);
+    check("the old key still in use until the warren confirms", nab_kx_key, rk_old, 32);
+    memcpy(bad, rk_ok, 32); bad[0] ^= 1;
+    if(nab_kx_vm_renew(bad, 32, next, NULL, 0) < 0 && !memcmp(nab_kx_key, rk_old, 32) && !nab_kx_pq)
+      printf("  ok    a wrong confirmation keeps the old key\n");
+    else { printf("  FAIL  a wrong confirmation was taken\n"); fails++; }
+    nab_kx_vm_renew(ek, sizeof ek, out, scratch, NAB_MLKEM_SCRATCH);
+    if(nab_kx_vm_renew(rk_ok, 32, next, NULL, 0) == 32 && nab_kx_pq)
+      printf("  ok    the warren's confirmation installs the renewed key\n");
+    else { printf("  FAIL  the confirmation was refused\n"); fails++; }
+    check("the renewed key, returned", next, rk_next, 32);
+    check("the renewed key, in use", nab_kx_key, rk_next, 32);
+  }
 
   printf(fails ? "== %d FAILED\n" : "== all passed\n", fails);
   return fails != 0;

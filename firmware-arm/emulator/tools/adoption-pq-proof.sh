@@ -20,7 +20,10 @@
 #   refuse  the warren answers the ciphertext "no": no key kept, &k=6
 #   off     a warren before v2 (64 hex digits): the X25519 exchange, kept
 # With --terrier, one more boot against that Terrier image (plain HTTP): its
-# store must hold the key and colours the rabbit kept.
+# store must hold the key and colours the rabbit kept. Then two boots of a
+# rabbit adopted with X25519 alone, against a Terrier on port 5223: the
+# first renews its key with ML-KEM-768 (kxRenew) and proves it on its boot
+# TLS session as "<mac>.pq"; the second renews nothing and still opens.
 #
 # Needs python3 with `cryptography` >= 46 (ML-KEM) on the host (or PY=...).
 set -u
@@ -48,22 +51,23 @@ TMAC=0019db00beef
 fails=0
 verdict() { echo "$1 $2"; [ "$1" = PASS ] || fails=$((fails + 1)); }
 
-boot() {  # boot <label>: a fresh configuration page, the adoption scenario
-  rm -f "$OUT/host/$1.eeprom"
+boot() {  # boot <label> [scenario]: a fresh configuration page unless one is there
+  [ -n "${KEEP:-}" ] || rm -f "$OUT/host/$1.eeprom"
+  SCEN=${2:-adoption-pq}
   podman run --rm --network host -v "$HERE:/r:z" -v "$OUT/host:/host:z" -v "$OUT:/out:z" --entrypoint sh "$EMU" -c "
     cd /build/emulator
     cp /r/scenarios/vm/*.txt scenarios/vm/
     cp /r/src/gw.c /r/src/gw.h /r/src/vm_main.c src/ && cp /r/Makefile Makefile
     test -f /out/rabbit-vm.boot || { mkdir -p obj && python3 tools/bootbc.py /host/Nab.elf -o obj/boot.bc > /out/bootbc.log 2>&1 && make -s NABGCC=/build/nabgcc BYTECODE=obj/boot.bc vm >/out/make-boot.log 2>&1 && cp rabbit-vm /out/rabbit-vm.boot; }
-    python3 mkconf.py --ssid Terrier --security open --server warren.test/vl --ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1 -o /host/$1.eeprom >/dev/null
-    /out/rabbit-vm.boot scenarios/vm/adoption-pq.txt --eeprom /host/$1.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime $CRYPTO" > "$OUT/vm-$1.log" 2>&1
+    test -f /host/$1.eeprom || python3 mkconf.py --ssid Terrier --security open --server warren.test/vl --ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1 -o /host/$1.eeprom >/dev/null
+    /out/rabbit-vm.boot scenarios/vm/$SCEN.txt --eeprom /host/$1.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime $CRYPTO" > "$OUT/vm-$1.log" 2>&1
 }
 
 # What the rabbit kept: flag, key and colours from its configuration page.
 kept() { "$PY" - "$OUT/host/$1.eeprom" <<'PY'
 import sys
 p = open(sys.argv[1], "rb").read()
-print(chr(p[256]) if p[256] in (67, 75) else "-", p[224:256].hex(), " ".join(str(c) for c in p[257:262]))
+print(chr(p[256]) if p[256] in (67, 75, 81) else "-", p[224:256].hex(), " ".join(str(c) for c in p[257:262]))
 PY
 }
 # The belly at the end of the run, as the warren names colours (#rrggbb).
@@ -139,6 +143,60 @@ PY
   grep -q 'agreed a hybrid X25519+ML-KEM-768 key' "$OUT/terrier.log" \
     && verdict PASS "terrier: logged as hybrid" || verdict FAIL "terrier: not hybrid"
   podman rm -f $NAME >/dev/null 2>&1
+
+  # The renewal (kxRenew) of a rabbit adopted with X25519 alone: its page
+  # says 'C' with a key the Terrier holds as confirmed. The Terrier's TLS
+  # port is 5223 here, the only one the bootloader knows.
+  if ss -ltn | grep -q ':5223 '; then
+    verdict FAIL "renew: port 5223 is taken on this host"
+  else
+    rm -rf "$OUT/data" && mkdir -p "$OUT/data/bytecode" && cp "$BYTECODE" "$OUT/data/bytecode/baseline-tls.hybrid"
+    podman run -d --name $NAME --network host -e TERRIER_DOMAIN=warren.test \
+      -e TERRIER_SECRET_KEY=emulator-proof-not-a-secret -e TERRIER_HTTP_PORT=$HTTP \
+      -e TERRIER_XMPP_PORT=$((BASE + 2)) -e TERRIER_XMPP_TLS_PORT=5223 -e TERRIER_UI_PORT=$((BASE + 4)) \
+      -e TERRIER_DATA=/data -e TERRIER_LOG_LEVEL=INFO -v "$OUT/data:/data:z" "$TERRIER" >/dev/null
+    sleep 6
+    OLD=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+    store() { podman exec -i $NAME python3 - <<PY 2>/dev/null
+from terrier import tenant
+import os
+st = tenant.Store(os.environ.get("TERRIER_DATABASE_URL") or "/data/terrier.db")
+$1
+PY
+    }
+    store "assert st.kx_offer('$TMAC', bytes.fromhex('$OLD'), [1, 2, 3, 4, 5]) and st.kx_decide('$TMAC', True)"
+    rm -f "$OUT/host/renew.eeprom"
+    podman run --rm -v "$HERE:/r:z" -v "$OUT/host:/host:z" --entrypoint sh "$EMU" -c "
+      cd /build/emulator && python3 mkconf.py --ssid Terrier --security open --server warren.test/vl --ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1 -o /host/renew.eeprom >/dev/null"
+    "$PY" -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[224:256]=bytes.fromhex('$OLD'); b[256]=67; b[257:262]=bytes([1,2,3,4,5]); open(p,'wb').write(b)" "$OUT/host/renew.eeprom"
+    KEEP=1 boot renew adoption-pq-renew; cp "$OUT/vm-renew.log" "$OUT/vm-renew-1.log"
+    podman logs $NAME > "$OUT/terrier-renew-1.log" 2>&1
+    read -r flag key cols <<<"$(kept renew)"
+    row=$(store "r = st.kx_get('$TMAC'); print(r['key'].hex(), r['next'].hex() if r['next'] else '-')")
+    echo "== renew 1: $(grep -a 'kx: \|renewed key' "$OUT/terrier-renew-1.log" | sed 's/.*\(kx: \|rabbit \)/\1/' | tr '\n' ';' | cut -c1-300)"
+    echo "   rabbit: flag $flag key ${key:0:16}..   terrier: $row"
+    [ "$flag" = Q ] && [ "$key" != "$OLD" ] && [ "$row" = "$key -" ] \
+      && verdict PASS "renew: the rabbit and the Terrier hold the same renewed key, the old one is gone" \
+      || verdict FAIL "renew: rabbit $flag ${key:0:16}, terrier ${row:0:40}"
+    grep -q 'renewed key proved' "$OUT/terrier-renew-1.log" \
+      && verdict PASS "renew: the boot session proved it on <mac>.pq" || verdict FAIL "renew: no .pq handshake"
+    KEEP=1 boot renew adoption-pq-renew; cp "$OUT/vm-renew.log" "$OUT/vm-renew-2.log"
+    podman logs $NAME > "$OUT/terrier-renew-2.log" 2>&1
+    asks=$(grep -c 'asked to renew' "$OUT/terrier-renew-2.log")
+    # After the promotion the Terrier holds one key: a session that opens
+    # is the renewed key's, the old one opens nothing any more.
+    tls1=$(grep -c "TLS TLSv1.3 with .*PSK identity $TMAC" "$OUT/terrier-renew-1.log")
+    tls2=$(grep -c "TLS TLSv1.3 with .*PSK identity $TMAC" "$OUT/terrier-renew-2.log")
+    read -r flag2 key2 _ <<<"$(kept renew)"
+    echo "== renew 2: renewal requests $asks, TLS sessions $tls1 then $tls2"
+    [ "$asks" = 1 ] && [ "$flag2" = Q ] && [ "$key2" = "$key" ] \
+      && verdict PASS "renew: the next boot renews nothing and keeps the key" \
+      || verdict FAIL "renew: second boot asked $asks times, flag $flag2"
+    [ "$tls2" -gt "$tls1" ] && ! grep -q 'has no key, refused' "$OUT/terrier-renew-2.log" \
+      && verdict PASS "renew: the next boot opens its session with the renewed key" \
+      || verdict FAIL "renew: no TLS session on the next boot"
+    podman rm -f $NAME >/dev/null 2>&1
+  fi
 fi
 echo "proof-done: $OUT, $fails failure(s)"
 [ $fails = 0 ]

@@ -117,6 +117,23 @@ int nab_kx_derive_hybrid(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
   memset(okm, 0, sizeof okm);
   return 1;
 }
+
+/* The Terrier's kx.derive_rekey: a rabbit adopted with X25519 alone renews
+   its key with an ML-KEM-768 secret, the old key in the input. */
+void nab_kx_derive_rekey(uint8_t next[NAB_KX_KEY], const uint8_t old[NAB_KX_KEY],
+                         const uint8_t pq[96])
+{
+  static const char salt[] = "nabaztag rekey v2";
+  uint8_t ikm[64], info[8 + 64];
+
+  memcpy(ikm, old, 32);
+  memcpy(ikm + 32, pq, 32);
+  memcpy(info, "nabrekey", 8);
+  memcpy(info + 8, pq + 32, 64);
+  nab_hkdf(next, NAB_KX_KEY, (const uint8_t *)salt, sizeof salt - 1,
+           ikm, sizeof ikm, info, sizeof info);
+  memset(ikm, 0, sizeof ikm);
+}
 #endif
 
 void nab_hmac_long(uint8_t out[32], const uint8_t key[NAB_KX_KEY],

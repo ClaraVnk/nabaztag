@@ -700,7 +700,8 @@ def patch_adoption_pq(root: Path) -> None:
         t += ("\n# adoption_pq: ML-KEM-768 encapsulation at -Os, mlkem-native beside src/\n"
               "obj/src/net/nab_mlkem.o : CFLAGS += -Os -Imlkem-native\n"
               "obj/src/net/nab_kx.o : CFLAGS += -DNAB_KX_PQ\n"
-              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_PQ\n")
+              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_PQ\n"
+              "obj/src/net/nab_tls_vm.o : CFLAGS += -DNAB_KX_PQ\n")
         write_flat(mk, t, nl)
 
     q = root / "src/vm/vinterp.c"
@@ -709,7 +710,8 @@ def patch_adoption_pq(root: Path) -> None:
         a = "int nab_kx_vm_begin(uint8_t *pub);\n"
         if t.count(a) != 1:
             sys.exit(f"FAIL {q}: adoption_kx's declarations missing")
-        t = t.replace(a, a + "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n", 1)
+        t = t.replace(a, a + "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n"
+                      "int nab_kx_vm_renew(const uint8_t *in, uint32_t len, uint8_t *out, uint8_t *scratch, uint32_t slen);\n", 1)
         write_flat(q, t, q_nl)
     add_core_opcode(root, "kxEncap", "fun[S]S", 1,
         "      case OPkxEncap:\n"
@@ -732,6 +734,37 @@ def patch_adoption_pq(root: Path) -> None:
         "              if (sc>=0 && nab_kx_vm_encap((const uint8_t*)VSTARTBIN(e),(uint8_t*)VSTARTBIN(ct),\n"
         "                                           (uint8_t*)VSTARTBIN(sc),14336))\n"
         "                r=PNTTOVAL(ct);\n"
+        "            }\n"
+        "          }\n"
+        "          VSTACKSET(0,r);\n"
+        "        }\n"
+        "        break;\n")
+    add_core_opcode(root, "kxRenew", "fun[S]S", 1,
+        "      case OPkxRenew:\n"
+        "        {\n"
+        "          /* adoption_pq: an X25519-only key renewed with ML-KEM-768\n"
+        "             (nab_kx_vm_renew): ek -> ct+HMAC, the warren's tag -> the\n"
+        "             renewed key, \"\" -> \".pq\" for a key renewed before. */\n"
+        "          int32_t r=NIL;\n"
+        "          int32_t s=VALTOPNT(VSTACKGET(0));\n"
+        "          if (s!=NIL)\n"
+        "          {\n"
+        "            int32_t n=VSIZEBIN(s);\n"
+        "            if (n<=1) { if (nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,NULL,NULL,0)==0) r=PNTTOVAL(s); }\n"
+        "            else if (n==1184 || n==32)\n"
+        "            {\n"
+        "              int32_t o=VMALLOCBIN(n==32?32:1120);\n"
+        "              if (o>=0)\n"
+        "              {\n"
+        "                int32_t sc=-1;\n"
+        "                VPUSH(PNTTOVAL(o));\n"
+        "                if (n==1184) sc=VMALLOCBIN(14336);\n"
+        "                o=VALTOPNT(VPULL());\n"
+        "                s=VALTOPNT(VSTACKGET(0));\n"
+        "                if ((n==32 || sc>=0) && nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,(uint8_t*)VSTARTBIN(o),\n"
+        "                                    sc>=0?(uint8_t*)VSTARTBIN(sc):NULL,14336)>0)\n"
+        "                  r=PNTTOVAL(o);\n"
+        "              }\n"
         "            }\n"
         "          }\n"
         "          VSTACKSET(0,r);\n"
@@ -823,6 +856,77 @@ def patch_adoption_pq(root: Path) -> None:
         "\t0\n"
         "\t);;\n",
         "kx callback")
+    rep("fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==67 then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n",
+        "// adoption_pq: a confirmed key agreed with X25519 alone ('C') is renewed\n"
+        "// with ML-KEM-768 once per boot until it works ('Q' after). kxrk: tried.\n"
+        "// &k=7 in bc.jsp: this rabbit holds a renewed key, for a plain boot.\n"
+        "fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==81 || (f==67 && kxhttp==nil && kxrk!=nil) then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tif f==81 then (kxRenew \"\"; set kxwhy=7);\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n"
+        "\telse if f==67 && kxhttp==nil then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif (kxRenew \"?\")==nil then\n"
+        "\t\t(\n"
+        "\t\t\t// The coins come from the pool too: ask again next pass, and\n"
+        "\t\t\t// boot on the old key after KX_WAIT seconds.\n"
+        "\t\t\tif kxwait==nil then set kxwait=time;\n"
+        "\t\t\tif time-kxwait>KX_WAIT then kx_done;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t\telse\n"
+        "\t\t(\n"
+        "\t\t\tset kxrk=1; set kxt0=time; set kxurl=url;\n"
+        "\t\t\tset kxhttp=httprequest \"GET\" (strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&r=1\"::nil) nil #_kxcbrk HTTP_NORMAL;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t)\n",
+        "kx_step's key branch")
+    rep("var kxurl;;\n",
+        "var kxurl;;\n"
+        "var kxrk;;\n"
+        "\n"
+        "// The renewal's two answers: the warren's ML-KEM key, then its tag over\n"
+        "// the renewed key. Anything else, or nothing, leaves the old key; the\n"
+        "// next boot tries again.\n"
+        "fun _kxcbrk2 httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==32 then kxRenew c -> k in\n"
+        "\t(\n"
+        "\tif k!=nil then (strcpy conf CONF_KXKEY k 0 32; strset conf CONF_KXFLAG 81; confSave; set kxwhy=7);\n"
+        "\tkx_done\n"
+        "\t);;\n"
+        "\n"
+        "fun _kxcbrk httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==1184 then kxRenew c -> o in\n"
+        "\tif o==nil then kx_done\n"
+        "\telse (set kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=2\"::nil)\n"
+        "\t\to #_kxcbrk2 HTTP_NORMAL; 0);;\n",
+        "kxurl")
+    rep("\tif f==67 then ok\n", "\tif f==67 || f==81 then ok\n", "kx_accept's confirmed test")
+    rep("fun boottls_wanted= (strget conf CONF_KXFLAG)==67 && boottlsfail==nil;;",
+        "fun boottls_wanted= let strget conf CONF_KXFLAG -> f in (f==67 || f==81) && boottlsfail==nil;;",
+        "boottls_wanted")
     rep("fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::nil;;\n",
         "fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::\"&v=2\"::nil;;\n",
         "kx_url")
@@ -9694,6 +9798,7 @@ def patch_kx_report(root: Path) -> None:
       &k=  0 no exchange (the rabbit has its key), 1 the entropy pool never
            came (KX_WAIT), 2 no answer in time, 3 the request failed
            (connection or TLS), 4 an answer that is not a key, 5 a key
+           (adoption_pq: 7 the rabbit holds a key renewed with ML-KEM)
       &kt= the seconds the last attempt took
     """
     q = root / "mtl/boot/boot.0.0.0.13.mtl"

@@ -118,7 +118,7 @@ kx-pq: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TNKX_DIR) -c -o /tmp/tn_kxpq.o $(TNKX_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -I/tmp -I../vendor/mlkem-native -I../crypto/mlk-host -DNAB_KX_PQ \
 		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_pq test_kx_pq.c ../crypto/nab_mlkem.c \
-		../crypto/nab_kx.c ../crypto/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
+		../crypto/nab_kx.c ../crypto/nab_kx_vm.c ../crypto/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
 
 # TLS 1.3 PSK. `tls` replays the recorded OpenSSL session offline
 # (test_tls.c) and needs nothing; `tls-interop` runs the live client against

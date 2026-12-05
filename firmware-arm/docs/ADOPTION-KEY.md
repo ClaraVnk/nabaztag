@@ -375,13 +375,45 @@ between two. Its 13.4 KB of buffers are a VM string for the call
 (`NAB_MLKEM_SCRATCH`), wiped after: 15 KB of stack would not fit the 4 KB
 user stack. Keccak is a loop (`nab_keccakf1600`, 476 bytes) instead of
 mlkem-native's unrolled 3,596: with it the first image was 532 bytes over
-the flash. naboot-1.2.1.4-pq: 124,336 of 126,976 bytes, 2,640 spare.
+the flash. naboot-1.2.1.4-pq: 125,684 of 126,976 bytes, 1,292 spare (renewal included).
 
 Proofs:
 
     make -C firmware-arm/tests kx-pq     # nab_mlkem.c + nab_kx_derive_hybrid against OpenSSL
     firmware-arm/emulator/tools/adoption-pq-proof.sh <out> --emulator emu-pq \
         --elf firmware-arm/bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>]
+
+### Renewing a key agreed with X25519 alone (kxRenew, 2026-12-05)
+
+A rabbit adopted before v2 keeps a key whose only secret is X25519's:
+whoever recorded that exchange and one day breaks X25519 has it. The same
+image renews it once, as the Karotz does in its session (karotz.rekey), on
+the first boot that finds a confirmed key ('C' at byte 256):
+
+1. `GET kx.jsp?m=<mac>&r=1`: the warren answers a fresh ML-KEM-768 key
+   (1184 raw bytes), only for a confirmed key.
+2. The rabbit encapsulates, derives the renewed key with the Terrier's
+   `kx.derive_rekey` (HKDF, salt "nabaztag rekey v2", the old key and the
+   ML-KEM secret in, "nabrekey" with sha256(ek) and sha256(ct) as info),
+   and `POST kx.jsp?m=<mac>&c=2` the ciphertext followed by its
+   HMAC-SHA-256 under the old key: that HMAC is what says it is this
+   rabbit, since the request is in the clear.
+3. The warren keeps the renewed key beside the old one (`next_key`) and
+   answers HMAC(renewed key, "nabrekey ok"). On that tag, and only then,
+   the rabbit writes the renewed key and the flag 'Q' (81).
+4. From then on its TLS identity is `<mac>.pq`. The first handshake on it
+   proves the renewed key and the Terrier drops the old one.
+
+A lost answer leaves the rabbit on its old key, which the Terrier still
+holds; the next boot tries again. A rabbit holding a renewed key says so in
+a plain `bc.jsp` with `&k=7`, so that a boot whose TLS failed before the
+promotion still gets a bytecode sealed with the key it holds (the first
+emulator run looped on a bytecode sealed with the old one). Someone on the path cannot pass a key of
+theirs: the renewed key also hashes the old one in, and the tag needs it.
+Pending ('K') keys are not renewed: the owner has not confirmed them yet.
+Proof: `tests/test_kx_pq.c` (the Karotz's vector and a whole round
+against OpenSSL), the Terrier's `tests/test_naboot_hybrid_kx.py` (the same
+bytes), and the two `renew` boots of `adoption-pq-proof.sh --terrier`.
 
 ## Post-quantum: what ML-KEM-768 costs on the rabbit (measured 2026-12-04)
 

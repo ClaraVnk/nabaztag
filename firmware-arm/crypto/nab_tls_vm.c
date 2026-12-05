@@ -42,6 +42,21 @@ int nab_tls_vm_start(const uint8_t *identity, uint32_t idlen, uint8_t *out, uint
   if (!nab_kx_key_set) return 0;
   nab_tls_psk(psk, nab_kx_key);
   ieee80211_rng_bytes(rnd, sizeof rnd);
+#ifdef NAB_KX_PQ
+  /* adoption_pq: a key renewed with ML-KEM is named "<mac>.pq", so the
+     Terrier, which keeps both until then, knows which this rabbit holds. */
+  {
+    extern uint8_t nab_kx_pq;
+    uint8_t id[64];
+    if (nab_kx_pq && idlen + 3 <= sizeof id) {
+      memcpy(id, identity, idlen);
+      memcpy(id + idlen, ".pq", 3);
+      n = nab_tls_start(psk, id, idlen + 3, rnd, out, cap);
+      memset(psk, 0, sizeof psk);
+      return n;
+    }
+  }
+#endif
   n = nab_tls_start(psk, identity, idlen, rnd, out, cap);
   memset(psk, 0, sizeof psk);
   return n;

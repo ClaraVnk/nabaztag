@@ -93,6 +93,7 @@ OPCODES: dict[int, str] = {
     170: "OPconfigBoot", 171: "OPconfigBooted",
     # apply-mods.py adoption_pq (naboot-1.2.1.4-pq)
     172: "OPkxEncap",
+    173: "OPkxRenew",
 }
 
 

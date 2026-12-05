@@ -62,6 +62,13 @@ int nab_kx_derive_hybrid(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
                          const uint8_t warren_pub[NAB_KX_PUB],
                          const uint8_t pq[96]);
 
+/**
+ * @brief The renewed key of a rabbit adopted before v2 (the Terrier's
+ *        kx.derive_rekey); `pq` as for nab_kx_derive_hybrid.
+ */
+void nab_kx_derive_rekey(uint8_t next[NAB_KX_KEY], const uint8_t old[NAB_KX_KEY],
+                         const uint8_t pq[96]);
+
 /** RFC 5869 HKDF-SHA-256, one Extract and an Expand of up to 255*32 bytes. */
 void nab_hkdf(uint8_t *out, uint32_t outlen,
               const uint8_t *salt, uint32_t saltlen,

@@ -148,6 +148,7 @@ class Op:
     # apply-mods.py config_boot (Naboot 1.2.1.3), after wifi_diag
     OPconfigBoot = 170; OPconfigBooted = 171
     OPkxEncap = 172
+    OPkxRenew = 173
 
 
 # Opcodes that take a 1-byte unsigned operand.
@@ -487,7 +488,7 @@ _MNEM_TO_OP = {name: code for code, name in
                    160: "OPtlsOut", 161: "OPtlsState", 162: "OPtlsClose",
                    163: "OPresetInfo",
                    164: "OPhttpsStart", 165: "OPhttpsIn", 166: "OPhttpsOut",
-                   167: "OPhttpsState", 168: "OPhttpsClose", 169: "OPwifiDiag", 170: "OPconfigBoot", 171: "OPconfigBooted", 172: "OPkxEncap",
+                   167: "OPhttpsState", 168: "OPhttpsClose", 169: "OPwifiDiag", 170: "OPconfigBoot", 171: "OPconfigBooted", 172: "OPkxEncap", 173: "OPkxRenew",
                }.items()}
 
 
