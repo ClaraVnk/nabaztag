@@ -234,6 +234,8 @@ void     input_ears(uint8_t right, uint8_t left);
 uint16_t input_sd(void);
 void     input_sent(uint16_t v);
 uint8_t  input_volume(void);
+uint8_t  input_volume_read(void);
+extern uint8_t input_volume_adc;
 void     input_volume_poll(void);
 void     leds_dc(uint8_t base);
 void     leds_rest(uint8_t c);
@@ -280,8 +282,20 @@ extern uint16_t polls_answered;
 extern uint8_t  boot_rcon;                 /* RCON at this start: rc= on the first poll */
 extern uint8_t  oki_last;                  /* the last sound: sp= on the next poll (oki.c) */
 extern uint16_t oki_bursts, oki_stalls;
+extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
+/* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
+ * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
+ * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
+ * byte 16 on: as it came from the network (snd_crc_net), as the serial
+ * flash gives it back with E8, the opcode it is played with (snd_crc_oki),
+ * and with the loader's opcode 52 (snd_crc_52); the two reads are made
+ * after the sound. Sent as &sc= with sp=. */
+extern uint16_t crc_v;
+void    crc_add(uint8_t b);
+extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
 
