@@ -411,8 +411,8 @@ promotion still gets a bytecode sealed with the key it holds (the first
 emulator run looped on a bytecode sealed with the old one). Someone on the path cannot pass a key of
 theirs: the renewed key also hashes the old one in, and the tag needs it.
 Pending ('K') keys are not renewed: the owner has not confirmed them yet.
-Proof: `tests/test_kx_pq.c` (the Karotz's vector and a whole round
-against OpenSSL), the Terrier's `tests/test_naboot_hybrid_kx.py` (the same
+Proof: `../tests/test_kx_pq.c` (the Karotz's vector and a whole round
+against OpenSSL), the Terrier's test_naboot_hybrid_kx.py (the same
 bytes), and the two `renew` boots of `adoption-pq-proof.sh --terrier`.
 
 ## Post-quantum: what ML-KEM-768 costs on the rabbit (measured 2026-12-04)
