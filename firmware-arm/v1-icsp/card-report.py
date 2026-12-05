@@ -82,6 +82,27 @@ def report(mem):
     ])
 
 
+def wpa_report(mem):
+    """A firmware built with WPA2=1 adds the card's station firmware (0x70,
+    RID FD20) and, with a PMK in the EEPROM, where the handshake stopped
+    (0xF4)."""
+    b = lambda a: mem.get(a, 0xFF)
+    w = lambda a: b(a) | (b(a + 1) << 8)
+    out = []
+    if b(0x40) == ord("C") and w(0x70) != 0xFFFF:
+        fw = (w(0x74), w(0x76), w(0x72))
+        out.append("  station firmware %d.%d.%d (component %04X): WPA2 %s" % (
+            fw + (w(0x70), "possible (1.7.0 or later)" if fw[:2] >= (1, 7) else "impossible before 1.7.0: reflash the card")))
+    if b(0xF4) == ord("W"):
+        st = b(0xF6)
+        where = ("the keys installed" if st & 2 else "message 1 seen, no key: the passphrase or the network's name is wrong"
+                 if st & 1 else "no message 1: the access point did not start the handshake")
+        out.append("  WPA2: %s, %s%s; %d EAPOL frame(s), %d wrong MIC(s), %d frame(s) dropped" % (
+            "associated at that moment" if b(0xF5) else "not associated at that moment", where, ", a group key renewed" if st & 4 else "",
+            b(0xF7), b(0xF8), b(0xF9)))
+    return "\n".join(out)
+
+
 NET_STATE = {0: "down (no link)", 1: "DHCP", 2: "DNS", 3: "ready (HTTP)"}
 TCP_STATE = {0: "closed", 1: "SYN sent", 2: "open", 3: "FIN wait"}
 
@@ -132,9 +153,9 @@ def net_report(mem):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--log":
         m = from_log(sys.argv[2])
-        print(report(m)); print(net_report(m))
+        print(report(m)); print(wpa_report(m) or "  (no WPA2 line)"); print(net_report(m))
     elif len(sys.argv) == 2:
         m = from_hex(sys.argv[1])
-        print(report(m)); print(net_report(m))
+        print(report(m)); print(wpa_report(m) or "  (no WPA2 line)"); print(net_report(m))
     else:
         sys.exit(__doc__)

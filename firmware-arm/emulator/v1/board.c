@@ -128,6 +128,66 @@ void board_ear_pulse(int ear)
   if(ear == 1 && (B.pic.ram[SFR_T3CON] & 0x03) == 0x03) B.tmr3++;
 }
 
+/* --- the clocks the OKI lives on ----------------------------------------- */
+
+/* One SPI bit in instruction cycles (DS39612 table 15-1, SSPM): Fosc/4 is
+ * one cycle, Fosc/16 four, Fosc/64 sixteen, TMR2/2 two Timer2 periods. */
+unsigned board_sck_cycles(void)
+{
+  static const unsigned pres[4] = { 1, 4, 16, 16 };
+  switch(B.pic.ram[SFR_SSPCON1] & 0x0F) {
+    case 0: return 1;
+    case 1: return 4;
+    case 2: return 16;
+    case 3: return 2u * (B.pic.ram[SFR_PR2] + 1u) * pres[B.pic.ram[SFR_T2CON] & 3];
+  }
+  return 1;                             /* slave and I2C modes: not on this board */
+}
+
+/* The CCP1 PWM on RC2, the OKI's master clock: period (PR2 + 1) x 4 Tosc x
+ * the Timer2 prescaler, high for CCPR1L:CCP1CON<5:4> x Tosc x the prescaler
+ * (DS39612 16.4). 0 when the PWM is off, Timer2 stopped or RC2 an input. */
+unsigned board_mclk_hz(unsigned *duty_pct)
+{
+  static const unsigned pres[4] = { 1, 4, 16, 16 };
+  uint8_t *ram = B.pic.ram;
+  unsigned pre = pres[ram[SFR_T2CON] & 3];
+  unsigned period = (ram[SFR_PR2] + 1u) * 4u * pre;                /* in Tosc */
+  unsigned high = (((unsigned)ram[SFR_CCPR1L] << 2) | ((ram[SFR_CCP1CON] >> 4) & 3u)) * pre;
+  if(duty_pct) *duty_pct = high >= period ? 100 : high * 100 / period;
+  if((ram[SFR_CCP1CON] & 0x0C) != 0x0C || !(ram[SFR_T2CON] & 0x04) || (B.tris[PC] & 0x04)) return 0;
+  return FOSC_HZ / period;
+}
+
+/* --trace-clocks: the registers that set the SPI bus and the OKI's clock,
+ * each time one changes, with the cycle and the PC. Violet's 1.4b and the
+ * native firmware sent the OKI the same bytes and Lazare played noise with
+ * ours (2026-11-30): what differed was not in the register log. */
+static void clocks_trace(uint16_t a, uint8_t v)
+{
+  static const uint16_t regs[6] = { SFR_SSPSTAT, SFR_SSPCON1, SFR_T2CON, SFR_PR2, SFR_CCP1CON, SFR_CCPR1L };
+  static const char *names[6] = { "SSPSTAT", "SSPCON1", "T2CON", "PR2", "CCP1CON", "CCPR1L" };
+  int i;
+  unsigned duty, hz;
+  for(i = 0; i < 6; i++) if(regs[i] == a) break;
+  if(i == 6) return;
+  if(i == 0) v &= 0xC0;                 /* SMP, CKE: the rest is status */
+  if(i == 1) v &= 0x3F;                 /* not WCOL, SSPOV */
+  if((B.clk_seen >> i) & 1 && B.clk_shadow[i] == v) return;
+  B.clk_seen |= 1 << i;
+  B.clk_shadow[i] = v;
+  if(i < 2)
+    board_log("clocks: %s <- %02X: SPI %s, SMP %d CKE %d CKP %d, SCK %u kHz (cycle %llu, pc %05X)", names[i], v,
+              (B.pic.ram[SFR_SSPCON1] & 0x20) ? "on" : "off", (B.pic.ram[SFR_SSPSTAT] >> 7) & 1,
+              (B.pic.ram[SFR_SSPSTAT] >> 6) & 1, (B.pic.ram[SFR_SSPCON1] >> 4) & 1,
+              CYCLES_HZ / 1000 / board_sck_cycles(), (unsigned long long)B.pic.cycles, B.pic.pc);
+  else {
+    hz = board_mclk_hz(&duty);
+    board_log("clocks: %s <- %02X: RC2 PWM %u kHz, duty %u %% (cycle %llu, pc %05X)", names[i], v,
+              hz / 1000, duty, (unsigned long long)B.pic.cycles, B.pic.pc);
+  }
+}
+
 /* --- SFR hooks ----------------------------------------------------------- */
 
 static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
@@ -155,7 +215,7 @@ static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
     case SFR_TMR2: return B.tmr2;
     case SFR_PIR1: return (uint8_t)(pic->ram[a] | 0x10);         /* TXIF: always room */
     case SFR_TXSTA1: return (uint8_t)(pic->ram[a] | 0x02);       /* TRMT */
-    case SFR_SSPBUF: pic->ram[SFR_SSPSTAT] &= (uint8_t)~1; return pic->ram[a];
+    case SFR_SSPBUF: pic->ram[SFR_SSPSTAT] &= (uint8_t)~1; B.spi_unread = 0; return pic->ram[a];
   }
   return pic->ram[a];
 }
@@ -183,6 +243,7 @@ static void sfr_write(struct pic18 *pic, uint16_t a, uint8_t v)
     pins_changed(p, before, pins(p));
     return;
   }
+  if(B.trace_clocks) clocks_trace(a, v);
   switch(a) {
     case SFR_TMR0L: B.tmr0 = (uint16_t)((B.tmr0h_buf << 8) | v); return;
     case SFR_TMR0H: B.tmr0h_buf = v; return;
@@ -241,11 +302,30 @@ static void sfr_write(struct pic18 *pic, uint16_t a, uint8_t v)
       }
       B.ee_unlock = 0;
       return;
+    /* A byte takes eight SCK periods, and BF and SSPIF come when it is out
+     * (2026-11-30: it was done at once, so a bus at Fosc/16 and one at
+     * Fosc/4 gave the same log, and the pace of a burst could not be
+     * compared). A write while a byte is on the wire is refused, WCOL.
+     *
+     * BF: on the part only a read of SSPBUF clears it (DS39612 15.3), so a
+     * routine that writes, waits for BF and does not read finds BF still
+     * set at its next write and does not wait at all. That is --mssp-strict,
+     * and every such write is counted either way (spi_stale). By default
+     * BF also falls when a byte starts: Violet's 1.4b writes through
+     * 0x1D40 (movwf SSPBUF, wait for BF, no read) and reads through 0x1D4C
+     * (clrf SSPBUF, wait, read), and under the strict rule its flash reads
+     * come one byte late here and it never reaches its card, which it does
+     * on the rabbit: something of the real timing (its calls are exactly
+     * eight cycles apart at Fosc/4) is not in this model. */
     case SFR_SSPBUF:
-      pic->ram[SFR_SSPBUF] = spi_transfer(v);
-      pic->ram[SFR_SSPSTAT] |= 1;          /* BF */
-      pic->ram[SFR_PIR1] |= 0x08;          /* SSPIF */
-      pic->ram[SFR_SSPCON1] &= (uint8_t)~0x80;
+      pic->ram[SFR_SSPBUF] = B.spi_in;
+      if(B.spi_busy) { pic->ram[SFR_SSPCON1] |= 0x80; board_log("spi: write collision (pc %05X)", pic->pc); return; }
+      B.spi_bytes++;
+      if(B.spi_unread) B.spi_stale++;
+      B.spi_in = spi_transfer(v);
+      B.spi_busy = 1;
+      B.spi_done_at = pic->cycles + 8u * board_sck_cycles();
+      if(!B.mssp_strict) pic->ram[SFR_SSPSTAT] &= (uint8_t)~1;
       return;
     case SFR_ADCON0:
       if(v & 0x02) {                        /* GO: done at once */
@@ -289,6 +369,14 @@ void board_step(void)
 {
   unsigned cyc = pic18_step(&B.pic);
   timers(cyc);
+  if(B.spi_busy && B.pic.cycles >= B.spi_done_at) {
+    B.spi_busy = 0;
+    B.pic.ram[SFR_SSPBUF] = B.spi_in;
+    B.pic.ram[SFR_SSPSTAT] |= 1;          /* BF */
+    B.pic.ram[SFR_PIR1] |= 0x08;          /* SSPIF */
+    B.spi_unread = 1;
+  }
+  spi_oki_tick();
   if(B.read_pending) {
     if(B.pic.cycles - B.strobe_at[0] >= CARD_SETTLE) { B.in[PD] = B.read_value; B.read_pending = 0; }
   }

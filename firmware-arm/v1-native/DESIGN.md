@@ -29,7 +29,7 @@ are the emulator's, with the PIC's cycle count as its clock):
 | Serial flash | AT45DB081B recognised by its density bits, page 0 written and read back, the boot counter at 2 on the second run |
 | Loader (phase 2) | slot A seeded in 10.1 s, an update downloaded in 1.3 s, verified in 9.9 s, 3 472 blocks written and read back in 0.8 s, the new image polling 14 s after its download; twelve power cuts, a bad key, a corrupt row, a corrupt slot and a crashing image all end on a polling rabbit (section 7.5). With the hash in assembly (2026-11-25): seeded in 5.7 s, verified in 5.4 s |
 | SHA-256 on the PIC (2026-11-25) | FIPS 180-4's "abc", the 448-bit message, the million 'a' and the empty message, RFC 4231's HMAC cases 1-5: all equal to Python's on the emulated PIC; 12 034 µs per 64-byte block (`../emulator/tools/v1-sha-proof.sh`) |
-| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`) |
+| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`). 2026-11-30: the bus (SCK 6 MHz, SMP 1, CKE 1, CKP 0), the 6 MHz clock on RC2, the boot table's pauses and the 21 registers at the tone's start equal to Violet's; on a modelled FIFO nothing lost, 1 510 ms for the 1.5 s tone (`../emulator/tools/v1-oki-timing.sh`) |
 
 ## 1. Prior art, read first
 
@@ -189,13 +189,16 @@ Design choices:
 | Range | Size | Phase 2 | Later |
 |---|---|---|---|
 | 0x0000-0x1FFF | 8 KB | **the loader** (section 7): 8 144 B used (12 014 and 12 KB until 2026-11-25), with the CONFIG words; the reset vector, the AT45 and slot driver, HMAC-SHA-256 in assembly, the 8-byte block write, the state record, a UART log in hex. WRTB can protect 0x0000-0x07FF on the 6525 (left off until the loader has run on the rabbit) | 48 B free: nothing |
-| 0x2000-0xBFFF | 40 KB | the application, 27 278 B, linked from 0x2000 (`--ivt-loc`, `entry.asm`): phase 1 plus the update path, the state record, the OKI | WPA2 (~6 KB: CCMP + 4-way handshake, PMK computed off-rabbit), the Prism flashing path (~2 KB), a program layer of our own (open) |
+| 0x2000-0xBFFF | 40 KB | the application, 27 278 B, linked from 0x2000 (`--ivt-loc`, `entry.asm`): phase 1 plus the update path, the state record, the OKI | WPA2 (section 10: written and measured on 2026-12-02, it does **not** fit here beside the rest), the Prism flashing path (~2 KB), a program layer of our own (open) |
 
 A Violet-VM compatibility layer (~20 KB) does not fit and is not planned.
 Left for the application today: 13.7 KB (40 960 − 27 278), against 8.7 KB
 before the loader shrank and the base moved: WPA2 and the Prism flashing
 path fit without the other size levers (the 16-bit TCP, the jump table);
 on the 2.0b board's 96 KB none of this is tight.
+(Written on 2026-11-25. Since then the sound, the ears, the protocol's
+frames and the diagnostics took the room: section 10.4 has today's
+numbers, and WPA2 no longer fits a PIC18LF6525.)
 
 ### 4.2 PIC RAM, 3 968 bytes
 
@@ -206,7 +209,7 @@ on the 2.0b board's 96 KB none of this is tight.
 | of which the update's page buffer (528: a 161 page) and header | 592 | 2 |
 | SDCC's stack (its default; nothing recurses, 128 would do) | 256 | 1 |
 | Loader, measured (its own RAM; the application starts over it): a 528-byte page, the hash's 59 bytes in the access bank and 160 banked (state, block, key pad) | 1 408 | 2 |
-| WPA2: PTK, the replay counter, AES round keys (the WPA2 study on the branch emu/v1-wpa-cost) | ~450 | 3 |
+| WPA2: PMK, PTK, nonce, replay counter, two AES key schedules (352), the SHA-1 block and pads; measured, section 10.3 | 889 | 3 |
 | Left for the application | ~1 700 | |
 
 ### 4.3 Serial flash (AT45DB081B on Lazare, AT45DB161 on 2.0b boards)
@@ -275,13 +278,35 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   10 in the poll's answer, `GET /vl/v1/fw`, the image streamed into the
   other slot a page at a time, the header page last, then `reset`.
 - **The OKI path** (`src/app/oki.c`, `../emulator/tools/v1-audio-proof.sh`):
-  Violet's boot table (22 register writes, measured on its bus log), its
+  Violet's boot table (19 register writes, then the MIDI side off:
+  45, 31, 29; measured on its bus log), its
   start sequence (45, 35 rate, 29, 33), bursts of up to 64 bytes into
   register 01 with 29 toggled around each, 33/29 to 0 at the end; an Audi
   file played from the serial flash's sound region behind a directory
   page. The data bytes reach the chip exactly as Violet's do (compared
   byte for byte, 12 000 of them); `OKI_SWAP_NIBBLES` swaps them for the
   test on the real rabbit.
+  Since 2026-11-30 (Lazare played every sound as noise, Violet's 1.4b on
+  the same rabbit did not) the chip is also driven as Violet drives it,
+  compared by `../emulator/tools/v1-oki-timing.sh`: the bus at Fosc/4
+  (6 MHz, ours was Fosc/16), the boot table's two pauses (2 ms after 41,
+  40 ms after 45, ours had none), register 31 at 00 under an ADPCM sound
+  (ours left the MIDI side on), milliseconds counted on TMR1 instead of
+  10.92 ms ticks, and the volume never above Violet's programs' (register
+  63 at 03, the level Violet's firmware plays the Terrier's sounds at on
+  "normal"; the switch's two upper bands were the wrong way round).
+  The sound switch is read once, at start-up.
+  Lazare then gave exactly the pace foretold (`sp=0100E3000000E2008F`) and
+  still noise: the bytes are checked next. The application reads the
+  serial flash with Violet's opcode E8 (the loader keeps 52), and the poll
+  after a sound carries `sc=`, the data's CRC from the network, from the
+  read for the OKI and from a read with 52 (section 8);
+  `../emulator/tools/v1-sound-crc-proof.sh`. Lazare answered
+  `sc=B8BFB8BF0A69` for a file of B8BF: 52 misreads on this chip, E8 does
+  not, and with Violet's ADPCM2 coding Lazare spoke. The loader reads
+  with E8 too since then (`src/common/flash.c`), at its own Fosc/16, where 52
+  was never measured: its state records, slot headers, HMAC, copy and
+  compare with the PIC. A loader only changes through the PICkit.
 - **Size** (section 2): the log's decimal routine without the division
   library, the flash address without 32-bit shifts, the configuration bits
   out of the application; the loader measured.
@@ -298,10 +323,10 @@ Left, in the order the Terrier's users would feel it:
    registers (0x63, 0x39) from a setting; the nibble order and the ADPCM
    table on the real rabbit (IMPROVEMENTS.md #1): two builds, one with
    `OKI_SWAP_NIBBLES`, the 440/880 Hz tone of `v1-audi.py`.
-2. **WPA2** after the card is reflashed to station 1.7.4 (`../v1-icsp/
-   prism-fw.sh`): host-side CCMP and the 4-way handshake, PMK from the
-   Terrier's page (computed off-rabbit), ~6 KB and 450 B of RAM per the
-   WPA2 study; the card must do the station firmware's part.
+2. **WPA2**: written and proven in the emulator (section 10, `WPA2=1`).
+   Left: the card reflashed to station 1.7.4 (`../v1-icsp/prism-fw.sh`,
+   the procedure in `docs/RUNBOOK.md`), a first association on a real
+   access point, and room for it on a PIC18LF6525 (section 10.4).
 3. **Configuration page and a serial console**: server, SSID, key, language
    written over J3 (and later from the Terrier), the two-copy page.
 4. **The rest of the protocol** (section 8): ears, LEDs, sounds by frames
@@ -486,6 +511,14 @@ Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
 the loader's proofs: `../emulator/tools/v1_native_warren.py --offer N
 --image FILE` plays its part.
 
+The poll after a sound carries what the sound did (`net.c`, `oki.c`):
+
+| parameter | hex digits | fields |
+|---|---|---|
+| `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
+| `va=` | 2 | the sound switch's raw reading |
+| `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
+
 ## 9. Risks, and what the emulator could not establish
 
 - **The card's other pins.** The emulator models the bus (PORTE, PORTD,
@@ -524,3 +557,151 @@ the loader's proofs: `../emulator/tools/v1_native_warren.py --offer N
   on J2 beats everything anyway (it does: it can flash anything).
 - **RAM on the 2.0b boards** is the same 3 968 bytes (PIC18F6627); their
   flash is 96 KB. One source, two link scripts.
+
+## 10. WPA2 (2026-12-02)
+
+Built with `make WPA2=1`; without it nothing of this section is in the
+image (the plain application is byte for byte the one built before this
+section existed, compared on 2026-12-02), and with it and no PMK in the
+EEPROM the firmware joins an open network as before (proof run 7).
+Proof: `../emulator/tools/v1-wpa2-proof.sh`, nine runs, among them two
+programs that share no code with ours: aircrack-ng finds the passphrase
+from the PIC's message 2, tshark decrypts the PIC's frames.
+
+A first cut answered a message 3 that came before any message 1: its MIC
+was checked under a PTK not derived yet, all zeros, which anyone can
+compute, and the key installed was the attacker's. Found the same day by
+adding that frame to the access point (`--ap-forge`, proof run 4); a
+message 3 now needs a message 1 answered on this association, a group
+message needs the pairwise key.
+
+### 10.1 The card's part and the PIC's
+
+A Prism 2.5 has no AES. From station firmware 1.7.0 it can leave WPA to
+its host, and Linux's hostap driver is how that was used (read for the
+facts in Linux 6.1, `drivers/net/wireless/intersil/hostap`, nothing
+copied: `hostap_main.c hostap_set_encryption`, `hostap_hw.c
+prism2_setup_rids` and `prism2_tx_80211`, `hostap_wlan.h`):
+
+| What | How | Here |
+|---|---|---|
+| The card must not encrypt or decrypt, and must still say "privacy" | RID FC28 = 0x0091: privacy invoked (bit 0), host encrypts (4), host decrypts (7); "exclude unencrypted" (1) clear, the handshake's frames come in clear | `prism_join` |
+| WPA is the host's | RID FCBB = 1 | `prism_join` |
+| The RSN element of the association request | RID **FC48**, a length then the element (22 bytes: CCMP for group and pairwise, PSK). Not FC4D, as the WPA2 study's note said | `prism_join`, `wpa_rsn` |
+| Sending a frame the host built | TX control bit 3; the descriptor holds the 802.11 header from offset 14 (frame control, addresses 1 and 3; the card fills address 2 and the sequence), the body's length at 44, the body at 60 | `prism.c wpa_tx` |
+| Receiving | the same descriptor; a protected frame's body is its CCMP header, ciphertext and MIC, untouched | `prism.c wpa_rx` |
+
+A card below 1.7.0 has neither FC48 nor FCBB: the write fails, the join
+stops with result 8, and the card report (EEPROM 0x70, `card-report.py`)
+names the station firmware it read. Lazare's is 1.4.2 (2026-11-24).
+
+### 10.2 The keys
+
+- **The PMK** (32 bytes) is PBKDF2-HMAC-SHA1 of the passphrase and the
+  network's name, 4096 rounds: 5.4 minutes on this PIC (the study on
+  `emu/v1-wpa-cost`), so it is computed off the rabbit, by `mkimage.py
+  full --passphrase-file F --ssid NAME`, and written with the image into
+  the data EEPROM at 0x20-0x3F, beside the loader's key. All FF: no WPA2.
+  It survives the updates over the network; it can be read over ICSP, like
+  the loader's key (section 9). Sending it by frame 15 would put it on the
+  air in clear HTTP on the first network: not done, a decision to take.
+- **The handshake** (`wpa.c`): message 1 gives the access point's nonce;
+  ours is an HMAC under the PMK of that frame and of three timers (the PIC
+  has no better source; the frame's arrival is the radio's time); the PTK
+  is the PRF-384 of both (three HMAC-SHA1); message 2 carries our nonce,
+  the RSN element again and the MIC; message 3 is checked (replay counter
+  above the last, MIC, the same nonce as message 1), its key data
+  unwrapped (RFC 3394) for the group key; message 4 goes out, then the
+  pairwise key is installed. The group key's own two messages the same.
+- The two repairs of 2017 (key reinstallation): a message 1 only prepares
+  a PTK aside, the keys in use change when its message 3 is authenticated;
+  a message 3 that brings the key already installed does not reset its
+  packet numbers.
+- **CCMP** (`wpa_aes.asm`, `prism.c`): a frame received is read twice from
+  the card's buffer, once to check its MIC and that its packet number is
+  above the last accepted, and only then again for `net.c`'s reader, which
+  decrypts as it reads; nothing of a frame is believed, and no RAM holds
+  it. After the keys a frame in clear is dropped, EAPOL included: when
+  message 4 is lost the access point's repeated message 3 is not answered,
+  it deauthenticates after four seconds and the card associates again
+  (proof run 5).
+- Not done: TKIP and WPA1 (a network must offer CCMP), 802.11w, a PMKID
+  cache, WPA3 (SAE needs elliptic curves: out of reach here).
+
+### 10.3 Measured
+
+On the emulator (its clock is the PIC's cycle count), `v1-wpa2-proof.sh`:
+
+| | |
+|---|---|
+| Message 1 to message 2 (four HMAC for the nonce and the PTK, one for the MIC) | 163 ms |
+| Message 3 to message 4 (MIC, unwrap, two key schedules, MIC) | 112 (154 when it comes under the old key) ms |
+| A poll, connect to answer, open / WPA2 | 27 / 170 ms |
+| A sound of 4 016 B fetched into the flash, open / WPA2 | 310 / 1 320 ms |
+| RAM, application (of 3 968; without WPA2 2 368) | 3 257 B |
+
+Flash, on the PIC18F6627 (the application's bytes, `size.py`):
+
+| Build | Application | Over the plain build |
+|---|---|---|
+| plain | 40 430 B | |
+| `WPA2=1` | 49 870 B | + 9 440 B |
+| `WPA2=1 WPA_GTK=0` (no group key: no AES decryption, no unwrap; broadcasts unheard) | 48 864 B | + 8 434 B |
+
+Where the 9 440 B are (the linker's map): `wpa.c` 3 690 (the
+handshake alone 2 240), `prism.c` + 3 166 (`wpa_tx` 1 114, `wpa_rx` 1 076),
+`wpa_aes.asm` 1 354 (code 842, the two S-boxes 512), `wpa_sha1.asm` 996,
+the rest 234. The assembly is 2.3 KB for all of AES, CCM, the unwrap,
+SHA-1 and HMAC; the 6.9 KB of C are frame handling, at SDCC's price (a
+loop `a[i] = b[i]` is 50 bytes, a function's entry and exit 100). The C
+has had no size pass; written in assembly like the rest it would be about
+2.5 KB, so WPA2 in about 5 KB (an estimate, not a measure).
+
+### 10.4 Lazare's PIC18LF6525: it does not fit
+
+The loader takes 0x0000-0x1FFF; the application has 40 960 B and uses
+40 430 B of them today (sound, ears, the diagnostics of November):
+530 B free. WPA2 as written needs 9 440 B, 8 434 without the group key.
+The §4.1 estimate of 2026-11-25 ("~6 KB, fits without the other levers")
+is wrong on both counts: the application has grown by 13 KB since, and
+SDCC's code for the handshake is half as large again as estimated.
+
+What could be weighed, none of it decided here:
+
+| Option | Gives | Costs |
+|---|---|---|
+| A PIC18LF6627 in Lazare's place (the 2.0b boards' part, 96 KB, the same 64-pin TQFP; its pins against the 6525's to be checked in DS39646 and on the 1.4b board before anything is unsoldered) | WPA2 with everything else; the image of this section as it is | a 64-pin TQFP to unsolder and solder; the loader, the key and the PMK written again |
+| Give up the sound on Lazare (`oki.c` 2 216, `sound.c` 1 678, the fetch in `net.c`) | about 4.5 KB | a mute rabbit |
+| Give up November's diagnostics (`net_report` 1 082, `prism_report` 502, `prism_report_link` 380, `ee_words` 190, `sound_crc` 518) | 2 672 B | a blue belly says nothing again; the sound's `sc=` goes |
+| No group key (`WPA_GTK=0`) | 1 006 B | broadcasts unheard, which is already so on Lazare's network (section 10.5) |
+| WPA2's C rewritten in assembly | about 4 KB (estimate) | a few days, and code only the emulator's proof keeps honest |
+| The older levers of section 2 (16-bit TCP, a jump table into the loader) | about 2 KB (estimates of 2026-11-25) | the two images' ABIs bound together |
+
+The sums: WPA2 needs 9 440 B and 530 are free, 8 910 to find. No single
+line is enough on the 6525. The assembly rewrite (4 KB), no group key
+(1 KB) and the diagnostics (2.7 KB) together leave about 1.2 KB missing,
+which the older levers or the sound would close; two of those figures are
+estimates.
+
+### 10.5 What the emulator could not establish
+
+- **That the card, at 1.7.4, associates by itself with our element.** The
+  model does (ENABLE, then the link). hostap's users ran these cards with
+  the host choosing the access point (`host_roaming` 2: a scan, then RID
+  FCE2, a join request); if the real firmware does not put FC48's element
+  in its own association request, the join must be the host's: a scan and
+  a join request, about 0.4 KB more.
+- **The status of a protected frame.** The model can flag every one
+  "undecryptable" (`--card-undecr`, proof run 1) and the firmware ignores
+  the bit; a real card may also drop such frames unless FC28 is exactly
+  what it expects.
+- **The access point's side on a real network**: an AP that demands
+  802.11w, or offers TKIP alone, will refuse us; UniFi in WPA2 or
+  WPA2/WPA3 mixed mode with PMF optional should not. The access point here
+  is ours (`../emulator/v1/wpa2ap.c`), with aircrack-ng and tshark as
+  witnesses of the bytes, not of an access point's patience.
+- **Broadcasts.** Under the group key they are decrypted (proof run 1);
+  on Lazare's network they arrive at a rate its 802.11b card does not hear
+  (2026-11-25), WPA2 or not: DHCP stays unicast.
+- **Time on the bus.** A full segment is read twice from the card, 16-bit
+  word by word; the emulator's card answers at once (section 9).

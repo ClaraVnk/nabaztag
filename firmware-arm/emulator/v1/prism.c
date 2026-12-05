@@ -17,6 +17,7 @@
 
 #include "board.h"
 #include "prism.h"
+#include "wpa2ap.h"
 
 #define R_CMD      0x00
 #define R_PARAM0   0x02
@@ -71,6 +72,14 @@ static uint8_t rid_scratch[2][260];
 
 uint8_t prism_mac[6] = { 0x00, 0x19, 0xdb, 0x00, 0xbe, 0xef };
 char prism_ssid[33] = "Terrier";
+/* The card's station firmware (--card-fw 1.4.2, as Lazare's came; the
+ * default 1.7.4, Intersil's last). What changes with it here is what
+ * Linux's hostap driver tests it for (hostap_hw.c prism2_setup_rids,
+ * hostap_ioctl.c PRISM2_PARAM_WPA): from 1.7.0 the card takes an element
+ * for its association request (RID FC48) and leaves WPA to its host (FCBB);
+ * before, those two records do not exist. */
+int prism_fw[3] = { 1, 7, 4 };
+#define FW_AT_LEAST_170 (prism_fw[0] > 1 || (prism_fw[0] == 1 && prism_fw[1] >= 7))
 
 static struct fidbuf *fid_find(uint16_t fid)
 {
@@ -145,6 +154,8 @@ static const char *rid_name(uint16_t t)
     case 0xFC26: return "WEP key 2";
     case 0xFC27: return "WEP key 3";
     case 0xFC28: return "WEP flags";
+    case 0xFC48: return "generic element";
+    case 0xFCBB: return "SSN handling mode";
     case 0xFC2A: return "authentication";
     case 0xFC84: return "basic rates";
     case 0xFC85: return "supported rates";
@@ -176,7 +187,7 @@ void prism_reset(void)
   rid_set(0xFC01, prism_mac, 6);
   rid_set_words(0xFD0B, 4, 0x8013, 1, 1, 0);        /* NIC: Prism 2.5 */
   rid_set_words(0xFD02, 4, 0x0015, 1, 1, 1);        /* primary 1.1.1 */
-  rid_set_words(0xFD20, 4, 0x001F, 1, 1, 7);        /* station 1.7.x */
+  rid_set_words(0xFD20, 4, 0x001F, prism_fw[2], prism_fw[0], prism_fw[1]);   /* station: id, variant, major, minor */
   rid_set_words(0xFC00, 1, 1);                      /* BSS */
   rid_set_words(0xFC07, 1, 2304);
   rid_set_words(0xFD40, 1, 1);                      /* disabled */
@@ -276,7 +287,14 @@ static void command(uint16_t cmd)
       break;
     case 0x21: {                                   /* ACCESS */
       struct rid *r = rid_find(p0, 0);
-      if(cmd & 0x100) {
+      if((cmd & 0x100) && (p0 == 0xFC48 || p0 == 0xFCBB) && !FW_AT_LEAST_170) {
+        /* The result code a real 1.4.2 gives was not measured; hostap only
+         * tests it for non-zero. */
+        board_log("card: RID %04X %s does not exist in station firmware %d.%d.%d", p0, rid_name(p0),
+                  prism_fw[0], prism_fw[1], prism_fw[2]);
+        if(r) r->type = 0;
+        result = 0x7F;
+      } else if(cmd & 0x100) {
         if(r) {
           /* With the value (2026-11-25): our own firmware joined in the
            * emulator and not on Lazare; what Violet's writes and ours does
@@ -446,12 +464,40 @@ void prism_link_down(uint64_t at_ms, uint64_t seconds)
 
 int prism_link_is_down(void) { return is_down; }
 
+/* With an access point in WPA2 (wpa2ap.c) the association is its to
+ * accept: the RSN element the host gave for the request (FC48, behind its
+ * length), privacy invoked (FC28). Refused: link status 6, and the card
+ * tries again later, as a card that keeps scanning does. */
+static int associate(void)
+{
+  struct rid *ge = rid_find(0xFC48, 0), *fl = rid_find(0xFC28, 0);
+  uint16_t flags = fl && fl->len >= 2 ? (uint16_t)(fl->data[0] | fl->data[1] << 8) : 0;
+  if(!wpa2ap_on()) {
+    if(flags & 1) { board_log("card: privacy invoked and the network is open: no association"); return 1; }
+    return 0;
+  }
+  unsigned n = ge && ge->len >= 2 ? (unsigned)(ge->data[0] | ge->data[1] << 8) : 0;
+  if(ge && n + 2 > ge->len) n = 0;
+  return wpa2ap_associate(prism_mac, n ? ge->data + 2 : NULL, n, flags);
+}
+
+/* The access point threw the station out (a handshake that timed out): the
+ * card reports the link lost and associates again a second later. */
+void prism_ap_lost(void)
+{
+  if(!enabled) return;
+  connected_reported = 0;
+  link_status(2);
+  link_at = board_ms() + 1000;
+}
+
 void prism_tick(void)
 {
   if(down_at && !is_down && board_ms() >= down_at) {
     is_down = 1;
     down_at = 0;
     if(enabled) { connected_reported = 0; link_status(2); }
+    wpa2ap_gone();
     board_log("card: the access point is gone%s", down_forever ? " for good" : "");
   }
   if(is_down && !down_forever && board_ms() >= down_until) {
@@ -461,6 +507,13 @@ void prism_tick(void)
   }
   if(is_down) return;
   if(enabled && !connected_reported && board_ms() >= link_at && !(reg[R_EVSTAT / 2] & EV_INFO)) {
+    if(associate()) {
+      static int said;
+      if(!said) link_status(6);
+      said = 1;
+      link_at = board_ms() + 5000;
+      return;
+    }
     connected_reported = 1;
     link_status(1);
   }
@@ -494,6 +547,36 @@ void prism_receive(const uint8_t *dst, const uint8_t *src, const uint8_t *llc, u
   memcpy(b->data + 52, src, 6);
   b->data[58] = (uint8_t)(len >> 8); b->data[59] = (uint8_t)len;
   memcpy(b->data + 60, llc, len < BUFSIZE - 60 ? len : BUFSIZE - 60);
+  prism_rx_queue(b->fid);
+}
+
+/* A frame off the air for a host that asked for the 802.11 header (WPA2):
+ * `f` is the MAC header (24 bytes) and the body. The descriptor is the
+ * same as ever (hostap_wlan.h struct hfa384x_rx_frame): the header from
+ * offset 14, the body's length at 44, the body at 60; a protected frame
+ * is handed over as it is when the host decrypts (FC28 bit 7), and is the
+ * card's to decrypt, with WEP keys it does not have, when not. */
+void prism_receive_80211(const uint8_t *f, unsigned len, int undecr)
+{
+  struct fidbuf *b;
+  struct rid *fl = rid_find(0xFC28, 0);
+  unsigned body = len - 24;
+  if(!enabled || is_down || len < 24 || body > BUFSIZE - 60) return;
+  if((f[1] & 0x40) && !(fl && (fl->data[0] & 0x80))) {
+    board_log("card: a protected frame and the host does not decrypt (FC28): undecryptable, dropped");
+    return;
+  }
+  b = fid_new();
+  if(!b) return;
+  if(undecr) b->data[0] = 0x02;          /* --card-undecr: the status bit "undecryptable", which a host that decrypts must not mind */
+  b->data[7] = 0x40;
+  b->data[8] = 110;
+  memcpy(b->data + 14, f, 24);
+  b->data[44] = (uint8_t)body; b->data[45] = (uint8_t)(body >> 8);
+  memcpy(b->data + 46, f + 4, 6);
+  memcpy(b->data + 52, f + 16, 6);
+  b->data[58] = (uint8_t)(body >> 8); b->data[59] = (uint8_t)body;
+  memcpy(b->data + 60, f + 24, body);
   prism_rx_queue(b->fid);
 }
 

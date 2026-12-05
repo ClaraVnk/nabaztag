@@ -1,0 +1,12 @@
+# The witnesses of the v1's WPA2 proof (tools/v1-wpa2-proof.sh): two programs
+# that know nothing of our code, given the capture the emulator's access
+# point writes (--pcap, 802.11 frames) and the passphrase.
+#
+#   aircrack-ng  finds the passphrase in a word list from the handshake:
+#                message 2's MIC, computed by the PIC, is the right one;
+#   tshark       derives the keys from the passphrase and the handshake and
+#                decrypts the data frames: the PIC's CCMP is CCMP.
+#
+#   podman build -t v1-wpa2-witness firmware-arm/emulator/tools/v1-wpa2-witness
+FROM docker.io/library/alpine:3.21
+RUN apk add --no-cache tshark aircrack-ng

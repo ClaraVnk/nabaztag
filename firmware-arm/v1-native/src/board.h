@@ -234,6 +234,8 @@ void     input_ears(uint8_t right, uint8_t left);
 uint16_t input_sd(void);
 void     input_sent(uint16_t v);
 uint8_t  input_volume(void);
+uint8_t  input_volume_read(void);
+extern uint8_t input_volume_adc;
 void     input_volume_poll(void);
 void     leds_dc(uint8_t base);
 void     leds_rest(uint8_t c);
@@ -280,10 +282,62 @@ extern uint16_t polls_answered;
 extern uint8_t  boot_rcon;                 /* RCON at this start: rc= on the first poll */
 extern uint8_t  oki_last;                  /* the last sound: sp= on the next poll (oki.c) */
 extern uint16_t oki_bursts, oki_stalls;
+extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
+/* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
+ * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
+ * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
+ * byte 16 on: as it came from the network (snd_crc_net), as the serial
+ * flash gives it back with E8, the opcode it is played with (snd_crc_oki),
+ * and with the loader's opcode 52 (snd_crc_52); the two reads are made
+ * after the sound. Sent as &sc= with sp=. */
+extern uint16_t crc_v;
+void    crc_add(uint8_t b);
+extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
+
+#ifdef WPA2
+/* --- WPA2-PSK with CCMP, in the host (DESIGN.md section 10): a Prism 2.5
+ * with station firmware 1.7.0 or later associates with our RSN element and
+ * hands the frames over as they are on the air; the 4-way handshake and
+ * CCMP are ours. The PMK (PBKDF2 of the passphrase and the network's name,
+ * computed off the rabbit: 5.4 minutes on this PIC) is in the data EEPROM
+ * at 0x20-0x3F, written with the image over ICSP (mkimage.py full --pmk);
+ * all FF: no WPA2, the card joins an open network as before. */
+#define EE_PMK          0x20
+/* wpa_aes.asm: AES-128, CCM byte by byte, the RFC 3394 unwrap */
+extern uint8_t aes_s[16];
+extern __data uint8_t *aes_rk, *aes_ptr;
+void    aes_expand(void);                /* the key in aes_s -> 176 bytes of round keys at aes_rk */
+void    aes_encrypt(void);
+uint8_t aes_unwrap(uint8_t n) __wparam;  /* 8 * (n + 1) bytes at aes_ptr, in place; 0: the check value holds */
+extern uint8_t ccm_b0[16], ccm_aad[32], ccm_x[16], ccm_nomac;
+void    ccm_begin(void);
+uint8_t ccm_dec(uint8_t c) __wparam;
+uint8_t ccm_enc(uint8_t p) __wparam;
+void    ccm_mic(void);
+/* wpa_sha1.asm: HMAC-SHA-1 */
+void    hmac1_init(__data const uint8_t *key, uint8_t klen);
+void    hmac1_update(__data const uint8_t *p, uint16_t n);
+void    hmac1_final(__data uint8_t *out);            /* 20 bytes */
+/* wpa.c: the keys and the handshake */
+extern uint8_t wpa_on;                   /* a PMK in the EEPROM */
+extern uint8_t wpa_keys;                 /* the pairwise key is installed: the port is open */
+extern uint8_t wpa_gtk_id;               /* the group key's index, 0: none */
+extern uint8_t wpa_stage, wpa_eapols, wpa_mic_bad, wpa_dropped;   /* telemetry */
+extern __data uint8_t wpa_bssid[6];
+extern uint8_t wpa_rk_tk[176], wpa_rk_gtk[176];
+extern uint8_t wpa_tx_pn[6], wpa_rx_pn[12];          /* big-endian; received: pairwise, then group */
+void    wpa_init(void);                  /* the PMK from the EEPROM */
+void    wpa_link(void);                  /* associated: no key yet */
+void    wpa_rsn(__data uint8_t *to);     /* our RSN element, 22 bytes */
+void    wpa_eapol_rx(uint16_t len);      /* an EAPOL frame is under the reader */
+extern uint8_t net_tx[340];              /* net.c's one frame buffer: the handshake is built in it */
+void    rx_stream(__data uint8_t *dst, uint16_t n);
+#endif
 
 /* --- app/update.c: a new image into the other slot, then the loader */
 void    update_init(void);

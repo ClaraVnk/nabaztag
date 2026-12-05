@@ -5,7 +5,7 @@
 #   ./nabv1 --hex nabaztag.hex --seconds 30 --warren 127.0.0.1 --port80 8080
 
 CFLAGS ?= -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra
-SRC = pic18.c board.c spi.c prism.c ears.c net.c main.c ../src/gw.c
+SRC = pic18.c board.c spi.c prism.c ears.c net.c wpa2ap.c main.c ../src/gw.c
 
 # Violet's firmware, read from a real v1 over ICSP and published by
 # Newbaztag (MIT), vendored in ../../vendor/newbaztag (see its README).

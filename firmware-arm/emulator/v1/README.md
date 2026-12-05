@@ -77,15 +77,66 @@ Read in the process, against what the sources said:
 | `--pic 6525` | Lazare's PIC18LF6525: 48 KB, 8-byte flash write blocks (DS39612); the default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows (DS39646). The row or block written is the one TBLPTR points at when WR is set, as on the part |
 | `--pic-flash FILE` | keep the PIC's own flash across runs: the hex is loaded, then FILE laid over it when it exists, and the flash saved at exit. With `--seconds` cut short, a run is a power cut in the middle of whatever the loader was writing (`../tools/v1-loader-proof.sh`) |
 | `--trace-flash`, `--trace-oki` | every PIC flash erase and write; the OKI's registers with every byte of a data burst |
+| `--trace-clocks` | SSPSTAT (SMP, CKE), SSPCON1, T2CON, PR2, CCP1CON and CCPR1L each time one changes, decoded (SCK rate, the PWM on RC2 and its duty), with the cycle and the PC |
+| `--trace-oki-time` | the bus at each OKI chip select when it changes (SCK, SMP, CKE, CKP, the clock on RC2); a pause of 0.5 ms or more before a register write; each data burst in microseconds (start, length, time since the last); every register written since the reset when a sound starts |
+| `--mssp-strict` | only a read of SSPBUF clears BF, as the datasheet says (DS39612 15.3); by default BF also falls when a byte starts. Violet's 1.4b writes without reading (0x1D40) and under the strict rule never reaches its card here, which it does on the rabbit; the native firmware reads after every byte and runs the same under both. At exit, with this or `--trace-clocks`: the bytes sent, and how many were started with the last one unread |
+| `--realtime` | never faster than the wall clock: for a server that times what it sends (the Terrier holds a v1 while a sound plays). The emulator runs several times faster otherwise, and a hold of 30 s lasted a dozen polls |
+| `--slider-live` | AN0 reads the sound switch whatever the OKI's register 31 says. Violet's programs read it at rest (`BUT3`, an interrupt on its change) for their master volume; with the divider dead at rest, as modelled from Lazare, every Violet program plays at volume 0 here (63 <- 0F, 45 <- 00) |
+| `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
 | `--link-down AT SECONDS` | the access point is gone from AT for SECONDS (0: for good); the card reports link status 2, then 1 when it is back |
 | `--dns-mute UNTIL` | no DNS answer before UNTIL seconds (0: never) |
 
-The last three are what `../tools/v1-study.sh` uses to see how Violet's
+| `--wpa2 PASSPHRASE` | the access point is WPA2-PSK with CCMP (`wpa2ap.c`, below); the network's name is `--ssid`'s |
+| `--pcap FILE` | with `--wpa2`: every frame on the air as a capture (802.11, link type 105), for tshark and aircrack-ng |
+| `--card-fw 1.4.2` | the card's station firmware (FD20; the default is 1.7.4). Below 1.7.0 the two records WPA needs (FC48, FCBB) do not exist: a write is refused |
+| `--card-undecr` | the card sets "undecryptable" (status bit 1) on every protected frame it hands over: a host that decrypts must not mind |
+| `--ap-rekey AT`, `--ap-reauth AT` | at AT seconds the access point renews its group key (the two-message handshake), or the pairwise key (a 4-way handshake under the old key) |
+| `--ap-bcast EVERY` | every EVERY seconds, a broadcast ARP request for the station's address, under the group key |
+| `--ap-probes AT` | from AT seconds, 1.5 s apart: an echo request under the pairwise key, the same frame again (a replay), one with a bit of its ciphertext flipped, one in clear. Only the first may be answered |
+| `--ap-forge` | before message 1, a message 3 whose MIC and key data are made with keys of zeros (what someone without the passphrase can send): it must not be answered |
+| `--ap-lose N` | the station's Nth EAPOL frame is lost on the air (1: message 2, 2: message 4) |
+
+The last three of the first table are what `../tools/v1-study.sh` uses to see how Violet's
 firmware lives through a broken network (`../../v1-icsp/IMPROVEMENTS.md`,
 2026-11-24): a card re-initialisation after about 52 s on every failure
 path, DNS asked once per power-on.
+
+## The WPA2 access point (`wpa2ap.c`, 2026-12-02)
+
+For the native firmware's WPA2 (`../../v1-native/DESIGN.md` section 10). A
+Prism 2.5 with station firmware 1.7.0 or later leaves WPA to its host, and
+the model follows what Linux's hostap driver does with such a card (read,
+not copied: `hostap_hw.c`, `hostap_main.c`, `hostap_wlan.h`, Linux 6.1):
+
+- the host writes FC28 = 0x0091 (privacy invoked, host encrypts, host
+  decrypts), FCBB = 1 and its RSN element in **FC48**, behind a length;
+  the card puts the element in its association request. (FC4D, which an
+  earlier note here named, is not it.)
+- the host transmits with TX control bit 3: the descriptor carries the
+  802.11 header (frame control at 14, three addresses from 18, the body's
+  length at 44) and the body at 60 is sent as it is; the card fills
+  address 2 and the sequence number;
+- a received frame comes the same way, a protected one with its CCMP
+  header, ciphertext and MIC untouched.
+
+The access point is ours: SHA-1, HMAC, PBKDF2, the PRF, AES, the RFC 3394
+wrap and CCMP written for it and checked at start against the published
+vectors (FIPS 180 and 197, RFC 2202 and 3394, IEEE 802.11 J.4.2 and J.6.4); a run
+with a failing vector stops. It speaks the authenticator's side as hostapd
+does (message 1 with the PMKID, message 3 with the RSN element and the
+group key wrapped, a second apart four times, then a deauthentication),
+refuses a frame in clear once the keys are in, a replayed packet number
+and a wrong MIC, and counts them. Since it is ours it could share a
+mistake with the firmware, so `../tools/v1-wpa2-proof.sh` hands its
+capture to two programs that share nothing with either: aircrack-ng finds
+the passphrase from the PIC's message 2, tshark decrypts the PIC's frames.
+
+Not modelled: the radio (rates, retries, the card's scan and choice of
+access point), TKIP, 802.11w, a card that roams. Whether a real 1.7.4
+associates by itself with our element, as it does here, or wants the host
+to scan and join (hostap's `host_roaming`), only a real card will say.
 
 ## Proofs
 
@@ -115,6 +166,31 @@ the watchdog is abandoned after five boots.
 `../tools/v1-audio-proof.sh`: its OKI path against Violet's 1.4b playing
 the same 16 kHz tone: the start registers, the burst lengths and every data
 byte equal.
+
+`../tools/v1-oki-timing.sh`: what that proof cannot see (2026-11-30, Lazare
+playing noise with equal registers and bytes): the SPI bus and the clock
+the OKI is driven with, the boot table's pauses, every register the chip
+holds when the tone starts, and the pace on the modelled FIFO, the native
+firmware against Violet's 1.4b.
+
+`../tools/v1-sound-crc-proof.sh`: a sound's bytes from the server to the
+OKI (2026-11-30, Lazare still playing noise with the pace, the bus and the
+registers Violet's): fetched as frame 13's sound and played under
+`--mssp-strict`, the poll's `sc=` three times the file's CRC, the OKI's
+bytes and the serial flash's equal to the file, no byte sent on a BF left
+set.
+
+`../tools/v1-violet20-terrier.sh --terrier <checkout>`: a v1 on Violet's
+firmware (2.0b, or 1.4b with `V1_FW=1.4b`) served by the Terrier's real
+code through a morning of four services' sounds, then to sleep and awake:
+the programs it runs, each answer's size, the volume registers at each
+sound, what an ADPCM2 decoder makes of the bytes, starts and resets, the
+LEDs. It prints, it does not judge (2026-12-01, an owner's three faults).
+
+The MSSP takes its time since then: a byte lasts eight SCK periods at the
+rate SSPCON1 sets, BF falls when it starts and rises when it is out, a
+write in between is a collision (WCOL, logged). It was done at once, so a
+bus at Fosc/16 and one at Fosc/4 gave the same log.
 
 `../tools/v1-sha-proof.sh`: the loader's SHA-256 and HMAC-SHA-256 in
 assembly (`../../v1-native/src/loader/sha256.asm`) run on the emulated PIC with

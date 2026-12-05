@@ -16,6 +16,7 @@
 #include "../src/gw.h"
 #include "vap.h"
 #include "sim.h"
+#include "wpa2ap.h"
 
 int net_trace;
 
@@ -33,7 +34,8 @@ void sim_log(const char *fmt, ...)
 
 void vap_to_station(const uint8_t *source_mac, const uint8_t *body, uint32_t length)
 {
-  prism_receive(prism_mac, source_mac, body, length);
+  if(wpa2ap_on()) wpa2ap_to_station(source_mac, body, length);
+  else prism_receive(prism_mac, source_mac, body, length);
 }
 
 /* A real router drops a frame whose IPv4 header or UDP/TCP checksum does
@@ -74,10 +76,28 @@ static int sums_hold(const uint8_t *f, unsigned len)
   return 1;
 }
 
+/* What the WPA2 access point decrypted goes on to the router, as any frame. */
+void wpa2ap_to_network(const uint8_t *llc, unsigned len)
+{
+  if(prism_link_is_down()) return;
+  if(!sums_hold(llc, len)) return;
+  gw_from_rabbit(llc, len);
+}
+
 void prism_transmitted(const uint8_t *buf, unsigned size)
 {
   unsigned len = (unsigned)(buf[44] | (buf[45] << 8));
   if(len > size - 60) len = size - 60;
+  if(wpa2ap_on()) {
+    if(net_trace) {
+      char d[3 * 60 + 1];
+      for(unsigned i = 0; i < 60; i++) sprintf(d + 3 * i, "%02x ", buf[i]);
+      board_log("card: tx descriptor: %s(%u bytes of body)", d, len);
+    }
+    if(!prism_link_is_down()) wpa2ap_from_station(buf, size);
+    return;
+  }
+  if(buf[12] & 0x08) { board_log("card: a frame with its own 802.11 header on an open network, lost"); return; }
   if(net_trace) {
     char hex[3 * 400 + 1];                /* a DHCP discover whole (2026-11-25) */
     unsigned n = len < 400 ? len : 400;
