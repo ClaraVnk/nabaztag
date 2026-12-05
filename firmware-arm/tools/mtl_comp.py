@@ -234,6 +234,9 @@ NATIVES: list[tuple[str | None, str, int, str]] = [
     # apply-mods.py config_boot (Naboot 1.2.1.3)
     ("configBoot", "OPconfigBoot", 0, "fun[]I"),
     ("configBooted", "OPconfigBooted", 0, "fun[]I"),
+    # apply-mods.py adoption_pq (naboot-1.2.1.4-pq)
+    ("kxEncap", "OPkxEncap", 1, "fun[S]S"),
+    ("kxRenew", "OPkxRenew", 1, "fun[S]S"),
 ]
 
 # mnemonic name → (opcode, nargs), for mtl_pyc.py and anything else that

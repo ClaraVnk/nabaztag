@@ -600,6 +600,10 @@ void reset_uc(void)
 #define CRYPTO_MS_X25519   3000u
 #define CRYPTO_MS_ECDSA    3000u
 #define CRYPTO_MS_ED25519 12000u
+/* adoption_pq's ML-KEM-768 encapsulation: 4.2 M instructions against
+   X25519's 50.6 M (tools/cost naboot_encaps, 2026-12-04), at the X25519
+   model's rate. */
+#define CRYPTO_MS_MLKEM_ENC  250u
 static void crypto_charge(uint32_t ms, const char *what)
 {
   if(!crypto_time) return;
@@ -659,6 +663,18 @@ int __wrap_crypto_scalarmult_curve25519_tweet(unsigned char *q, const unsigned c
   crypto_charge(CRYPTO_MS_X25519, "X25519");
   return r;
 }
+
+#ifdef NAB_KX_PQ   /* only linked with adoption_pq (Makefile) */
+int __real_nab_mlkem_encaps(uint8_t *ct, uint8_t *ss, const uint8_t *ek, const uint8_t *coins,
+                            uint8_t *scratch, uint32_t len);
+int __wrap_nab_mlkem_encaps(uint8_t *ct, uint8_t *ss, const uint8_t *ek, const uint8_t *coins,
+                            uint8_t *scratch, uint32_t len)
+{
+  int r = __real_nab_mlkem_encaps(ct, ss, ek, coins, scratch, len);
+  crypto_charge(CRYPTO_MS_MLKEM_ENC, "ML-KEM-768 encapsulation");
+  return r;
+}
+#endif
 
 #ifdef NAB_HAS_ECDSA   /* only linked with the https steps (Makefile) */
 int __real_nab_ecdsa_verify(int curve, const uint8_t *pub, uint32_t publen,

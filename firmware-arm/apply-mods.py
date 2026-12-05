@@ -13,6 +13,7 @@ import argparse
 import datetime
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -651,6 +652,289 @@ def patch_adoption_kx(root: Path) -> None:
             "              len=sysSave(VSTARTBIN(p),index,VSIZEBIN(p),VSTARTBIN(q),start,len);\n"), 1)
     write_flat(q, t, q_nl)
     print(f"[ok]   adoption_kx: kxBegin/kxFinish/kxUse, latched at OPbytecode, key hidden from load and save")
+
+
+def patch_adoption_pq(root: Path) -> None:
+    """Adoption v2: X25519 + ML-KEM-768, the warren's key pair, our encapsulation.
+
+    Clara, 2026-12-04: "travaille sur le chiffrement post quantique de
+    naboot". Whoever records an adoption today and breaks X25519 later
+    holds the rabbit's key; the Karotz answered that with a hybrid exchange
+    (terrier #639). Here the flash decides the shape (docs/ADOPTION-KEY.md,
+    tools/cost): a key pair and a decapsulation do not fit in the 8 KB
+    Naboot 1.2.1.4 leaves, an encapsulation does (mlkem-native, -Os, Keccak
+    one state at a time, 5.2 KB). So the warren makes the ML-KEM key pair:
+
+      GET  kx.jsp?m=&p=<X25519 hex>&v=2    -> 64 hex digits, then the warren's
+                                              ML-KEM-768 key, 1184 raw bytes
+      POST kx.jsp?m=&c=1, body: ciphertext -> "ok": the warren holds the key
+
+    kxEncap ek -> the ciphertext, or nil: the key is refused (FIPS 203 7.2)
+    or the entropy pool is short. kxFinish then derives the Terrier's
+    kx.derive_hybrid, and after a refused kxEncap it derives nothing: an
+    answer that offered ML-KEM is never finished with X25519 alone. A warren
+    that answers 64 hex digits (one that predates v2: the Home Assistant
+    add-on) gets the exchange it always had.
+
+    The rabbit keeps the key and lights the colours only on the warren's
+    "ok"; a refusal ends this attempt (&k=6), a lost answer is the usual
+    second try. The encapsulation's buffers (13.4 KB) are a VM string for
+    the call -- 15 KB of stack would not fit the 4 KB user stack -- wiped
+    and dropped after (crypto/nab_mlkem.c).
+    """
+    if not (root / "src/net/nab_kx_vm.c").exists():
+        sys.exit("FAIL adoption_pq: adoption_kx must run first")
+    here = _staged_crypto(root)
+    mlk = root.parent / "mlkem-native"
+    if not (mlk / "mlkem_native.c").exists():
+        mlk = Path(__file__).resolve().parent / "vendor/mlkem-native"
+    dst = root / "mlkem-native"
+    if not dst.exists():
+        shutil.copytree(mlk, dst)
+    (root / "src/net/nab_mlkem.c").write_text((here / "nab_mlkem.c").read_text())
+    (root / "inc/net/nab_mlkem.h").write_text((here / "nab_mlkem.h").read_text())
+
+    mk = root / "Makefile"
+    t, nl = read_flat(mk)
+    if "# adoption_pq" not in t:
+        t += ("\n# adoption_pq: ML-KEM-768 encapsulation at -Os, mlkem-native beside src/\n"
+              "obj/src/net/nab_mlkem.o : CFLAGS += -Os -Imlkem-native\n"
+              "obj/src/net/nab_kx.o : CFLAGS += -DNAB_KX_PQ\n"
+              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_PQ\n"
+              "obj/src/net/nab_tls_vm.o : CFLAGS += -DNAB_KX_PQ\n")
+        write_flat(mk, t, nl)
+
+    q = root / "src/vm/vinterp.c"
+    t, q_nl = read_flat(q)
+    if "nab_kx_vm_encap" not in t:
+        a = "int nab_kx_vm_begin(uint8_t *pub);\n"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL {q}: adoption_kx's declarations missing")
+        t = t.replace(a, a + "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n"
+                      "int nab_kx_vm_renew(const uint8_t *in, uint32_t len, uint8_t *out, uint8_t *scratch, uint32_t slen);\n", 1)
+        write_flat(q, t, q_nl)
+    add_core_opcode(root, "kxEncap", "fun[S]S", 1,
+        "      case OPkxEncap:\n"
+        "        {\n"
+        "          /* adoption_pq: ML-KEM-768 to the warren's key, ~1.5 M\n"
+        "             instructions. Its scratch is a VM string, wiped by\n"
+        "             nab_mlkem.c and dropped: no internal RAM, no fixed region. */\n"
+        "          int32_t r=NIL;\n"
+        "          int32_t e=VALTOPNT(VSTACKGET(0));\n"
+        "          if (e!=NIL && VSIZEBIN(e)==1184)\n"
+        "          {\n"
+        "            int32_t ct=VMALLOCBIN(1088);\n"
+        "            if (ct>=0)\n"
+        "            {\n"
+        "              int32_t sc;\n"
+        "              VPUSH(PNTTOVAL(ct));   /* a root while the scratch is found */\n"
+        "              sc=VMALLOCBIN(14336);\n"
+        "              ct=VALTOPNT(VPULL());\n"
+        "              e=VALTOPNT(VSTACKGET(0));\n"
+        "              if (sc>=0 && nab_kx_vm_encap((const uint8_t*)VSTARTBIN(e),(uint8_t*)VSTARTBIN(ct),\n"
+        "                                           (uint8_t*)VSTARTBIN(sc),14336))\n"
+        "                r=PNTTOVAL(ct);\n"
+        "            }\n"
+        "          }\n"
+        "          VSTACKSET(0,r);\n"
+        "        }\n"
+        "        break;\n")
+    add_core_opcode(root, "kxRenew", "fun[S]S", 1,
+        "      case OPkxRenew:\n"
+        "        {\n"
+        "          /* adoption_pq: an X25519-only key renewed with ML-KEM-768\n"
+        "             (nab_kx_vm_renew): ek -> ct+HMAC, the warren's tag -> the\n"
+        "             renewed key, \"\" -> \".pq\" for a key renewed before. */\n"
+        "          int32_t r=NIL;\n"
+        "          int32_t s=VALTOPNT(VSTACKGET(0));\n"
+        "          if (s!=NIL)\n"
+        "          {\n"
+        "            int32_t n=VSIZEBIN(s);\n"
+        "            if (n<=1) { if (nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,NULL,NULL,0)==0) r=PNTTOVAL(s); }\n"
+        "            else if (n==1184 || n==32)\n"
+        "            {\n"
+        "              int32_t o=VMALLOCBIN(n==32?32:1120);\n"
+        "              if (o>=0)\n"
+        "              {\n"
+        "                int32_t sc=-1;\n"
+        "                VPUSH(PNTTOVAL(o));\n"
+        "                if (n==1184) sc=VMALLOCBIN(14336);\n"
+        "                o=VALTOPNT(VPULL());\n"
+        "                s=VALTOPNT(VSTACKGET(0));\n"
+        "                if ((n==32 || sc>=0) && nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,(uint8_t*)VSTARTBIN(o),\n"
+        "                                    sc>=0?(uint8_t*)VSTARTBIN(sc):NULL,14336)>0)\n"
+        "                  r=PNTTOVAL(o);\n"
+        "              }\n"
+        "            }\n"
+        "          }\n"
+        "          VSTACKSET(0,r);\n"
+        "        }\n"
+        "        break;\n")
+
+    b = root / "mtl/boot/boot.0.0.0.13.mtl"
+    t, nl = read_flat(b)
+    if "kxEncap" in t:
+        print(f"[skip] {b}: adoption already hybrid")
+        return
+    if "kxwhy" not in t and os.environ.get("NAB_SIM"):
+        # The emulator's VM: the opcode only; its bootloader bytecode comes
+        # from the image under test.
+        print("[ok]   adoption_pq: kxEncap (VM, no bootloader)")
+        return
+    def rep(old: str, new: str, what: str) -> None:
+        nonlocal t
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {b}: expected one {what}, found {t.count(old)} (kx_report first)")
+        t = t.replace(old, new, 1)
+    rep("fun _kxcbhttp httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\t// an attempt already given up\n"
+        "\tlet kx_unhex httpgetcontent res -> w in\n"
+        "\tlet if w!=nil then kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if w==nil then 4 else 5;\n"
+        "\tif r!=nil then\n"
+        "\t(\n"
+        "\t\tstrcpy conf CONF_KXKEY r 0 32;\n"
+        "\t\tstrset conf CONF_KXFLAG 75;\n"
+        "\t\tstrcpy conf CONF_KXCOLORS r 32 5;\n"
+        "\t\tconfSave;\n"
+        "\t\tkxUse strsub r 0 32;\n"
+        "\t\tset kxshow=time+KX_SHOW;\n"
+        "\t\t0\n"
+        "\t);\n"
+        "\tif res==nil then kx_again else kx_done;\n"
+        "\t0\n"
+        "\t);;\n",
+        "var kxurl;;\n"
+        "var kxr;;\n"
+        "\n"
+        "fun kx_keep r=\n"
+        "\tstrcpy conf CONF_KXKEY r 0 32;\n"
+        "\tstrset conf CONF_KXFLAG 75;\n"
+        "\tstrcpy conf CONF_KXCOLORS r 32 5;\n"
+        "\tconfSave;\n"
+        "\tkxUse strsub r 0 32;\n"
+        "\tset kxshow=time+KX_SHOW;\n"
+        "\t0;;\n"
+        "\n"
+        "// adoption_pq: the warren's answer to the ciphertext. Only \"ok\" says it\n"
+        "// holds the same key; then the rabbit keeps it and lights the colours.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if c==nil then 6 else if strcmp c \"ok\" then 6 else 5;\n"
+        "\tif kxwhy==5 then kx_keep kxr;\n"
+        "\tset kxr=nil;\n"
+        "\tif res==nil then kx_again else kx_done;\n"
+        "\t0\n"
+        "\t);;\n"
+        "\n"
+        "// 64 hex digits, then the warren's ML-KEM-768 key (adoption v2): the rabbit\n"
+        "// encapsulates to it and sends the ciphertext back. A key kxEncap refuses\n"
+        "// ends the attempt; it is never finished with X25519 alone.\n"
+        "fun _kxcbhttp httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\t// an attempt already given up\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet kx_unhex c -> w in\n"
+        "\tlet if w==nil then nil else if (strlen c)==1248 then kxEncap strsub c 64 1184 -> ct in\n"
+        "\tlet if w==nil then nil else if ct==nil && (strlen c)!=64 then nil else kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 4 else 5;\n"
+        "\tif r==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse if ct==nil then (kx_keep r; kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=r;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=1\"::nil)\n"
+        "\t\t\tct #_kxcbct HTTP_NORMAL;\n"
+        "\t\t0\n"
+        "\t);\n"
+        "\t0\n"
+        "\t);;\n",
+        "kx callback")
+    rep("fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==67 then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n",
+        "// adoption_pq: a confirmed key agreed with X25519 alone ('C') is renewed\n"
+        "// with ML-KEM-768 once per boot until it works ('Q' after). kxrk: tried.\n"
+        "// &k=7 in bc.jsp: this rabbit holds a renewed key, for a plain boot.\n"
+        "fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==81 || (f==67 && kxhttp==nil && kxrk!=nil) then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tif f==81 then (kxRenew \"\"; set kxwhy=7);\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n"
+        "\telse if f==67 && kxhttp==nil then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif (kxRenew \"?\")==nil then\n"
+        "\t\t(\n"
+        "\t\t\t// The coins come from the pool too: ask again next pass, and\n"
+        "\t\t\t// boot on the old key after KX_WAIT seconds.\n"
+        "\t\t\tif kxwait==nil then set kxwait=time;\n"
+        "\t\t\tif time-kxwait>KX_WAIT then kx_done;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t\telse\n"
+        "\t\t(\n"
+        "\t\t\tset kxrk=1; set kxt0=time; set kxurl=url;\n"
+        "\t\t\tset kxhttp=httprequest \"GET\" (strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&r=1\"::nil) nil #_kxcbrk HTTP_NORMAL;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t)\n",
+        "kx_step's key branch")
+    rep("var kxurl;;\n",
+        "var kxurl;;\n"
+        "var kxrk;;\n"
+        "\n"
+        "// The renewal's two answers: the warren's ML-KEM key, then its tag over\n"
+        "// the renewed key. Anything else, or nothing, leaves the old key; the\n"
+        "// next boot tries again.\n"
+        "fun _kxcbrk2 httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==32 then kxRenew c -> k in\n"
+        "\t(\n"
+        "\tif k!=nil then (strcpy conf CONF_KXKEY k 0 32; strset conf CONF_KXFLAG 81; confSave; set kxwhy=7);\n"
+        "\tkx_done\n"
+        "\t);;\n"
+        "\n"
+        "fun _kxcbrk httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==1184 then kxRenew c -> o in\n"
+        "\tif o==nil then kx_done\n"
+        "\telse (set kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=2\"::nil)\n"
+        "\t\to #_kxcbrk2 HTTP_NORMAL; 0);;\n",
+        "kxurl")
+    rep("\tif f==67 then ok\n", "\tif f==67 || f==81 then ok\n", "kx_accept's confirmed test")
+    rep("fun boottls_wanted= (strget conf CONF_KXFLAG)==67 && boottlsfail==nil;;",
+        "fun boottls_wanted= let strget conf CONF_KXFLAG -> f in (f==67 || f==81) && boottlsfail==nil;;",
+        "boottls_wanted")
+    rep("fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::nil;;\n",
+        "fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::\"&v=2\"::nil;;\n",
+        "kx_url")
+    rep("else (set kxt0=time; set kxhttp=httprequest \"GET\" (kx_url url pub)",
+        "else (set kxt0=time; set kxurl=url; set kxhttp=httprequest \"GET\" (kx_url url pub)",
+        "kx request")
+    write_flat(b, t, nl)
+    print(f"[ok]   adoption_pq: kxEncap, ML-KEM-768 encapsulation, kx.jsp v=2 and the ciphertext POST")
 
 
 def patch_tls_psk(root: Path) -> None:
@@ -9514,6 +9798,7 @@ def patch_kx_report(root: Path) -> None:
       &k=  0 no exchange (the rabbit has its key), 1 the entropy pool never
            came (KX_WAIT), 2 no answer in time, 3 the request failed
            (connection or TLS), 4 an answer that is not a key, 5 a key
+           (adoption_pq: 7 the rabbit holds a key renewed with ML-KEM)
       &kt= the seconds the last attempt took
     """
     q = root / "mtl/boot/boot.0.0.0.13.mtl"
@@ -11006,7 +11291,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.5", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -11163,6 +11448,8 @@ def main() -> int:
     # online (2026-11-22).
         "naboot-1.2.1.3": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,linker_keep,gc_sections",
         "naboot-1.2.1.4": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,linker_keep,gc_sections",
+        # 1.2.1.4 + adoption_pq (2026-12-04): the hybrid X25519 + ML-KEM-768 adoption.
+        "naboot-1.2.1.4-pq": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,adoption_pq,linker_keep,gc_sections",
         # 1.2.1.4 + bss_fallback (2026-11-24): a network with several access points
         # is tried node by node when the strongest declines the rabbit (Deco mesh).
         "naboot-1.2.1.5": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,linker_keep,gc_sections",
@@ -11446,6 +11733,7 @@ def main() -> int:
         "strip_tweetnacl": strip_tweetnacl,
         "x25519_wdt": patch_x25519_wdt,
         "adoption_kx": patch_adoption_kx,
+        "adoption_pq": patch_adoption_pq,
         "crash_report": patch_crash_report,
         "tls_psk": patch_tls_psk,
         "adoption_boot": patch_adoption_boot,

@@ -55,6 +55,10 @@ static void hexout(const uint8_t *p, unsigned n)
 #define BENCH_ecdsa_p384 34
 #define BENCH_rsa2048_pss 35
 #define BENCH_rsa4096_pkcs1 36
+#define BENCH_mlkem_keygen 37
+#define BENCH_mlkem_enc 38
+#define BENCH_mlkem_dec 39
+#define BENCH_naboot_encaps 40
 #define SEL CAT(BENCH_, BENCH)
 
 #if SEL == BENCH_nop
@@ -432,6 +436,99 @@ int bench(void)
   return edsign_verify(SIG, nab_signing_pubkey, MSG, len) != 0;
 }
 #endif
+
+#elif SEL == BENCH_naboot_encaps
+/* What the firmware links (adoption_pq): crypto/nab_mlkem.c, mlkem-native
+   encapsulation only, the compact Keccak, buffers in caller scratch. */
+#include "net/nab_mlkem.h"
+#include "mlkem/vec.h"
+extern const uint8_t _binary_ek_bin_start[], _binary_ct_bin_start[];
+static uint8_t scratch[NAB_MLKEM_SCRATCH];
+int bench(void)
+{
+  uint8_t ct[NAB_MLKEM_CT], ss[32], seed[32];
+  unsigned i;
+  for (i = 0; i < 32; i++) seed[i] = (uint8_t)(100 + i);
+#ifdef STACKPROBE
+  {
+    volatile uint8_t *sp = (volatile uint8_t *)__builtin_frame_address(0);
+    unsigned k, used = 0;
+    for (k = 256; k < 16384; k++) sp[-(int)k] = 0xA5;
+    if (!nab_mlkem_encaps(ct, ss, _binary_ek_bin_start, seed, scratch, sizeof scratch)) return 0;
+    for (k = 16383; k >= 256; k--) if (sp[-(int)k] != 0xA5) { used = k; break; }
+    { uint8_t u[4] = { 0, 0, (uint8_t)(used >> 8), (uint8_t)used }; hexout(u, 4); }
+  }
+#else
+  if (!nab_mlkem_encaps(ct, ss, _binary_ek_bin_start, seed, scratch, sizeof scratch)) return 0;
+#endif
+  return memcmp(ct, _binary_ct_bin_start, NAB_MLKEM_CT) == 0 && memcmp(ss, mlkem_ss, 32) == 0;
+}
+#elif SEL == BENCH_mlkem_keygen || SEL == BENCH_mlkem_enc || SEL == BENCH_mlkem_dec
+/* ML-KEM-768 (mlkem-native, firmware-arm/vendor/mlkem-native), for the
+ * post-quantum adoption (Clara, 2026-12-04). Seeds and expected values are
+ * terrier/tests/test_mlkem.py's; mlkem/*.bin are its key, ciphertext and
+ * decapsulation key (made with terrier/mlkem.py, OpenSSL 3.5's twin). */
+#include "mlkem_native.h"
+#include "mlkem/vec.h"
+#ifdef NAB_MLKEM_ARENA
+/* The firmware's arena lives in ExtRAM; here a static buffer. LIFO. */
+static uint8_t arena[12288] __attribute__((aligned(16)));
+static uint32_t arena_top, arena_peak;
+void *nab_mlkem_alloc(size_t n)
+{
+  uint32_t at = arena_top, need = (uint32_t)((n + 15) & ~15u) + 16;
+  if (at + need > sizeof arena) return 0;
+  arena_top += need;
+  if (arena_top > arena_peak) arena_peak = arena_top;
+  *(uint32_t *)(arena + at) = at;            /* where this block starts */
+  return arena + at + 16;
+}
+void nab_mlkem_free(void *p)
+{
+  if (p) arena_top = *(uint32_t *)((uint8_t *)p - 16);
+}
+#endif
+
+extern const unsigned char _binary_ek_bin_start[], _binary_dk_bin_start[], _binary_ct_bin_start[];
+static uint8_t big[2400];
+int bench(void)
+{
+  uint8_t ss[32], seed[64];
+  unsigned i;
+#if SEL == BENCH_mlkem_keygen
+  static uint8_t ek[1184];
+  for (i = 0; i < 64; i++) seed[i] = (uint8_t)i;
+  if (mlkem_keypair_derand(ek, big, seed) != 0) return 0;
+  (void)ss;
+  return memcmp(ek, _binary_ek_bin_start, 1184) == 0 && memcmp(big, _binary_dk_bin_start, 2400) == 0;
+#elif SEL == BENCH_mlkem_enc
+  for (i = 0; i < 32; i++) seed[i] = (uint8_t)(100 + i);
+#ifdef STACKPROBE
+  {
+    /* The deepest stack the encapsulation touches: paint 32 KB below here,
+       count what is no longer paint after it. The rabbit's C stack lives in
+       16 KB of internal RAM. */
+    volatile uint8_t *sp = (volatile uint8_t *)__builtin_frame_address(0);
+    unsigned k, used = 0;
+    for (k = 256; k < 32768; k++) sp[-(int)k] = 0xA5;
+    if (mlkem_enc_derand(big, ss, _binary_ek_bin_start, seed) != 0) return 0;
+    for (k = 32767; k >= 256; k--) if (sp[-(int)k] != 0xA5) { used = k; break; }
+    { uint8_t u[4] = { (uint8_t)(used >> 24), (uint8_t)(used >> 16), (uint8_t)(used >> 8), (uint8_t)used };
+      hexout(u, 4); }
+#ifdef NAB_MLKEM_ARENA
+    { uint8_t u[4] = { 0, 0, (uint8_t)(arena_peak >> 8), (uint8_t)arena_peak }; hexout(u, 4); }
+#endif
+  }
+#else
+  if (mlkem_enc_derand(big, ss, _binary_ek_bin_start, seed) != 0) return 0;
+#endif
+  return memcmp(big, _binary_ct_bin_start, 1088) == 0 && memcmp(ss, mlkem_ss, 32) == 0;
+#else
+  (void)seed; (void)i; (void)big;
+  if (mlkem_dec(ss, _binary_ct_bin_start, _binary_dk_bin_start) != 0) return 0;
+  return memcmp(ss, mlkem_ss, 32) == 0;
+#endif
+}
 
 #else
 #error "unknown BENCH"

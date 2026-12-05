@@ -10,9 +10,16 @@
 --state FILE                    keep the agreed keys between runs (JSON)
 --hmac none|good|bad            append no HMAC trailer (owner has not
                                 confirmed), the right one, or a wrong one
+--pq on|off|badkey|refuse       adoption v2 (adoption_pq): to &v=2 answer
+                                64 hex digits and an ML-KEM-768 key, take the
+                                ciphertext on POST kx.jsp?c=1 and say "ok";
+                                off answers as a warren before v2, badkey
+                                sends a key FIPS 203 7.2 refuses, refuse
+                                answers the ciphertext with "no"
 
-X25519 and HKDF are OpenSSL's, through `cryptography` -- not the rabbit's
-TweetNaCl and not the Terrier's kx.py -- so agreement means something.
+X25519, ML-KEM-768 and HKDF are OpenSSL's, through `cryptography` -- not
+the rabbit's TweetNaCl or mlkem-native, and not the Terrier's kx.py -- so
+agreement means something.
 """
 import argparse
 import hashlib
@@ -24,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import mlkem
 from cryptography.hazmat.primitives.asymmetric.x25519 import (X25519PrivateKey,
                                                               X25519PublicKey)
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -39,11 +47,24 @@ def main():
     ap.add_argument("--no-kx", action="store_true")
     ap.add_argument("--state")
     ap.add_argument("--hmac", choices=("none", "good", "bad"), default="none")
+    ap.add_argument("--pq", choices=("on", "off", "badkey", "refuse"), default="on")
     a = ap.parse_args()
     keys = json.load(open(a.state)) if a.state and os.path.exists(a.state) else {}
     runtime = open(a.bytecode, "rb").read()
     if not runtime.startswith(b"amber"):
         runtime = b"amber" + b"%08x" % len(runtime) + runtime + b"Mind"
+
+    pending = {}     # mac -> what the ciphertext will need, adoption v2
+
+    def colours(mac, okm):
+        bits = (okm[32] << 8) | okm[33]
+        cols = [(bits >> (3 * (4 - i))) & 7 for i in range(5)]
+        print("kx: expected colours " + " ".join(f"#{RGB[c]}" for c in cols)
+              + "  (" + " ".join(NAMES[c] for c in cols) + ")", flush=True)
+        print(f"kx: key {okm[:4].hex()}..", flush=True)
+        keys[mac] = okm[:32].hex()
+        if a.state:
+            json.dump(keys, open(a.state, "w"))
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -67,17 +88,19 @@ def main():
                 wpub = w.public_key().public_bytes(serialization.Encoding.Raw,
                                                    serialization.PublicFormat.Raw)
                 shared = w.exchange(X25519PublicKey.from_public_bytes(rpub))
+                mac = q.get("m", ["?"])[0]
+                print(f"kx: rabbit {mac} pub {rpub.hex()[:16]}.. v={q.get('v', ['1'])[0]}", flush=True)
+                if q.get("v", ["1"])[0] == "2" and a.pq != "off":
+                    dk = mlkem.MLKEM768PrivateKey.generate()
+                    ek = dk.public_key().public_bytes_raw()
+                    if a.pq == "badkey":
+                        ek = b"\xff\xff" + ek[2:]          # first coefficient 4095 >= q
+                    pending[mac] = (shared, rpub, wpub, dk, ek)
+                    print(f"kx: ML-KEM key sent ({a.pq}), waiting for the ciphertext", flush=True)
+                    return self.send(200, wpub.hex().encode() + ek)
                 okm = HKDF(hashes.SHA256(), 36, b"nabaztag adoption v1",
                            b"nabkx" + rpub + wpub).derive(shared)
-                bits = (okm[32] << 8) | okm[33]
-                cols = [(bits >> (3 * (4 - i))) & 7 for i in range(5)]
-                print(f"kx: rabbit {q.get('m', ['?'])[0]} pub {rpub.hex()[:16]}..", flush=True)
-                print("kx: expected colours " + " ".join(f"#{RGB[c]}" for c in cols)
-                      + "  (" + " ".join(NAMES[c] for c in cols) + ")", flush=True)
-                print(f"kx: key {okm[:4].hex()}..", flush=True)
-                keys[q.get("m", ["?"])[0]] = okm[:32].hex()
-                if a.state:
-                    json.dump(keys, open(a.state, "w"))
+                colours(mac, okm)
                 return self.send(200, wpub.hex().encode())
             if u.path.endswith("/bc.jsp"):
                 mac = q.get("m", ["?"])[0]
@@ -93,6 +116,26 @@ def main():
                       f", v={q.get('v', ['-'])[0]}, r={q.get('r', ['-'])[0]}, z={q.get('z', ['-'])[0]}", flush=True)
                 return self.send(200, body)
             self.send(404, b"")
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            mac = q.get("m", ["?"])[0]
+            ct = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if not u.path.endswith("/kx.jsp") or q.get("c") != ["1"] or mac not in pending:
+                print(f"kx: unexpected POST {u.path} for {mac}", flush=True)
+                return self.send(400, b"no")
+            shared, rpub, wpub, dk, ek = pending.pop(mac)
+            print(f"kx: ciphertext from {mac}, {len(ct)} bytes", flush=True)
+            if a.pq == "refuse" or len(ct) != 1088:
+                return self.send(200, b"no")
+            ss = dk.decapsulate(ct)
+            info = (b"nabkx2" + rpub + wpub + hashlib.sha256(ek).digest()
+                    + hashlib.sha256(ct).digest())
+            okm = HKDF(hashes.SHA256(), 36, b"nabaztag adoption v2", info).derive(shared + ss)
+            print("kx: hybrid X25519 + ML-KEM-768", flush=True)
+            colours(mac, okm)
+            return self.send(200, b"ok")
 
     print(f"kx_warren on 127.0.0.1:{a.port}", flush=True)
     HTTPServer(("127.0.0.1", a.port), H).serve_forever()

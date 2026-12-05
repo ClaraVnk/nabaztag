@@ -10,6 +10,10 @@
 #include <string.h>
 
 #include "net/nab_kx.h"
+#ifdef NAB_KX_PQ
+#include "net/nab_mlkem.h"
+#include "net/sha256.h"
+#endif
 
 /* The entropy pool (nab_rng.h), through the driver's gate: 0 until the pool
    has accrued its minimum credit, and the bootloader then asks again on its
@@ -33,14 +37,117 @@ int nab_kx_vm_begin(uint8_t pub[NAB_KX_PUB])
   return 1;
 }
 
+#ifdef NAB_KX_PQ
+/* adoption_pq: the ML-KEM secret, then SHA-256 of the warren's key and of
+   the ciphertext, for kxFinish; kx_pq is 1 when they are there, 2 when
+   the encapsulation failed: kxFinish then refuses rather than fall back to
+   X25519 alone. */
+static uint8_t kx_pqin[96], kx_pq;
+
+int nab_kx_vm_encap(const uint8_t ek[NAB_MLKEM_EK], uint8_t ct[NAB_MLKEM_CT],
+                    uint8_t *scratch, uint32_t len)
+{
+  uint8_t coins[32];
+  int ok;
+  if(nab_kx_latched || !kx_have) return 0;
+  if(!ieee80211_rng_key_bytes(coins, sizeof coins)) return 0;
+  ok = nab_mlkem_encaps(ct, kx_pqin, ek, coins, scratch, len);
+  memset(coins, 0, sizeof coins);
+  if(ok) {
+    sha256(kx_pqin + 32, ek, NAB_MLKEM_EK);
+    sha256(kx_pqin + 64, ct, NAB_MLKEM_CT);
+  }
+  kx_pq = ok ? 1 : 2;
+  return ok;
+}
+
+/* adoption_pq, the renewal of a key agreed with X25519 alone (kxRenew):
+
+     ek (1184)  -> ct || HMAC(old key, ct)  (1120): the warren knows it is
+                   this rabbit; the renewed key waits here
+     tag (32)   -> the renewed key, once tag is HMAC(renewed, "nabrekey ok"):
+                   the warren holds the same one. It becomes the key the TLS
+                   and HMAC opcodes use, and the TLS identity gets ".pq"
+     ""         -> a rabbit renewed on an earlier boot: ".pq" only
+     "?"        -> 0 once the entropy pool can give key bytes
+
+   The old key stays until the warren's tag proves the new one; a lost
+   answer leaves the rabbit on its old key, which the warren also keeps
+   (next_key) until a ".pq" handshake. */
+uint8_t nab_kx_pq;
+static uint8_t kx_next[NAB_KX_KEY], kx_next_have;
+static const char kx_ok[] = "nabrekey ok";
+
+int nab_kx_vm_renew(const uint8_t *in, uint32_t len, uint8_t *out,
+                    uint8_t *scratch, uint32_t slen)
+{
+  uint8_t coins[32], tag[32], diff = 0;
+  uint32_t i;
+  int ok;
+
+  if(nab_kx_latched || !nab_kx_key_set) return -1;
+  if(len == 0) {
+    nab_kx_pq = 1;
+    return 0;
+  }
+  /* "?": can the pool give key bytes yet? Right after association it may
+     not (entropy_pool), and an ML-KEM key asked for then was thrown away
+     (emulator, 2026-12-05): the bootloader asks this first, and again on
+     its next pass, as kxBegin does for the adoption. */
+  if(len == 1) {
+    ok = ieee80211_rng_key_bytes(coins, sizeof coins);
+    memset(coins, 0, sizeof coins);
+    return ok ? 0 : -1;
+  }
+  if(len == NAB_MLKEM_EK && scratch) {
+    if(!ieee80211_rng_key_bytes(coins, sizeof coins)) return -1;
+    ok = nab_mlkem_encaps(out, kx_pqin, in, coins, scratch, slen);
+    memset(coins, 0, sizeof coins);
+    if(!ok) return -1;
+    sha256(kx_pqin + 32, in, NAB_MLKEM_EK);
+    sha256(kx_pqin + 64, out, NAB_MLKEM_CT);
+    nab_kx_derive_rekey(kx_next, nab_kx_key, kx_pqin);
+    memset(kx_pqin, 0, sizeof kx_pqin);
+    hmac_sha256(out + NAB_MLKEM_CT, nab_kx_key, NAB_KX_KEY, out, NAB_MLKEM_CT);
+    kx_next_have = 1;
+    return NAB_MLKEM_CT + 32;
+  }
+  if(len == 32 && kx_next_have) {
+    hmac_sha256(tag, kx_next, NAB_KX_KEY, (const uint8_t *)kx_ok, sizeof kx_ok - 1);
+    for(i = 0; i < 32; i++) diff |= tag[i] ^ in[i];
+    kx_next_have = 0;
+    if(diff) { memset(kx_next, 0, sizeof kx_next); return -1; }
+    memcpy(nab_kx_key, kx_next, NAB_KX_KEY);
+    memcpy(out, kx_next, NAB_KX_KEY);
+    memset(kx_next, 0, sizeof kx_next);
+    nab_kx_pq = 1;
+    return 32;
+  }
+  return -1;
+}
+#else
+#define kx_pq 0
+#define kx_pqin NULL
+#define nab_kx_derive_hybrid(k, c, p, w, r, w2, q) 0
+#endif
+
 int nab_kx_vm_finish(const uint8_t warren_pub[NAB_KX_PUB],
                      uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS])
 {
   int ok;
   if(nab_kx_latched || !kx_have) return 0;
-  ok = nab_kx_derive(key, check, kx_priv, warren_pub, kx_pub, warren_pub);
+  if(kx_pq == 2)
+    ok = 0;
+  else if(kx_pq)
+    ok = nab_kx_derive_hybrid(key, check, kx_priv, warren_pub, kx_pub, warren_pub, kx_pqin);
+  else
+    ok = nab_kx_derive(key, check, kx_priv, warren_pub, kx_pub, warren_pub);
   memset(kx_priv, 0, sizeof kx_priv);
   kx_have = 0;
+#ifdef NAB_KX_PQ
+  memset(kx_pqin, 0, sizeof kx_pqin);
+  kx_pq = 0;
+#endif
   return ok;
 }
 

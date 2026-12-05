@@ -102,6 +102,7 @@ firmware-arm/emulator/tools/config-pages.sh firmware-arm/bin/naboot-1.2.0.1-gz/N
 ```sh
 make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
+make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
@@ -351,6 +352,32 @@ tools/xmpp-tls-proof.sh --terrier ghcr.io/claravnk/terrier:latest --bytecode <ba
 `emu-steps.py` lists the release's network, crypto and VM steps (`run.sh`'s
 list, which the review's VM steps joined that day). A verdict with fewer
 answers than challenges is a release that does not bind.
+
+### Adoption v2: X25519 + ML-KEM-768 (`adoption_pq`, 2026-12-04)
+
+The hybrid adoption (docs/ADOPTION-KEY.md "Adoption v2"): the warren's
+ML-KEM key pair, the rabbit's encapsulation. The image, the emulator with
+the same opcodes, then four rabbits out of the box against
+`tools/kx_warren.py --pq on|badkey|refuse|off` (OpenSSL) and, with
+`--terrier`, one against a Terrier image:
+
+```sh
+./build.sh --mode naboot-1.2.1.4-pq --remote <dev-vm> --runtime podman
+podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.4-pq) \
+  -t emu-pq -f firmware-arm/emulator/Containerfile .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>]
+#   PASS on: the rabbit's key is the warren's        (bytes 224-256 of its configuration page)
+#   PASS on: the belly shows the warren's colours
+#   PASS badkey: no ciphertext, no fallback          (never X25519 alone after ML-KEM was offered)
+#   PASS renew: the rabbit and the Terrier hold the same renewed key, the old one is gone
+#   PASS renew: the next boot renews nothing and keeps the key
+#                                                    (--terrier only; needs port 5223 free)
+```
+
+The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case
+`naboot_encaps` (size, instructions, the longest stretch between two
+watchdog ticks; `MLKDEF=-DSTACKPROBE` for the stack).
 
 ### A long press that listens, and the Wi-Fi line
 

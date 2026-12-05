@@ -1,0 +1,11 @@
+mlkem-native -- ML-KEM (FIPS 203), PQCA / Linux Foundation
+https://github.com/pq-code-package/mlkem-native
+
+v2.1.0, commit 4d69d6b0358e678e3a694ea1bb8404a41770f68e: the files of
+examples/monolithic_build/mlkem_native (its config and the C sources of
+mlkem/, symlinks resolved), copied unchanged but for one line in
+mlkem_native_config.h (MLK_CONFIG_NO_RANDOMIZED_API, see the comment there).
+ML-KEM-768, C backend only.
+
+Apache-2.0 OR ISC OR MIT (LICENSE). Used by karotz/src/kx.c for the hybrid
+adoption key exchange (X25519 + ML-KEM-768), 2026-12-04.

@@ -7,6 +7,7 @@
 # counts from the same image only), with this directory mounted at /m:
 #   podman run --rm -v $PWD:/m:Z -w /m localhost/nab-qemu bash run.sh
 #   bash run.sh x25519 p256        a subset; NOSIZES=1 skips the size tables;
+#                                  MLKDEF=-DMLK_CONFIG_SERIAL_FIPS202_ONLY for the mlkem_* cases;
 #                                  OPT=-Os builds at another level than the firmware's -O1
 # Inputs, laid out by hand before the first run:
 #   fw/crypto/      copy of firmware-arm/crypto
@@ -17,6 +18,7 @@
 #                   still there): python3 prep-tweetnacl.py <repo root>
 #                   also puts upstream tweetnacl_upstream.c there, for sign.c
 #   bootcode.bin    the 105 KB runtime bytecode (nabaztag-violet/bootcode.hybrid)
+#   fw/mlkem-native/ copy of firmware-arm/vendor/mlkem-native (mlkem_* cases)
 #   third/monocypher/   monocypher.[ch] + optional/monocypher-ed25519.[ch]
 #   third/c25519/       the c25519 sources (src/c25519/ of DavyLandman/compact25519)
 #   (the two third/ trees are only needed by the mc_* and c25519_* cases)
@@ -29,9 +31,10 @@ TESTS=${TESTS:-fw/tests}        # firmware-arm/tests, for vectors_h2e.h
 TN=${TN:-tweetnacl}             # patched tweetnacl.c (sign_open_alias + verify_wdt), unstripped
 MC=${MC:-third/monocypher}      # monocypher.c/.h + monocypher-ed25519.c/.h (mc_* cases only)
 C25=${C25:-third/c25519}        # c25519 sources (c25519_* cases only)
+MLK=${MLK:-fw/mlkem-native}     # mlkem-native (mlkem_* cases only)
 OUT=${OUT:-out}; mkdir -p $OUT inc/net keys
 F="${OPT:--O1} ${MODE:--mthumb} -mthumb-interwork -mcpu=arm7tdmi -ffreestanding -nostdlib -fno-builtin \
-   -ffunction-sections -fdata-sections -I. -Iinc -I$TN -Istub -Ikeys -I$FW -I$MC -I$C25 -I$TESTS"
+   -ffunction-sections -fdata-sections -I. -Iinc -I$TN -Istub -Ikeys -I$FW -I$MC -I$C25 -I$TESTS -I$MLK"
 CC=arm-none-eabi-gcc
 
 # The firmware includes its crypto headers as "net/x.h".
@@ -52,7 +55,9 @@ EOF
   $OUT/sign-host sign $OUT/sk.bin msg64.bin sig64.bin
   $OUT/sign-host sign $OUT/sk.bin bootcode.bin sigboot.bin
 fi
-for b in bootcode msg64 sig64 sigboot; do
+# Inputs of the mlkem_* cases, as blobs like the bootcode (_binary_ek_bin_*).
+for b in ek dk ct; do cp mlkem/$b.bin $b.bin; done
+for b in bootcode msg64 sig64 sigboot ek dk ct; do
   arm-none-eabi-objcopy -I binary -O elf32-littlearm -B arm $b.bin $OUT/$b.o
   arm-none-eabi-objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents $OUT/$b.o
 done
@@ -74,6 +79,8 @@ srcs() {
     aes_block_cmac) echo "$FW/cmac.c" ;;
     mc_x25519) echo "$MC/monocypher.c" ;;
     mc_*) echo "$MC/monocypher.c $MC/monocypher-ed25519.c" ;;
+    mlkem_*) echo "$MLK/mlkem_native.c" ;;
+    naboot_encaps) echo "$FW/nab_mlkem.c" ;;
     c25519_*) echo "$C25/c25519.c $C25/f25519.c $C25/fprime.c $C25/ed25519.c $C25/edsign.c $C25/sha512.c" ;;
   esac
 }
@@ -82,6 +89,12 @@ objs() {
     ed_short|mc_ed_short|c25519_ed_short) echo "$OUT/msg64.o $OUT/sig64.o" ;;
     ed_long|mc_ed_long|c25519_ed_long) echo "$OUT/bootcode.o $OUT/sigboot.o" ;;
     sha512_long|sha512_short|memcpy_105k|mc_sha512_long) echo "$OUT/bootcode.o" ;;
+    # Only the blobs each case reads: --gc-sections drops the others, and
+    # counting them made the encapsulation look 2,400 bytes smaller than it
+    # is (5.2 KB measured, 7.6 KB in the image; 2026-12-04).
+    mlkem_keygen) echo "$OUT/ek.o $OUT/dk.o" ;;
+    mlkem_enc|naboot_encaps) echo "$OUT/ek.o $OUT/ct.o" ;;
+    mlkem_dec) echo "$OUT/dk.o $OUT/ct.o" ;;
   esac
 }
 
@@ -91,6 +104,13 @@ ALL="nop memcpy_105k x25519 x25519_base ed_short ed_long sha512_long sha512_shor
 for b in $ALL; do
   elf=$OUT/$b.elf; o=""
   def=""; case $b in ed_*) def="-DHAVE_NAB_SIG" ;; esac
+  # Only what the case needs: the rabbit would carry one side of the exchange.
+  case $b in
+    mlkem_keygen) def="-DMLK_CONFIG_NO_ENCAPS_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
+    mlkem_enc) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
+    mlkem_dec) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_ENCAPS_API $MLKDEF" ;;
+    naboot_encaps) def="$MLKDEF" ;;
+  esac
   for s in rt.c bench.c $(srcs $b); do
     obj=$OUT/$b-$(basename ${s%.c}).o
     $CC $F -w -DBENCH=$b $def -c $s -o $obj; o="$o $obj"
