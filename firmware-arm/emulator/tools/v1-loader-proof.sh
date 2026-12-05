@@ -20,6 +20,8 @@
 #   tools/v1-loader-proof.sh          from firmware-arm/emulator, on a machine
 #                                     with podman (the dev VM, never HAOS)
 #
+# V1_EMU_ARGS goes to every emulator run (--mssp-strict: only a read of
+# SSPBUF clears BF, v1/README.md).
 # V1_PORT overrides the warren's port (28161), V1_CUTS the number of power
 # cuts (12), V1_SEED their random seed (2026).
 set -eu
@@ -64,7 +66,7 @@ trap '[ -z "$WARREN" ] || { kill $WARREN 2>/dev/null; podman rm -f "v1warren-$PO
 emu() {
   podman run --rm --network host -v "$FW":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --pic-flash /img/pic.bin \
-    --warren 127.0.0.1 --port80 "$PORT" "$@"
+    --warren 127.0.0.1 --port80 "$PORT" ${V1_EMU_ARGS:-} "$@"
 }
 snap() { cp "$FW/sf.bin" "$OUT/$1.sf"; cp "$FW/pic.bin" "$OUT/$1.pic"; }
 restore() { cp "$OUT/$1.sf" "$FW/sf.bin"; cp "$OUT/$1.pic" "$FW/pic.bin"; }

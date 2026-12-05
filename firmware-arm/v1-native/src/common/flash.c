@@ -10,7 +10,8 @@
  */
 #include "board.h"
 
-/* --- SPI: MSSP master, Fosc/16 = 1.5 MHz, CKE 1 (mode 0,0) --------------- */
+/* --- SPI: MSSP master, Fosc/16 = 1.5 MHz, CKE 1, SMP 0 (mode 0,0); the
+ * application moves it to Fosc/4 (app/main.c) ----------------------------- */
 void spi_init(void)
 {
   TRISCbits.TRISC5 = 0;         /* SDO */
@@ -72,10 +73,30 @@ uint8_t flash_init(void)
   return (density == 0x09 || density == 0x0B) ? density : 0;
 }
 
+/* The read opcode: E8, the continuous array read of the AT45DB's SPI mode
+ * 0 or 3 set, the only read Violet's 1.4b makes (0x1E00: E8, three address
+ * bytes, four don't-care bytes, SMP 0, on this very chip). Ours was 52,
+ * "main memory page read" in the chip's older set (inactive clock polarity
+ * low or high). Lazare, 2026-11-30, the application at Fosc/4: the same
+ * sound read back with both gave sc=B8BFB8BF0A69 for a file whose CRC is
+ * B8BF. 52 misreads on this chip, E8 does not, and Lazare spoke. A read
+ * never crosses a page here, so the two give the same bytes where both
+ * work. The loader reads with E8 too since then, at its own Fosc/16 (52
+ * was never measured there): its slot headers, its HMAC, its copy and its
+ * compare with the PIC all come through flash_read(). The application
+ * keeps the opcode in a variable: sound.c reads a fetched sound once more
+ * with 52 and reports both (sc=). */
+#ifndef LOADER
+uint8_t flash_read_op = 0xE8;
+#define READ_OP flash_read_op
+#else
+#define READ_OP 0xE8
+#endif
+
 void flash_read(uint16_t page, uint16_t offset, __data uint8_t *buf, uint16_t n)
 {
   FLASH_CS = 0;
-  spi_xfer(0x52);               /* main memory page read */
+  spi_xfer(READ_OP);
   flash_addr(page, offset);
   spi_xfer(0); spi_xfer(0); spi_xfer(0); spi_xfer(0);
   while(n--) *buf++ = spi_xfer(0xFF);

@@ -651,6 +651,24 @@ ipecmd.sh -P18LF6525 -TPPK3 -M -Y -Fdumps/violet-v1-1.4b.hex   # the original ba
 probe's (2026-11-24): erase first, then the original reads back identical,
 EEPROM included.
 
+### Our v1 firmware for a real rabbit: its network and server built in (2026-11-27)
+
+A plain `make` in `firmware-arm/v1-native` builds the proof's image: no Wi-Fi
+network and no server built in. Written to Lazare, such an image stays blue,
+looking for nothing; on 2026-11-26 that read as "main does not associate on
+hardware", and the slider fix (#288) was blamed with it. Built with the
+network, the server and Lazare's own key, main gives byte for byte the image
+that works:
+
+```sh
+sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.nabaztag/v1-keys/<rabbit>.key /tmp/full.hex
+# 2026-11-27: 7cf8c1e built so == lazare-native19's app-30.hex (cmp), the
+#   image Lazare ran; a plain make differed in 25 887 bytes.
+cd firmware-arm/v1-icsp
+ipecmd.sh -P18LF6525 -TPPK3 -E
+ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F/tmp/full.hex
+```
+
 **Result on Lazare (2026-11-24): station firmware 1.4.2** (EEPROM `05 20 1F
 02 01 04`, component 0x1F). Host-side WPA2 needs 1.7.0 or later: not with
 this card's firmware, whatever the PIC. The one way left would load a newer
@@ -2069,6 +2087,189 @@ loud -> silent, kept in the EEPROM at 0x79, played as Violet's 0x1FBC sets
 the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
+
+**The sound as noise on Lazare: what the register log did not show (2026-11-30).**
+Our firmware played every encoding of the test tone as a loud robot noise,
+then scrambled radio, where Violet's 1.4b, on the same rabbit, plays its
+jingle and speaks. `v1-audio-proof.sh` said the two were equal: it compares
+the tone's start registers and its data bytes, and they are. The emulator
+now also says how the chip is driven (`--trace-clocks`, `--trace-oki-time`,
+`--oki-fifo`: `firmware-arm/emulator/v1/README.md`), and
+`v1-oki-timing.sh` compares the two firmwares on it:
+
+```sh
+cd firmware-arm/emulator && tools/v1-oki-timing.sh       # dev VM, ~3 min, PASS/FAIL
+OKI_FIFO=128 tools/v1-oki-timing.sh                      # another depth for the modelled FIFO (256 by default)
+# Before the fix (af1639e), Violet's | ours:
+#   SSPCON1 20 | 21: the bus at 6000 kHz | 1500 kHz (SMP, CKE, CKP and the
+#     6 MHz clock on RC2 at 50 % were equal);
+#   the boot table: 41<-00 (2 ms) 43<-FF 45<-00 (40 ms) 63<-0F ... | no pause;
+#   registers when the tone starts: 31=00 | 31=01 (0x1FE4 is Violet's MIDI
+#     start; ours ran it before every ADPCM sound and left it on);
+#   register 63: never below 03 from a program (VOL x MVOL, 200 at most) |
+#     00, Lazare's FD/FE read as "loud" where Violet's 0x5A4C says "normal".
+# 2026-11-30, the candidate: PASS at 128, 256 and 1024 bytes. Same bus
+# (SCK 6000 kHz, SMP 1 CKE 1 CKP 0, RC2 6000 kHz 50 %), same table with its
+# pauses, the 21 registers equal at the start; on the modelled FIFO nothing
+# lost, empty once (the end), 1510 ms for the 1.5 s tone (Violet's 1511);
+# "oki: done, 227 bursts, 224 waited, 139 ticks"; 63 <- 03 on loud.
+```
+
+Which of the four the chip minded is not known (no datasheet, and the
+emulator's OKI is a log with a FIFO that is an assumption): all four are
+Violet's now, and one test on Lazare says whether the sound is right. Its
+`sp=` should read `01`, `00E3` bursts, `0000` time-outs, about `00E0`
+waits and about `008B` ticks (1.5 s): waits near 0 and a few dozen ticks
+would mean the IRQ line never held a burst back. The sound switch is read
+once at start-up now (the power-up it needs is the MIDI side's).
+
+**The same pace, still noise: the bytes, checked (2026-11-30, 21:29).**
+9f4508c on Lazare: `sp=0100E3000000E2008F&va=FF`, vl=01: played, 227
+bursts, no time-out, 226 waits, 143 ticks (1.56 s), what the emulator
+foretold; and still loud scrambled radio. So the pace, the bus, the clock
+and the registers are Violet's and the sound is not: what is left is the
+bytes (network, serial flash, the read back) or what the chip makes of
+them. Three things, none of them proven to be the cause:
+
+- the application reads the serial flash with **E8**, the only read
+  Violet's 1.4b makes on this chip; ours was 52, from the AT45DB's older
+  opcode set, never checked on the rabbit (the loader keeps 52);
+- the poll after a sound carries **`sc=`**, 12 hex digits: the data's
+  CRC-16/CCITT-FALSE as received, as read for the OKI (E8), as read again
+  with 52 (the table in `firmware-arm/v1-native/DESIGN.md` section 8 says
+  how to read a difference);
+- what that test already says about the reads: `oki_play` takes the rate
+  from the file's byte 8 (3E: 16 kHz), read alone from the flash with 52.
+  One bit late it reads 1F (8 kHz, the tone would last 3 s), one bit early
+  7D (32 kHz, 0.75 s): 143 ticks say 16 kHz, so that read was not a bit
+  off. A whole byte off (04 or 80 there) would not show;
+- the emulator's MSSP can be strict about BF (`--mssp-strict`): our
+  firmware reads SSPBUF after every byte and sends none on a BF left set.
+
+```sh
+cd firmware-arm/emulator && tools/v1-sound-crc-proof.sh   # dev VM, ~4 min, PASS/FAIL
+# 2026-11-30: PASS. "sound: crc net f2f6 oki f2f6 52 f2f6", the poll's
+# sc=F2F6F2F6F2F6 = three times binascii.crc_hqx(file[16:], 0xFFFF);
+# 12 000 bytes to the OKI and 12 016 in the serial flash equal to the file;
+# 0 bytes sent with the last one unread under --mssp-strict.
+# Violet's 1.4b under --mssp-strict: no card line in 15 s (14 by default),
+# nearly every byte written on a BF left set: the strict rule is not the
+# whole of the real part, and stays an option.
+```
+
+**Lazare speaks; a crackle left (2026-11-30, 05fe4ae).** The tone:
+`sp=0100E3000000B6008E&va=F2&sc=B8BFB8BF0A69`, the file's CRC being B8BF:
+the network and the E8 read are right, the 52 read is wrong. Opcode 52
+misreads on this AT45DB081B at Fosc/4; E8, Violet's, was the fix. With
+the page's "ADPCM2 de Violet" coding Lazare speaks; both Dialogic orders
+stay noise: the chip decodes ADPCM2. Left: an "old radio" crackle that
+Violet's firmware does not have on the same rabbit. Checked for it:
+
+- the pace. 182 waits of 227 with the CRC in the burst loop, 226 without:
+  the 45 bursts that did not wait are the ones after each page's short
+  burst, not a FIFO near empty. On the modelled FIFO (`--oki-fifo 256`,
+  the leanest refill once it has been half full) ours is never below
+  Violet's, for 1.5 s and for 5 s, and Violet's own firmware is the one
+  that lets it run empty on 5 s (while it polls: 8 times, 7.1 s for 5).
+  The CRCs are computed after the sound now all the same;
+- what else runs under a sound. Nothing in ours: `oki_play` does not
+  return before the end, no poll, no card traffic, and there is no
+  interrupt in either firmware. Violet's keeps everything running and
+  refills from its main loop and its wait loops (0x0664 called from
+  0x0D4E, 0x59DA, 0xB3BC, 0xB422);
+- the data. No transform in ours (`OKI_SWAP_NIBBLES` is not in
+  `build-rabbit.sh`); of the 16-byte header both firmwares read byte 8
+  only;
+- the volume, the one difference found: the Terrier's program for Violet's
+  firmware plays with no VOL, so the jingle's level stays, register 63 at
+  03 on "normal"; ours played at 06. Now 03.
+
+Not aligned, and a difference still: Violet's chip has played its MIDI
+start-up jingle (0x5FDE, 115 bytes of score at 0x0FD6) before any sound;
+ours never sends it one.
+
+```sh
+cd firmware-arm/emulator && V1_TONE=5 tools/v1-oki-timing.sh    # and without V1_TONE: 1.5 s
+V1_TONE=5 tools/v1-sound-crc-proof.sh                           # the same over the network path
+```
+
+**The loader reads the serial flash with E8 too (2026-11-30).** Opcode 52
+misread on Lazare in the application (Fosc/4); the loader used it for
+everything it reads (state records, slot headers, the HMAC, the copy to
+the PIC, the compare) at Fosc/16, never measured. It is E8 now, Violet's
+framing (3 address bytes, 4 don't-care bytes, SMP 0), the loader's speed
+unchanged. A loader reaches a rabbit only through the PICkit
+(`build-rabbit.sh`, then `ipecmd.sh`); the application cannot rewrite it.
+
+```sh
+cd firmware-arm/emulator && tools/v1-loader-proof.sh                 # dev VM, PASS/FAIL
+V1_EMU_ARGS=--mssp-strict tools/v1-loader-proof.sh                   # the same, BF cleared by a read only
+```
+
+**Violet's firmware and a long sound: 62 KB at most (2026-11-30).** The
+Advent door is a 120 KB tune (15 s) then a 50 KB line, each in its own
+program frame. On the emulator, Violet's 1.4b (AT45DB081B) and 2.0b
+(AT45DB161) alike:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet-door-proof.sh             # the door as it is: FAIL, the tune never starts
+V1_TUNE=7.75 V1_LINE=1 V1_HOLD=3 tools/v1-violet-door-proof.sh        # a tune that fits, the line three polls later
+# sound in the frame   taken and played whole
+#   12 016 B           yes        30 016 B   yes
+#   60 016 B           yes        62 016 B   yes
+#   64 016 B           no         65 016 B, 65 456 B, 65 536 B, 70 016 B, 100 016 B, 120 416 B: no
+```
+
+A frame that is too long is downloaded whole (33 s for 120 KB), not taken
+(the next poll still says `tc=00000000`), and downloaded again at every
+poll, for ever. The limit is between 62 056 and 64 056 bytes of frame, not
+65 536. A second thing: a program with transition 1 takes over at once,
+so a line handed at the next poll (V1_HOLD=0) cuts the tune where it is
+(60 KB: 1.1 s of 7.5 played on 1.4b, 1.8 s on 2.0b); left three polls
+(V1_HOLD=3) both play whole. The frames are sound-test.vasm's bytecode
+with each sound (`firmware-arm/emulator/tools/violet-vasm/door-frames.py`), not the Terrier's
+PROGRAM_PLAY.
+
+**A v1 on Violet's firmware 2.0 on the Terrier: faint, then frozen (2026-12-01).**
+An owner: the sound barely audible with the rabbit at its loudest; then
+"the 3 belly LEDs fixed blue, no reaction, must unplug"; and restarts
+after bedtime. On the emulator, Violet's 2.0b and 1.4b against the
+Terrier's real code (the `v1_warren.py` of its checkout's tools, with
+`--service`, `--asleep-at`, `--awake-at`), in real time:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet20-terrier.sh --terrier ../../../terrier   # 2.0b, 7 min
+V1_FW=1.4b tools/v1-violet20-terrier.sh --terrier ../../../terrier
+V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500 \
+  tools/v1-violet20-terrier.sh --terrier ../../../terrier                             # a night: ears to 0, 25 minutes
+```
+
+- **Frozen: proven, and fixed in the Terrier.** After its sounds the
+  Terrier sends Violet's wait program back; that frame has transition 0
+  ("wait for the running program to end", Violet's manual s5.3), and ours
+  (PROGRAM_PLAY) never ends. Before: from 146 s on every poll was answered
+  3 781 bytes, the wait program, to the end of the run (23 times in
+  270 s), the rabbit still saying `tc=<our program>`, its LEDs not written
+  once after the swap at 57 s: as the swap left them, for good. After
+  (the frame sent with transition 1 over another program): one answer of
+  3 781 bytes at 147 s, `tc=7FFFFFFF` at the next poll, the LEDs and the
+  ears alive again. The same on 1.4b.
+- **Faint: the coding, not the volume.** With the switch on loud Violet's
+  wait program leaves register 63 at 03 and the amplifier comes on
+  (45 <- 01) at each of our sounds, on 2.0b and 1.4b: 255 x 200, more than
+  Violet's own message program's 210 x 200 (it opens the volume before
+  each sound, `vol`; ours had none and played on what the wait program
+  left; with `VOL 255` added, the same 63 <- 03 is written at each sound,
+  06 with the switch on normal: the master volume the wait program read
+  from the switch survives the swap). But a rabbit with no coding
+  chosen was sent Dialogic ADPCM, and the chip decodes ADPCM2 (Lazare,
+  2026-11-30): the bytes the emulator's OKI received, through an ADPCM2
+  decoder, have a likeness of 0.05 to the sound served and sit at -12 260
+  of +-16 384; with ADPCM2 as the default, 1.00 and 0.
+- **Restarts after bedtime: not reproduced.** Ears from 10/10 to 0/0, 25
+  minutes of Violet's wait program on 2.0b: 128 polls, one start, no
+  reset. The dump has the watchdog and the brown-out reset off; what
+  restarts that rabbit is not in the emulator.
 
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 

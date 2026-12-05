@@ -104,6 +104,33 @@ rate (`tools/v1-study.sh ... sound`).
 duty 2/4: a square wave at Fosc/4 = **6 MHz** with the HS crystal (0x69A4
 `movlw 0` before `call 0x25E0`; 1.4b 0x639E). Both firmwares.
 
+**The bus, the table's pauses, the two sides (read 2026-11-30).** The MSSP
+is a master at Fosc/4, 6 MHz, CKE 1, CKP 0 (0x6388-0x639A: SSPCON1 = 0x20),
+with SMP 1 except around the serial flash's chip select. The boot table
+(0x1F48, 19 pairs from 0x2CA) pauses 2 ms after its ninth pair (41 <- 00)
+and 40 ms after its eleventh (45 <- 00). 0x1FE4 (45, 31 <- 01, 10 ms,
+29 <- 02) is the **MIDI** side's start (from 0x03BC and the start-up
+jingle 0x5FDE) and 0x200A its stop (45, 31, 29 <- 00); the ADPCM's are
+0x217E and 0x21CA, and an ADPCM sound plays with register 31 at 00. The
+volume a program sets is the high byte of VOL x MVOL (0x0110), written as
+(0xFF - volume) >> 4 to 0x63 (0x1FBC). The sound switch (0x5A4C): AN0
+below 0x40 is 0 (silent), below 0xC0 is **2** (the jingle's 0xFF), else
+**1** (0xC8): `cpfslt` skips the `retlw 1`. The jingle reads it after
+0x1FE4; the VM's input poll (0x0EAA, 0x0EDC) reads it with no power-up of
+its own.
+
+**The serial flash (read 2026-11-30).** Two opcodes only, chip select on
+RB4, SMP cleared around it and set again after (CKE 1, CKP 0 and Fosc/4
+never change): **E8**, the continuous array read of the SPI mode 0 or 3
+set, three address bytes (page << 1 on the 081's 9 bits, then the byte),
+four don't-care bytes, then 256 bytes and a checksum byte (0x1E00); and
+**82**, the page program through buffer 1 with its erase, 256 bytes and
+the checksum (0x1D62). It waits on the RDY/BUSY pin (RB1), never on the
+status register. Its byte routines are the old C18 ones: 0x1D40 writes
+SSPBUF and waits for BF without reading, 0x1D4C writes 00, waits and
+reads; successive calls are exactly eight instruction cycles apart, the
+length of a byte at Fosc/4.
+
 **The container.** The sound is a file of the program frame (`/name file
 x.audi` in Violet's assembler puts it after the bytecode with a directory of
 4-byte ends; `WAVPLAY rN` plays file N). The firmware reads the directory
