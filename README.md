@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://terrier.cyberloutre.fr/"><img src="https://img.shields.io/badge/warren-Le%20Terrier-8957e5?style=flat-square" alt="Le Terrier, the hosted warren"></a>
   <img src="https://img.shields.io/badge/firmware-Naboot%201.2.1.4-8957e5?style=flat-square" alt="Naboot 1.2.1.4">
-  <a href="https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.0"><img src="https://img.shields.io/badge/Karotz-Terrier%20OS%201.0.0%20%C2%B7%20Linux%206.1-8957e5?style=flat-square" alt="Terrier OS 1.0.0, Linux 6.1"></a>
+  <a href="https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.1"><img src="https://img.shields.io/badge/Karotz-Terrier%20OS%201.0.1%20%C2%B7%20Linux%206.1-8957e5?style=flat-square" alt="Terrier OS 1.0.1, Linux 6.1"></a>
   <a href="https://github.com/ClaraVnk/terrier-ha"><img src="https://img.shields.io/badge/HACS-integration-41BDF5?style=flat-square&logo=home-assistant&logoColor=white" alt="HACS integration"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="License: Apache 2.0"></a>
 </p>
@@ -63,7 +63,7 @@ project brings them back:
 
   It has no microphone and no RFID reader.
 - **Karotz (v3, 2011)** — works, on Le Terrier, two ways:
-  - **Terrier OS** (beta, [1.0.0](https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.0)): our build of
+  - **Terrier OS** (beta, [1.0.1](https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.1)): our build of
     [LapinLibre](https://github.com/sweetlilmre/LapinLibre), written to a USB
     key with Raspberry Pi Imager ([the guide](https://terrier.cyberloutre.fr/karotz);
     `karotz/lapinlibre/`). The Wi-Fi is set in Imager, WPA3 included; the
@@ -76,7 +76,9 @@ project brings them back:
   into the rabbit's flash in place of its 2.6.32 of 2009, read back after
   writing: every driver ported (`karotz/kernel/`), the camera and the clock
   included, each one made to answer on a real Karotz by
-  `karotz/kernel/drivers-check.sh` (17 of 17 on Gengar).
+  `karotz/kernel/drivers-check.sh` (17 of 17 on Gengar). Terrier OS 1.0.1
+  (December 2026) fixes Wi-Fi on access points with management frame
+  protection (WPA3/WPA2 transition) and the head button under Linux 6.1.
 
   Either way the client adopts it like a v2 (its own key, TLS 1.3), takes the
   same commands, updates itself signed, and sends a Wi-Fi and a diagnostic
@@ -99,8 +101,9 @@ Guides: [v1](https://terrier.cyberloutre.fr/v1) ·
 ## Home Assistant
 
 **[The HACS integration](https://github.com/ClaraVnk/terrier-ha)** is the way:
-add `https://github.com/ClaraVnk/terrier-ha` as a HACS custom repository,
-category *Integration*. It talks to Le Terrier or to a warren you run yourself.
+it is in the HACS default repositories (since 24 October 2026), so search for
+it in HACS and install it, no custom repository needed. It talks to Le
+Terrier or to a warren you run yourself.
 
 This repository is also a Home Assistant add-on repository, whose add-on runs a
 warren inside Home Assistant for a stock rabbit, nothing flashed. It still
