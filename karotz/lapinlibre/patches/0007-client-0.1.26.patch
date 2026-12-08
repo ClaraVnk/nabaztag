@@ -1,0 +1,18 @@
+diff --git a/config.toml b/config.toml
+index 5b9f72d..6fd4edb 100644
+--- a/config.toml
++++ b/config.toml
+@@ -93,10 +93,10 @@ sha256 = "3f565be05f7f3d1aff117c030eb7c738300510b7d098cedea796ca8e4cd587af"
+ 
+ [download.terrier-karotz]
+ # Terrier OS: the Le Terrier client for the Karotz, built in for a rabbit set up with TERRIER= (its
+-# release, signed with the Karotz key; ClaraVnk/nabaztag karotz-0.1.23).
++# release, signed with the Karotz key; ClaraVnk/nabaztag karotz-0.1.26).
+ group = "image"
+-urls = ["https://github.com/ClaraVnk/nabaztag/releases/download/karotz-0.1.23/terrier-karotz-0.1.23.zip"]
+-sha256 = "bb0b5c6a4ecdbaf4ea4b59f4d2238904c4feda8ac77ee872f5d6c363cb7015c5"
++urls = ["https://github.com/ClaraVnk/nabaztag/releases/download/karotz-0.1.26/terrier-karotz-0.1.26.zip"]
++sha256 = "43c1d206879e865b1d74e67253e288e8e12b0f8a2fca16134679f0a356765443"
+ 
+ [download.tzdata]
+ group = "image"
