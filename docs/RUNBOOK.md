@@ -541,6 +541,21 @@ tools/v1-violet-info.sh [seconds]
 #   mail 2; PASS
 ```
 
+The night: the Terrier sends Violet's asleep program
+(`Nabaztag_asleep_v1.0.vasm` with `patches-asleep/`, its homing turn one ear
+at a time: `Nabaztag_asleep_terrier.vasm`) when a v1's night begins, and the
+wait program back when it ends, both immediate. Before 2026-12-08 the night
+only lowered the ears and the belly stayed lit. `violet_warren.py --then
+FRAME AT BACK` sends that other program at poll AT and the first one again at
+poll BACK:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet-asleep.sh   # dev VM, ~5 min
+# 2026-12-08, firmware 2.0b: before brightest 127, asleep brightest 0, after
+#   brightest 100; both ears turning at once: 0; PASS. Control (the wait
+#   program sent at AT instead, the old night): asleep brightest 100, FAIL.
+```
+
 The Terrier's copy of that program, `Nabaztag_wait_terrier.vasm`
 (`firmware-arm/emulator/tools/violet-vasm/patches/one-motor-at-a-time.patch`, applied when the
 image builds: in `@moveears` the right ear waits while `/dir0` says the left
