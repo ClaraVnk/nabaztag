@@ -12,6 +12,7 @@ WORKDIR /fw
 COPY vendor/newbaztag/firmware/original/nabaztag.hex vendor/newbaztag/firmware/original/
 COPY emulator/src/gw.c emulator/src/gw.h emulator/src/
 COPY emulator/v1/ emulator/v1/
+COPY v1-esp32/main/link.c v1-esp32/main/link.h v1-esp32/main/
 WORKDIR /fw/emulator/v1
 RUN make nabv1 hex
 ENTRYPOINT ["./nabv1", "--hex", "nabaztag.hex"]

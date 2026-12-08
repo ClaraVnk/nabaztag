@@ -29,7 +29,7 @@ are the emulator's, with the PIC's cycle count as its clock):
 | Serial flash | AT45DB081B recognised by its density bits, page 0 written and read back, the boot counter at 2 on the second run |
 | Loader (phase 2) | slot A seeded in 10.1 s, an update downloaded in 1.3 s, verified in 9.9 s, 3 472 blocks written and read back in 0.8 s, the new image polling 14 s after its download; twelve power cuts, a bad key, a corrupt row, a corrupt slot and a crashing image all end on a polling rabbit (section 7.5). With the hash in assembly (2026-11-25): seeded in 5.7 s, verified in 5.4 s |
 | SHA-256 on the PIC (2026-11-25) | FIPS 180-4's "abc", the 448-bit message, the million 'a' and the empty message, RFC 4231's HMAC cases 1-5: all equal to Python's on the emulated PIC; 12 034 µs per 64-byte block (`../emulator/tools/v1-sha-proof.sh`) |
-| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`) |
+| Audio (phase 2) | the OKI start sequence, the 29 toggles and the 12 000 data bytes identical to Violet's for the same tone; the bursts split where the file sits in the serial flash (ours 226, Violet's 188) (`../emulator/tools/v1-audio-proof.sh`). 2026-11-30: the bus (SCK 6 MHz, SMP 1, CKE 1, CKP 0), the 6 MHz clock on RC2, the boot table's pauses and the 21 registers at the tone's start equal to Violet's; on a modelled FIFO nothing lost, 1 510 ms for the 1.5 s tone (`../emulator/tools/v1-oki-timing.sh`) |
 
 ## 1. Prior art, read first
 
@@ -275,13 +275,35 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   10 in the poll's answer, `GET /vl/v1/fw`, the image streamed into the
   other slot a page at a time, the header page last, then `reset`.
 - **The OKI path** (`src/app/oki.c`, `../emulator/tools/v1-audio-proof.sh`):
-  Violet's boot table (22 register writes, measured on its bus log), its
+  Violet's boot table (19 register writes, then the MIDI side off:
+  45, 31, 29; measured on its bus log), its
   start sequence (45, 35 rate, 29, 33), bursts of up to 64 bytes into
   register 01 with 29 toggled around each, 33/29 to 0 at the end; an Audi
   file played from the serial flash's sound region behind a directory
   page. The data bytes reach the chip exactly as Violet's do (compared
   byte for byte, 12 000 of them); `OKI_SWAP_NIBBLES` swaps them for the
   test on the real rabbit.
+  Since 2026-11-30 (Lazare played every sound as noise, Violet's 1.4b on
+  the same rabbit did not) the chip is also driven as Violet drives it,
+  compared by `../emulator/tools/v1-oki-timing.sh`: the bus at Fosc/4
+  (6 MHz, ours was Fosc/16), the boot table's two pauses (2 ms after 41,
+  40 ms after 45, ours had none), register 31 at 00 under an ADPCM sound
+  (ours left the MIDI side on), milliseconds counted on TMR1 instead of
+  10.92 ms ticks, and the volume never above Violet's programs' (register
+  63 at 03, the level Violet's firmware plays the Terrier's sounds at on
+  "normal"; the switch's two upper bands were the wrong way round).
+  The sound switch is read once, at start-up.
+  Lazare then gave exactly the pace foretold (`sp=0100E3000000E2008F`) and
+  still noise: the bytes are checked next. The application reads the
+  serial flash with Violet's opcode E8 (the loader keeps 52), and the poll
+  after a sound carries `sc=`, the data's CRC from the network, from the
+  read for the OKI and from a read with 52 (section 8);
+  `../emulator/tools/v1-sound-crc-proof.sh`. Lazare answered
+  `sc=B8BFB8BF0A69` for a file of B8BF: 52 misreads on this chip, E8 does
+  not, and with Violet's ADPCM2 coding Lazare spoke. The loader reads
+  with E8 too since then (`src/common/flash.c`), at its own Fosc/16, where 52
+  was never measured: its state records, slot headers, HMAC, copy and
+  compare with the PIC. A loader only changes through the PICkit.
 - **Size** (section 2): the log's decimal routine without the division
   library, the flash address without 32-bit shifts, the configuration bits
   out of the application; the loader measured.
@@ -486,6 +508,14 @@ Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
 the loader's proofs: `../emulator/tools/v1_native_warren.py --offer N
 --image FILE` plays its part.
 
+The poll after a sound carries what the sound did (`net.c`, `oki.c`):
+
+| parameter | hex digits | fields |
+|---|---|---|
+| `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
+| `va=` | 2 | the sound switch's raw reading |
+| `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
+
 ## 9. Risks, and what the emulator could not establish
 
 - **The card's other pins.** The emulator models the bus (PORTE, PORTD,
@@ -524,3 +554,29 @@ the loader's proofs: `../emulator/tools/v1_native_warren.py --offer N
   on J2 beats everything anyway (it does: it can flash anything).
 - **RAM on the 2.0b boards** is the same 3 968 bytes (PIC18F6627); their
   flash is 96 KB. One source, two link scripts.
+
+## 11. The Wi-Fi through an ESP32 on J3 (`LINK=esp`)
+
+(Section 10 is WPA2 on the card, on its own branch: it does not fit the
+18LF6525.) The card's driver and the IP stack leave the PIC; an ESP32-C3 on
+the serial header J3 (UART1, 115,200 baud) makes the connections. The
+hardware, the protocol, the bridge's firmware and what remains to measure on
+a rabbit are in `../v1-esp32/README.md`.
+
+- `src/app/esp.c` replaces `src/app/prism.c`: `esp_cmd()`, one command and its
+  answer, 300 ms and three tries, and the calls `main.c` makes to the card.
+  The card, if it is still in its slot, is held in reset.
+- `src/app/net.c` under `LINK_ESP` keeps `tcp_send`'s request, `http_open` and
+  `http_byte` and replaces the rest by a `net_poll` that asks the bridge:
+  its state once a second until the Wi-Fi is up, then, a connection open,
+  what came in. The rabbit's serial number is the one the bridge gives.
+- `src/common/uart.c` under `UART_FAST`: 115,200 baud (BRGH, SPBRG 12: + 0.16 %).
+  The loader keeps 9600; the bridge drops what it hears then.
+- The head button held at power-on asks the bridge for its set-up access
+  point.
+
+Why the PIC is the master and reads only when it has asked: the firmware
+has no interrupts, the receiver holds two bytes, and a flash page write or
+an OKI burst would lose the third. Measured on the 18LF6525: 24,358 B of
+flash against 40,430 B with the card, 2,174 B of RAM against 2,362 B. Proof:
+`../emulator/tools/v1-esp32-proof.sh`.

@@ -234,6 +234,8 @@ void     input_ears(uint8_t right, uint8_t left);
 uint16_t input_sd(void);
 void     input_sent(uint16_t v);
 uint8_t  input_volume(void);
+uint8_t  input_volume_read(void);
+extern uint8_t input_volume_adc;
 void     input_volume_poll(void);
 void     leds_dc(uint8_t base);
 void     leds_rest(uint8_t c);
@@ -245,6 +247,22 @@ uint8_t  input_volume_raw(void);
 #define EAR_RIGHT   0
 #define EAR_LEFT    1
 uint8_t ears_busy(void);
+
+#ifdef LINK_ESP
+/* --- app/esp.c: the Wi-Fi bridge on the serial header (DESIGN.md 11).
+ * One command, its payload in net_tx; the answer's status in esp_status,
+ * its payload back in net_tx, esp_len bytes. 0: answered. */
+#define ESP_MAX         240
+#define ESP_OPEN        0               /* 'R': connected (the payload may be empty) */
+#define ESP_CONNECTING  1
+#define ESP_EOF         2               /* closed by the server, everything read */
+#define ESP_FAILED      3               /* no such name, refused, timed out */
+#define ESP_RESET       4               /* the connection broke, or there is none */
+#define ESP_NO_WIFI     5
+extern uint8_t net_tx[340];
+extern uint8_t esp_status, esp_len, esp_setup_wanted;
+uint8_t esp_cmd(uint8_t cmd, uint8_t len);
+#endif
 
 /* --- app/prism.c: the card */
 extern __data uint8_t our_mac[6];
@@ -280,8 +298,20 @@ extern uint16_t polls_answered;
 extern uint8_t  boot_rcon;                 /* RCON at this start: rc= on the first poll */
 extern uint8_t  oki_last;                  /* the last sound: sp= on the next poll (oki.c) */
 extern uint16_t oki_bursts, oki_stalls;
+extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
+/* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
+ * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
+ * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
+ * byte 16 on: as it came from the network (snd_crc_net), as the serial
+ * flash gives it back with E8, the opcode it is played with (snd_crc_oki),
+ * and with the loader's opcode 52 (snd_crc_52); the two reads are made
+ * after the sound. Sent as &sc= with sp=. */
+extern uint16_t crc_v;
+void    crc_add(uint8_t b);
+extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
 

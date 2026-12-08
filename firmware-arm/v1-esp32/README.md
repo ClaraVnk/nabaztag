@@ -1,0 +1,186 @@
+# A Nabaztag v1's Wi-Fi through an ESP32
+
+The v1's Wi-Fi is a PCMCIA card (Prism 2.5) that knows WEP and open
+networks, and WPA2 does not fit beside the rest in the PIC18LF6525 (measured:
++9,440 B for 530 B free). So the Wi-Fi moves out of the PIC: an ESP32-C3 on
+the rabbit's serial header does the whole network (WPA2, WPA3, DHCP, DNS,
+TCP, TLS if asked), the PIC keeps the rabbit (its poll of the Terrier, the
+sounds, the lights, the ears, its own updates) and asks the bridge for a
+connection when it wants one. The card comes out of its slot.
+
+**Nothing here has run on a rabbit or on an ESP32 yet.** What is proven is
+in the emulator (below); what must be measured on the rabbit first is listed
+at the end.
+
+![wiring](wiring.svg)
+
+## The rabbit's free pins
+
+Read on Violet's schematic of this very board ("LAPIN LOW COST", 1 December
+2005, PIC 18LF6525: `../vendor/newbaztag/doc/schematics/schematics-630159.pdf`),
+not yet on the rabbit:
+
+| header | pin | net | PIC |
+|---|---|---|---|
+| J3 "UART", 4 pins, above J2 | 1 | 3.3v | |
+| | 2 | GND | |
+| | 3 | RX, through R38 (100 Ω) | RC7/RX1, pin 32 |
+| | 4 | TX, through R37 (100 Ω) | RC6/TX1, pin 31 |
+| J2 "PROG", 5 pins (the PICkit) | 1 | MCLR | pin 7 |
+| | 2 | 3.3v | |
+| | 3 | GND | |
+| | 4 | PGD | RB7, pin 37 |
+| | 5 | PGC | RB6, pin 38 |
+
+- **J3 is the PIC's hardware UART1**, with the supply beside it: the bridge
+  goes there, four wires, and the PIC needs no bit-banging. The 100 Ω in
+  series are already what one puts between two 3.3 V parts.
+- **J2 stays the PICkit's.** RB6 and RB7 go nowhere else on the board, so
+  they could carry a clocked, bit-banged bus (the PIC clocking on RB6, data
+  on RB7); but a PICkit drives both lines and puts up to 13 V on MCLR, so
+  the bridge would have to be unplugged for every flash (or held in reset
+  behind series resistors, and never anywhere near MCLR), and the PIC would
+  pay for the bit-banging in flash and in time. With J3 there, nothing
+  justifies it: bridge on J3, PICkit on J2, both at once.
+- The PIC's second UART (RG1/TX2, RG2/RX2, pins 4 and 5) is not routed
+  anywhere: 0.5 mm pins of the TQFP, not a place to solder.
+- Everything on the board is 3.3 V (an LF part): no level shifting.
+
+### Power
+
+`ALIM_8V_1A` → two 1N4001 → "7v" → three more 1N4001 → REG1, an
+LM1117DT-3.3 (800 mA) → 3.3v, with 47 µF on it. That rail feeds the PIC, the
+serial flash and **the PCMCIA card**, whose transmit peaks are of the same
+order as an ESP32-C3's (about 350 mA at full power). So the bridge takes the
+card's place on the rail as well as on the network: **card out, bridge in**,
+not both. A 470 µF capacitor at the bridge takes the edge off its bursts;
+if the measurement below shows the rail sagging anyway, the fallback is a
+small 3.3 V buck module fed from the 7v net, and J3 pin 1 left unconnected.
+
+## What to buy
+
+- an ESP32-C3 board with 4 MB of flash, its 3V3 and GND pins and two GPIOs
+  on a header (ESP32-C3 SuperMini, ESP32-C3-DevKitM-1, or the like);
+- a 470 µF electrolytic capacitor, 6.3 V or more;
+- four Dupont jumpers (female on the rabbit's side if J3 has its pins, a
+  4-pin 2.54 mm header to solder if it has only holes).
+
+## The line
+
+115,200 baud, 8N1. The PIC asks, the bridge answers, and never speaks
+otherwise: the PIC's firmware has no interrupts, and reads its port only
+while it waits for an answer.
+
+    PIC → bridge   01 seq cmd len payload… crc16
+    bridge → PIC   02 seq sta len payload… crc16
+
+CRC-16/CCITT-FALSE over seq…payload, high byte first; at most 240 bytes of
+payload. No answer within 300 ms, or a wrong CRC: the PIC sends the same
+frame again, same seq, three times in all. The bridge answers a seq it has
+already served with the answer it kept, without doing the thing again: a
+read's bytes are not lost, a write is not sent twice. A frame whose bytes
+stop for 50 ms is dropped. The PIC's log is on the same wire: whatever is
+outside a frame is log, kept by the bridge and shown on its page (the v1
+never had a log one could read).
+
+| cmd | | answer |
+|---|---|---|
+| `S` | state | sta 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload: the serial number (6), the protocol's version, the signal (dBm) |
+| `O` | open: flags (bit 0: TLS), port (2), the server's name | at once; the connection is made behind |
+| `W` | write | 0, or why not |
+| `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
+| `C` | close | |
+| `P` | open the set-up access point | |
+
+The code of the bridge's side is `main/link.c`, with no ESP32 in it: the v1
+emulator compiles the same file (`../emulator/v1/esp.c`). The PIC's side is
+`../v1-native/src/app/esp.c`.
+
+## The PIC's side
+
+`make LINK=esp` in `../v1-native`: `../v1-native/src/app/esp.c` replaces the card's driver,
+and `../v1-native/src/app/net.c` loses ARP, IP, ICMP, UDP, DHCP, DNS and TCP; the poll, the
+answer's frames and the two downloads are the same code as with the card.
+Measured on the 18LF6525 (application: 40,960 B):
+
+| build | flash | RAM |
+|---|---|---|
+| card (`make`) | 40,430 B | 2,362 B |
+| bridge (`make LINK=esp`) | 24,358 B | 2,174 B |
+
+16,072 B of flash come back. The card build is unchanged by this work.
+
+The rabbit's serial number, the MAC it gives the Terrier, is the bridge's
+to keep: its own MAC, or the old card's typed into its page, so the rabbit
+stays the same rabbit for the Terrier.
+
+## The bridge's firmware
+
+ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
+
+    ./build.sh          # out/v1-bridge.bin and what goes with it
+
+- **Wi-Fi**: WPA2 or WPA3 (SAE, both ways to the password element), DHCP,
+  DNS, all the ESP32's own.
+- **Setting up, no PICkit**: with no network known, the bridge opens the
+  access point `Nabaztag-xxxx`; a phone that joins it is taken to the page
+  (network, passphrase, serial number, HTTPS). Later: unplug the rabbit,
+  plug it in again holding its head button, and the access point is back
+  for ten minutes. It is open (the rabbit has no screen for a password),
+  which is why it is never opened without that button once a network is
+  known, and why a network that does not answer is retried, not replaced.
+- **HTTPS**: the rabbit's firmware speaks HTTP on port 80; with the box
+  ticked, the bridge sends the same requests in TLS on 443, checked against
+  the IDF's certificate bundle. The PIC is the same either way.
+- **The bridge's own updates**: the image (`v1-bridge.bin`, in `out` after a build) sent from the page, on
+  the access point's side only (the house's network can read the page, not
+  change anything); two slots, and the bootloader returns to the old image
+  if the new one does not hold 30 s. The first flash is by USB:
+
+      esptool.py --chip esp32c3 write_flash 0x0 out/bootloader.bin 0x8000 out/partition-table.bin \
+        0xf000 out/ota_data_initial.bin 0x20000 out/v1-bridge.bin
+
+  The images are not signed: whoever holds the rabbit's button holds the
+  bridge.
+- **The page** shows the Wi-Fi's state, the line's counters and the PIC's
+  log.
+
+QEMU's ESP32 has no Wi-Fi: this firmware is proven to build, and its
+protocol file is proven in the v1 emulator; its Wi-Fi, its pages and its
+update have not run.
+
+## Proven in the emulator
+
+`../emulator/tools/v1-esp32-proof.sh` (PASS on 2026-12-03): the native
+firmware built with `LINK=esp`, on the emulated 18LF6525, its UART1 timed
+at 115,200 with the real part's two-byte receiver, the bridge's `link.c`
+on the other end with this machine's sockets to a warren:
+
+- polls answered through the bridge; a 12 kB sound fetched, written to the
+  serial flash and played, its CRC the file's at the three places the
+  firmware takes it, the OKI's bytes the file's; no receive overrun;
+- the same with an answer lost, an answer with a bit flipped and a command
+  with a bit flipped, all during the download;
+- the Wi-Fi gone for 25 s: the polls stop and come back;
+- the bridge answering in 40 ms instead of 2: no repeat;
+- the PIC's own update to v31 through the bridge, the loader's 9600 baud
+  on the line in the middle;
+- the card build still polls through the emulated card.
+
+## To measure on the rabbit, before anything is soldered
+
+1. **Which end of J3 is pin 1.** On 2026-11-22, with Violet's 1.4b
+   (`../v1-serial/README.md`), "pin 4" was high with short dips and "pin 3"
+   low all the time: that is also what 3.3 V and GND look like, read from
+   the other end. With a meter: pin 2 has continuity to the adapter's
+   negative, pin 1 is at 3.3 V.
+2. **That J3 pin 4 is the PIC's TX**: with the native firmware flashed,
+   `../v1-serial/listen.sh` must show its log at 9600 baud (`nabv1 native`…).
+   This is the one check that says the schematic is this board.
+3. R37 and R38: about 100 Ω between J3 pins 4 and 3 and the PIC's pins 31
+   and 32 (or simply: the log is readable).
+4. The 3.3 V rail under load, card out, bridge in and transmitting: 3.2 V
+   or more at the bridge's 3V3 pin, and REG1 not too hot to touch. REG1's
+   input should be 4.5 V or more.
+5. Then the PIC is flashed (PICkit, J2) with the `LINK=esp` build, once;
+   after that both the PIC and the bridge update without a cable.

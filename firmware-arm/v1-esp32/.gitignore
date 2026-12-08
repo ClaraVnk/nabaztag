@@ -1,0 +1,4 @@
+out/
+build/
+sdkconfig
+sdkconfig.old

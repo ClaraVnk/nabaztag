@@ -51,13 +51,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 for a real v1 on the LAN")
     ap.add_argument("--port", type=int, default=28080)
-    ap.add_argument("--frame", required=True, help="the 05 frame (podman run violet-vasm ...)")
+    ap.add_argument("--frame", required=True, action="append",
+                    help="the 05 frame (podman run violet-vasm ...); repeat for a queue of programs "
+                         "(door-frames.py): each has its own id, and the next one goes out at the "
+                         "first poll that says the rabbit runs the one before, as the Terrier does "
+                         "with a queue of sounds")
     ap.add_argument("--ears", type=int, nargs=2, metavar=("LEFT", "RIGHT"), action="append",
                     default=None, help="an order; repeat for the next ones")
     ap.add_argument("--info", type=int, nargs=2, action="append", metavar=("TYPE", "VALUE"),
                     default=[], help="a (service, value) pair, after --after polls")
     ap.add_argument("--msg", type=int, default=0,
                     help="byte 18, a message waiting (its colour), after --after polls")
+    ap.add_argument("--hold", type=int, default=0,
+                    help="with a queue of programs: polls a program is left running before the next goes out")
     ap.add_argument("--after", type=int, default=3, help="polls before the first order")
     ap.add_argument("--every", type=int, default=4, help="polls between two orders")
     ap.add_argument("--interval", type=int, default=1, help="03 frame value")
@@ -67,9 +73,12 @@ def main() -> int:
     ap.add_argument("--down", type=int, nargs=2, metavar=("FROM", "TO"), default=None,
                     help="polls FROM..TO get no answer (the connection closes)")
     args = ap.parse_args()
-    program = open(args.frame, "rb").read()
-    assert program[0] == 5 and program[4:9] == b"amber" and program[-4:] == b"mind", "not a 05 frame"
-    state = {"polls": 0}
+    programs = [open(f, "rb").read() for f in args.frame]
+    for program in programs:
+        assert program[0] == 5 and program[4:9] == b"amber" and program[-4:] == b"mind", "not a 05 frame"
+    program = programs[0]
+    queue = len(programs) > 1
+    state = {"polls": 0, "nth": 0}
 
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -88,12 +97,28 @@ def main() -> int:
                 self.close_connection = True
                 return
             msg = args.msg if state["polls"] > args.after else 0
-            body = b"\x7f" + sources(left, right, args.messages, (args.source or []) + info, msg)
-            if tc != f"{EV_DUMMY:08X}":
-                body += program
-            body += frame(3, bytes([args.interval])) + b"\xff"
-            print(f"poll {state['polls']}: {self.path} -> ears L{left} R{right} info {info} msg {msg}"
-                  f"{' + program' if tc != f'{EV_DUMMY:08X}' else ''}", flush=True)
+            if queue:
+                # A queue of programs: the id is each frame's own (bytes 9-12).
+                ident = int.from_bytes(programs[state["nth"]][9:13], "big")
+                if tc == f"{ident:08X}":
+                    state["held"] = state.get("held", 0) + 1
+                if tc == f"{ident:08X}" and state["held"] > args.hold and state["nth"] + 1 < len(programs):
+                    state["nth"] += 1
+                    state["held"] = 0
+                    ident = int.from_bytes(programs[state["nth"]][9:13], "big")
+                tn = (q.get("tn") or [""])[0].upper()        # a program taken, waiting for its turn
+                send = f"{ident:08X}" not in (tc, tn)
+                body = b"\x7f" + (programs[state["nth"]] if send else b"")
+                body += frame(3, bytes([args.interval]))
+                body += frame(4, ident.to_bytes(4, "big") + bytes(16) + bytes([left, right, 0, 0])) + b"\xff"
+                print(f"poll {state['polls']}: {self.path} -> program {ident:08X}{' sent' if send else ' kept'}", flush=True)
+            else:
+                body = b"\x7f" + sources(left, right, args.messages, (args.source or []) + info, msg)
+                if tc != f"{EV_DUMMY:08X}":
+                    body += program
+                body += frame(3, bytes([args.interval])) + b"\xff"
+                print(f"poll {state['polls']}: {self.path} -> ears L{left} R{right} info {info} msg {msg}"
+                      f"{' + program' if tc != f'{EV_DUMMY:08X}' else ''}", flush=True)
             self.send_response(200)
             self.send_header("Content-Type", "text/html;charset=ISO-8859-1")
             self.send_header("Content-Length", str(len(body)))
