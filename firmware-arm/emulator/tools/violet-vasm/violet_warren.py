@@ -21,6 +21,9 @@ polled --after times (1 = the weather, 0 sun .. 5 storm: the program's
 @infofirsttype); --msg COLOUR sets byte 18, colormsg_1, from then on (the
 nose's colour, @showmsg). --down FROM TO closes polls FROM..TO without an
 answer, a server gone away for a while (2026-11-24: the review's proofs).
+--then FRAME AT BACK sends FRAME at poll AT and the first program again at
+poll BACK, both "immediate" (transition 1): the night's asleep program and
+the morning's wait program (2026-12-08: a v1's belly stayed lit all night).
 """
 
 from __future__ import annotations
@@ -66,10 +69,23 @@ def main() -> int:
                     default=None, help="a (service, value) pair for the belly; up to eight")
     ap.add_argument("--down", type=int, nargs=2, metavar=("FROM", "TO"), default=None,
                     help="polls FROM..TO get no answer (the connection closes)")
+    ap.add_argument("--then", nargs=3, metavar=("FRAME", "AT", "BACK"), default=None,
+                    help="another 05 frame at poll AT, the first one again at poll BACK")
     args = ap.parse_args()
     program = open(args.frame, "rb").read()
     assert program[0] == 5 and program[4:9] == b"amber" and program[-4:] == b"mind", "not a 05 frame"
     state = {"polls": 0}
+
+    def immediate(f: bytes) -> bytes:
+        # Transition 1 (Violet's manual s5.3), the checksum made right
+        # again: the Terrier's nabv1._immediate.
+        b = bytearray(f)
+        b[-5] = (b[-5] - (1 - b[13])) & 0xFF
+        b[13] = 1
+        return bytes(b)
+    then = None
+    if args.then:
+        then = (immediate(open(args.then[0], "rb").read()), int(args.then[1]), int(args.then[2]))
 
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -89,11 +105,19 @@ def main() -> int:
                 return
             msg = args.msg if state["polls"] > args.after else 0
             body = b"\x7f" + sources(left, right, args.messages, (args.source or []) + info, msg)
-            if tc != f"{EV_DUMMY:08X}":
+            sent = ""
+            if then and state["polls"] == then[1]:
+                body += then[0]
+                sent = " + then-program (immediate)"
+            elif then and state["polls"] == then[2]:
+                body += immediate(program)
+                sent = " + first program again (immediate)"
+            elif tc != f"{EV_DUMMY:08X}":
                 body += program
+                sent = " + program"
             body += frame(3, bytes([args.interval])) + b"\xff"
             print(f"poll {state['polls']}: {self.path} -> ears L{left} R{right} info {info} msg {msg}"
-                  f"{' + program' if tc != f'{EV_DUMMY:08X}' else ''}", flush=True)
+                  f"{sent}", flush=True)
             self.send_response(200)
             self.send_header("Content-Type", "text/html;charset=ISO-8859-1")
             self.send_header("Content-Length", str(len(body)))
