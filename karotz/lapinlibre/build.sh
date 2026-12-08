@@ -25,7 +25,13 @@ VERSION=$(tr -d ' \n' < "$HERE/VERSION")
 # Gengar), built here from karotz/kernel with its pinned compiler; LL_FLASH_KERNEL=2632 keeps
 # LapinLibre's 2.6.32 (the builds before 1.0.0).
 FK=
-if [ "${LL_FLASH_KERNEL:-61}" != 2632 ]; then
+# LL_KERNEL_REUSE=<sha256>: the zImage already in $W/kernel61, when its sha256 is that one, instead
+# of a rebuild: the pinned compiler left Alpine (gcc-arm-none-eabi 16.1.0, 2026-12-08), and a
+# release that leaves the kernel alone must ship the same bytes (1.0.2: 1.0.1's 4e9c5954...).
+if [ -n "${LL_KERNEL_REUSE:-}" ]; then
+    echo "$LL_KERNEL_REUSE  $W/kernel61/zImage" | sha256sum -c -
+    FK=/work/kernel61/zImage
+elif [ "${LL_FLASH_KERNEL:-61}" != 2632 ]; then
     K="$HERE/../kernel"
     podman build -t karotz-kernel61 -f "$K/Containerfile" "$K"
     mkdir -p "$W/kernel61"
