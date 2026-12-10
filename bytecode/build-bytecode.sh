@@ -160,6 +160,13 @@ if [ "${RUNTIME:-https}" != tls ]; then
   python3 "$HERE/patch_ota_https.py" "$BC/sources"
 fi
 
+# Naboot 1.2.1.7 (verify_slh) takes Ed25519 + SLH-DSA; the second signature
+# comes as a session resource named at the end of the FW order (2026-12-10).
+if [ "${RUNTIME:-https}" != tls ]; then
+  echo "==> patch_ota_pq.py  (the SLH-DSA signature of an update, as resource pq:M)"
+  python3 "$HERE/patch_ota_pq.py" "$BC/sources"
+fi
+
 # A long press of the head goes to the warren as a long_click when the
 # warren flipped "xmpp-btn:0", instead of recording the room to record.jsp.
 echo "==> patch_btn_in_session.py  (a long press goes to the warren, not to record.jsp)"

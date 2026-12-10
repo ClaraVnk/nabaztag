@@ -11316,7 +11316,9 @@ def patch_verify_slh(root: Path) -> None:
     new = ("\tif i2-i1==128 then\n\tlet strnew 7920 -> sig in\n\t(\n"
            "\t\tgetbinary sig req 0 i1 64;\n\t\tgetbinary sig req 64 i2+5 7920;\n"
            "\t\tsig\n\t);;\n")
-    if new not in bt:
+    # Without the bootloader step (the emulator's lists) there is no
+    # getsigreq and nothing to change.
+    if "fun getsigreq" in bt and new not in bt:
         if bt.count(old) != 1:
             sys.exit(f"FAIL {b}: getsigreq is not the shape verify_slh expects")
         write_flat(b, bt.replace(old, new, 1), nl)
