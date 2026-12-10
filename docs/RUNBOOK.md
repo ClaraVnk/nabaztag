@@ -1009,11 +1009,17 @@ repository's root on the dev VM, one heavy job at a time:
    page and the admin table call the rabbit "LapinLibre". That file is in the
    core: it goes out with the next grouped core deploy.
 7. The update from the rabbit's page (Karotz client 0.1.17 and later):
-   `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin`
+   `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin --mldsa-key <karotz ML-DSA PEM>`
    makes `terrier-os-<version>.ota.tar`, its manifest signed with the Karotz
-   client key: on Clara's explicit request only, as every signature.
+   client key and, in `manifest.mldsa`, with its ML-DSA-65 key (OpenBao
+   `apollo/nabaztag/karotz-signing-key-mldsa`; OpenSSL 3.5 or later): on
+   Clara's explicit request only, as every signature. From client 0.1.28 a
+   Karotz refuses a manifest without `manifest.mldsa`, and the Terrier does
+   not offer it such a package (2026-12-10). A package signed before:
+   `make-ota.py --resign out/terrier-os-<version>.ota --mldsa-key <pem>`
+   adds it and writes the `.ota.tar` again.
    Check it (`--check out/terrier-os-<version>.ota --pub` the Terrier's
-   `karotz_signing_pubkey.h`), attach the `.ota.tar` to the release, then
+   `karotz_signing_pubkey.h` `--mldsa-pub` its `karotz/src/signing_pubkey_mldsa.pem`), attach the `.ota.tar` to the release, then
    on the VPS: `podman cp` it into the core container's /tmp and run
    `podman exec terrier-core python3 -m terrier.terrieros /tmp/terrier-os-<version>.ota.tar`.
    It keeps the package only if it holds as the client checks it, and makes

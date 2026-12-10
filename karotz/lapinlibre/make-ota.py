@@ -3,7 +3,10 @@
 
     python3 karotz/lapinlibre/make-ota.py <key dir | terrier-os-*.img.xz> <out dir>
         [--priv <32-byte Ed25519 seed>]          # sign the manifest
-    python3 karotz/lapinlibre/make-ota.py --check <out dir>/terrier-os-<v>.ota --pub <signing_pubkey.h>
+        [--mldsa-key <ML-DSA-65 private key, PEM>]   # and its post-quantum half
+    python3 karotz/lapinlibre/make-ota.py --resign <out dir>/terrier-os-<v>.ota --mldsa-key <pem>
+    python3 karotz/lapinlibre/make-ota.py --check <out dir>/terrier-os-<v>.ota --pub <signing_pubkey.h> \
+        [--mldsa-pub <signing_pubkey_mldsa.pem>]
 
 The package is the key's files, its settings emptied (the install reads them from
 /mnt/usbkey; the client binds the package there, see
@@ -22,8 +25,15 @@ client checks the signature on the manifest alone, a few hundred bytes, then
 each file's sha256 as it downloads it: the 24 MB package never has to be in
 the Karotz's 64 MB of RAM at once, which signing the whole of it would need.
 
+manifest.mldsa (Clara, 2026-12-10) is the ML-DSA-65 signature of the same
+bytes, raw (3309 bytes), by the Karotz ML-DSA key
+(karotz/src/signing_pubkey_mldsa.pem in the Terrier's repository): pure,
+empty context, `openssl pkeyutl -sign -rawin` (OpenSSL 3.5 or later). From
+client 0.1.28 both must hold. --resign adds it to a package already signed
+with Ed25519, and writes its .tar again.
+
 Writes <out>/terrier-os-<version>.ota/ (the files, manifest, manifest.sig
-when signed) and <out>/terrier-os-<version>.ota.tar, which the release
+and manifest.mldsa when signed) and <out>/terrier-os-<version>.ota.tar, which the release
 carries and the Terrier unpacks. --check does what the client does.
 
 The signing key is used only on explicit request (--priv); without it the
@@ -46,6 +56,7 @@ sys.path.insert(0, str(HERE.parents[1] / "firmware-arm" / "signing"))
 import ed25519  # noqa: E402
 
 MAGIC = "terrier-os-manifest 1"
+MLDSA_BYTES = 3309
 # The key's own files; autorun.sig is the factory boot's, which an update
 # does not go through.
 SKIP = {"autorun.sig", "install-log.txt"}
@@ -111,7 +122,32 @@ def keep_settings(key: Path) -> None:
                              for line in f.read_text().splitlines()))
 
 
-def make(src: Path, out: Path, priv: Path | None) -> Path:
+def _openssl(*args: str) -> subprocess.CompletedProcess:
+    v = subprocess.run(["openssl", "version"], capture_output=True, text=True).stdout
+    m = re.match(r"OpenSSL (\d+)\.(\d+)", v)
+    if not m or (int(m[1]), int(m[2])) < (3, 5):
+        sys.exit(f"ML-DSA needs OpenSSL 3.5 or later, not {v.strip() or 'none'}")
+    return subprocess.run(["openssl", *args], capture_output=True)
+
+
+def sign_mldsa(pkg: Path, pem: Path) -> None:
+    """manifest.mldsa: ML-DSA-65 over the manifest's bytes."""
+    out = pkg / "manifest.mldsa"
+    r = _openssl("pkeyutl", "-sign", "-rawin", "-inkey", str(pem),
+                 "-in", str(pkg / "manifest"), "-out", str(out))
+    if r.returncode != 0 or out.stat().st_size != MLDSA_BYTES:
+        out.unlink(missing_ok=True)
+        sys.exit("the ML-DSA signature failed: " + r.stderr.decode(errors="replace").strip())
+
+
+def write_tar(pkg: Path) -> Path:
+    tar = pkg.parent / f"{pkg.name}.tar"
+    with tarfile.open(tar, "w") as t:
+        t.add(pkg, arcname=pkg.name)
+    return tar
+
+
+def make(src: Path, out: Path, priv: Path | None, mldsa: Path | None = None) -> Path:
     with tempfile.TemporaryDirectory() as tmp:
         key = Path(tmp) / "key"
         if src.is_file():
@@ -133,10 +169,11 @@ def make(src: Path, out: Path, priv: Path | None) -> Path:
         if priv:
             seed = priv.read_bytes()[:32]
             (pkg / "manifest.sig").write_text(ed25519.sign(seed, text.encode()).hex() + "\n")
-    tar = out / f"{pkg.name}.tar"
-    with tarfile.open(tar, "w") as t:
-        t.add(pkg, arcname=pkg.name)
-    print(f"{pkg} ({len(text.splitlines()) - 3} files{', signed' if priv else ', NOT signed'})")
+        if mldsa:
+            sign_mldsa(pkg, mldsa)
+    tar = write_tar(pkg)
+    signed = ", signed" + (" twice" if mldsa else "") if priv else ", NOT signed"
+    print(f"{pkg} ({len(text.splitlines()) - 3} files{signed})")
     print(f"{tar} ({tar.stat().st_size} bytes)")
     return pkg
 
@@ -149,14 +186,22 @@ def read_pub(h: Path) -> bytes:
     return b
 
 
-def check(pkg: Path, pub: Path) -> int:
-    """What the client does: the signature on the manifest, then every
-    file's size and sha256, and nothing on disk the manifest does not name."""
+def check(pkg: Path, pub: Path, mldsa_pub: Path | None = None) -> int:
+    """What the client does: the signatures on the manifest (ML-DSA too with
+    mldsa_pub, as client 0.1.28 does), then every file's size and sha256,
+    and nothing on disk the manifest does not name."""
     text = (pkg / "manifest").read_bytes()
     sig = bytes.fromhex((pkg / "manifest.sig").read_text().strip())
     if not ed25519.verify(read_pub(pub), text, sig):
         print("FAIL the manifest's signature")
         return 1
+    if mldsa_pub:
+        pq = pkg / "manifest.mldsa"
+        r = _openssl("pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", str(mldsa_pub),
+                     "-in", str(pkg / "manifest"), "-sigfile", str(pq)) if pq.is_file() else None
+        if r is None or r.returncode != 0 or pq.stat().st_size != MLDSA_BYTES:
+            print("FAIL the manifest's ML-DSA signature" + ("" if r else ": missing"))
+            return 1
     lines = text.decode().splitlines()
     if lines[0] != MAGIC:
         print("FAIL not a Terrier OS manifest")
@@ -171,10 +216,11 @@ def check(pkg: Path, pub: Path) -> int:
             print(f"FAIL {rel}")
             bad += 1
     extra = [q.relative_to(pkg).as_posix() for q in pkg.rglob("*")
-             if q.is_file() and q.relative_to(pkg).as_posix() not in named | {"manifest", "manifest.sig"}]
+             if q.is_file() and q.relative_to(pkg).as_posix() not in named | {"manifest", "manifest.sig", "manifest.mldsa"}]
     for e in extra:
         print(f"FAIL {e}: not in the manifest")
-    print(f"{lines[1]}, {lines[2]}: {len(named)} files, {'ok' if not bad and not extra else 'REFUSED'}")
+    both = " (Ed25519 + ML-DSA-65)" if mldsa_pub else ""
+    print(f"{lines[1]}, {lines[2]}: {len(named)} files{both}, {'ok' if not bad and not extra else 'REFUSED'}")
     return 1 if bad or extra else 0
 
 
@@ -185,14 +231,24 @@ def main():
     a.add_argument("--priv", type=Path)
     a.add_argument("--check", type=Path)
     a.add_argument("--pub", type=Path)
+    a.add_argument("--mldsa-key", type=Path)
+    a.add_argument("--mldsa-pub", type=Path)
+    a.add_argument("--resign", type=Path)
     o = a.parse_args()
     if o.check:
         if not o.pub:
             a.error("--check needs --pub (the Terrier's terrier/karotz_signing_pubkey.h)")
-        sys.exit(check(o.check, o.pub))
+        sys.exit(check(o.check, o.pub, o.mldsa_pub))
+    if o.resign:
+        if not o.mldsa_key or not (o.resign / "manifest.sig").is_file():
+            a.error("--resign needs --mldsa-key and a package signed with Ed25519")
+        sign_mldsa(o.resign, o.mldsa_key)
+        tar = write_tar(o.resign)
+        print(f"{o.resign}: manifest.mldsa added; {tar} ({tar.stat().st_size} bytes)")
+        return
     if not o.src or not o.out:
         a.error("give the key dir or image, and the out dir")
-    make(Path(o.src), Path(o.out), o.priv)
+    make(Path(o.src), Path(o.out), o.priv, o.mldsa_key)
 
 
 if __name__ == "__main__":
