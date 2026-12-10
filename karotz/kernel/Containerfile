@@ -8,8 +8,21 @@ FROM docker.io/library/alpine:3.25
 # The compiler pinned (RUNBOOK, 2026-11-25: Alpine's GCC moved from 15.1.0 to
 # 16.1.0 under the same alpine:3.24): Terrier OS 1.0.0's flash kernel is
 # built with these, and a rebuild must give the same zImage.
-RUN apk add --no-cache build-base bc bison flex perl xz curl gcc-arm-none-eabi=16.1.0-r0 \
-      binutils-arm-none-eabi=2.45.1-r0 linux-headers openssl-dev elfutils-dev python3 diffutils findutils
+# Alpine keeps only the newest build of a package: gcc-arm-none-eabi 16.1.0
+# left the repository on 2026-12-10 (16.2.0 took its place) and this file
+# no longer built. The two packages are kept instead in a release of this
+# repository, the files Alpine's apk installed, taken from the image that
+# built Terrier OS 1.0.0 and 1.0.1, and checked against this hash. Their
+# libraries (gmp, mpfr, mpc, isl, zlib) still come from Alpine.
+ARG TOOLCHAIN_URL=https://github.com/ClaraVnk/nabaztag/releases/download/karotz-kernel-toolchain-1/karotz-kernel-toolchain-gcc16.1.0-binutils2.45.1.tar.xz
+ARG TOOLCHAIN_SHA256=15b4369ea3047ba658dadb2a87670cb4a5df593fc5838572d9891bae4a83b384
+RUN apk add --no-cache build-base bc bison flex perl xz curl gmp mpfr4 mpc1 isl26 zlib \
+      linux-headers openssl-dev elfutils-dev python3 diffutils findutils && \
+    curl -fsSL -o /tc.tar.xz "$TOOLCHAIN_URL" && \
+    echo "${TOOLCHAIN_SHA256}  /tc.tar.xz" | sha256sum -c - && \
+    tar -xJf /tc.tar.xz -C / && rm /tc.tar.xz && \
+    arm-none-eabi-gcc --version | head -n 1 | grep -q ' 16\.1\.0' && \
+    arm-none-eabi-ld --version | head -n 1 | grep -q ' 2\.45\.1'
 ARG LINUX=6.1.192
 # kernel.org's sha256sums.asc for v6.x.
 ARG LINUX_SHA256=1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca

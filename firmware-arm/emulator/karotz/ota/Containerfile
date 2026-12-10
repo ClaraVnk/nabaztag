@@ -31,8 +31,9 @@ RUN apk add --no-cache curl xz mtools python3
 COPY uncramfs.py /uncramfs.py
 ARG TOS=v0.2.0-50-ga60c9e8f14c5
 ARG TOS_SHA=f55e2f90de4f8887df6812530c4e53c23433bd9fe7e8e2d25ceb87f4a76a316d
-RUN curl -fsSL -o /t.img.xz \
-      "https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-${TOS}/terrier-os-${TOS}.img.xz" && \
+# TOS_URL: an image not yet released (a local server), as for 1.0.2 (2026-12-10).
+ARG TOS_URL=https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-${TOS}/terrier-os-${TOS}.img.xz
+RUN curl -fsSL -o /t.img.xz "$TOS_URL" && \
     echo "${TOS_SHA}  /t.img.xz" | sha256sum -c - && xz -d /t.img.xz && \
     mkdir -p /out/key && mcopy -s -i /t.img@@1M ::/* /out/key/ && \
     mkdir /r && cd /r && gunzip -c /out/key/rootfs.img.gz > /r/rootfs.cramfs && \

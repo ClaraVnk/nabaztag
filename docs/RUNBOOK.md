@@ -1816,6 +1816,24 @@ Gengar's NAND (`bios-boot.sh`, `KERNEL=` the 6.1 zImage, `RAMDISK=` each):
 On the rabbit, from RAM over SSH as in step 5 (`KEY=/var/fk
 FLASH_NO_REBOOT=1`), the two ramdisks and `MD5SUMS-ramdisk` in `/var/fk`.
 
+### The flash kernel's compiler, kept in a release (2026-12-10)
+
+Alpine keeps only the newest build of a package: `gcc-arm-none-eabi`
+16.1.0 left its repository on 2026-12-10 and `karotz/kernel/Containerfile`
+no longer built; only the dev VM's cached image still could, and a build
+must not depend on the VM. The two packages' files (gcc 16.1.0, binutils
+2.45.1) are in the release `karotz-kernel-toolchain-1`, pinned by sha256 in
+the Containerfile; their libraries still come from Alpine. The proof
+rebuilds the image without cache and compares the kernel with a release's:
+
+    sh karotz/kernel/toolchain-proof.sh 4e9c5954123cc967            # from the release
+    sh karotz/kernel/toolchain-proof.sh <sha> <toolchain tarball>   # before publishing one
+    # 2026-12-10: PASS both ways, the zImage of Terrier OS 1.0.1 and 1.0.2
+
+A new compiler is a new kernel: a new tarball and release
+(`karotz-kernel-toolchain-<n>`), taken from an image that has it, then the
+kernel proven on Gengar again before a Terrier OS ships with it.
+
 ### Terrier OS 1.0.0: the key with Linux 6.1 (2026-11-26)
 
 `karotz/lapinlibre/build.sh` builds the flash kernel first (`karotz/kernel`,
