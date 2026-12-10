@@ -48,7 +48,8 @@ python3 signing/verify_sim.py bin/naboot-1.2.0.0/firmware0.0.0.13.signed.sim
 
 The key is `~/.nabaztag/signing_key.bin` on the machine that signs; never
 print it, never copy it to a remote. Its backups: a password manager
-(age/YubiKey) and the OpenBao KV. A new machine gets the file back from
+(age/YubiKey) and the OpenBao KV. The CI has it too since 2026-12-10, as a
+secret of the `release` environment (section 2): write-only, not a backup. A new machine gets the file back from
 there; `firmware-arm/signing/gen_key.py` would make a *different* key, which no rabbit
 accepts.
 
@@ -79,6 +80,16 @@ firmware-arm/emulator/tools/config-pages.sh firmware-arm/bin/naboot-1.2.0.1-gz/N
 ```
 
 ## 2. Releasing
+
+**By the CI (since 2026-12-10).** Push a tag `naboot-X.Y.Z.W` (the build
+mode), or run `release-naboot` by hand with the mode: it builds on GitHub's
+runner (`build.sh --remote local`), signs with the key of the `release`
+environment (secret `NABOOT_SIGNING_SEED_HEX`, copied from OpenBao), checks
+it with `verify_sim.py` and leaves it in a **draft** release with its
+sha256. Only Clara's account runs it; the environment takes only `main` and
+the release tags. Then the proofs below, then publish the draft.
+
+By hand, as before:
 
 1. Build with `--sign` (above).
 2. Prove it:

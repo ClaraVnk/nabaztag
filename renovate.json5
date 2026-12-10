@@ -36,9 +36,12 @@
       automerge: true,
     },
     {
+      // The actions wait for a human since 2026-12-10: the release workflows
+      // hold the signing keys, and a moved action could read them.
       matchManagers: ["github-actions"],
       matchUpdateTypes: ["minor", "patch", "digest", "pinDigest"],
       groupName: "GitHub Actions",
+      automerge: false,
     },
     {
       // The firmware's compiler stays put: its image is pinned by digest so a
