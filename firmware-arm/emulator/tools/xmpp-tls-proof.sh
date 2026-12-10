@@ -288,7 +288,10 @@ if [ -n "$OTA" ]; then
     for pid in $(ss -ltnpH "sport = :$GH" 2>/dev/null | grep -o "pid=[0-9]*" | cut -d= -f2); do kill "$pid"; done
     # Python's server, not openssl s_server -WWW: that one answers without a
     # Content-Length, which the binary path rightly refuses; GitHub sends it.
-    ( cd "$OUT/gh" && cat leaf.pem inter.pem > chain.pem && python3 -c "
+    # exec: $! is then Python's own PID, so the kill at the end reaches it.
+    # Without it the server outlived the run (2026-12-10) and held the
+    # heavy.lock of a flock-wrapped proof open, so every later job waited.
+    ( cd "$OUT/gh" && cat leaf.pem inter.pem > chain.pem && exec python3 -c "
 import http.server, ssl, sys
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain('chain.pem', 'key.pem')
