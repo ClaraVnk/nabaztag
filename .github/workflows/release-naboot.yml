@@ -52,9 +52,16 @@ jobs:
           SIGNING_KEY="$KEY" firmware-arm/build.sh --mode "$MODE" --remote local --runtime docker --sign
           rm -f "$KEY"
       - name: Verify
+        # build.sh names its output naboot-<mode>, and the mode is the tag
+        # (naboot-X): the files go out as <tag>.*, beside the plain .bin and
+        # a SHA256SUMS of bare names (1.2.1.4-pq came out as
+        # naboot-naboot-*, its .sha256 holding the runner's path, 2026-12-10).
         run: |
-          python3 firmware-arm/signing/verify_sim.py "firmware-arm/bin/naboot-$MODE.signed.sim"
-          sha256sum "firmware-arm/bin/naboot-$MODE.signed.sim" | tee "firmware-arm/bin/naboot-$MODE.signed.sim.sha256"
+          mkdir -p out
+          cp "firmware-arm/bin/naboot-$MODE.signed.sim" "out/$MODE.signed.sim"
+          cp "firmware-arm/bin/$MODE/Nab.bin" "out/$MODE.bin"
+          python3 firmware-arm/signing/verify_sim.py "out/$MODE.signed.sim"
+          (cd out && sha256sum "$MODE.signed.sim" "$MODE.bin" | tee SHA256SUMS)
       - name: Forget the key
         if: always()
         run: rm -f "$RUNNER_TEMP/signing_key.bin"
@@ -62,8 +69,7 @@ jobs:
         with:
           name: ${{ env.MODE }}
           path: |
-            firmware-arm/bin/naboot-${{ env.MODE }}.signed.sim
-            firmware-arm/bin/naboot-${{ env.MODE }}.signed.sim.sha256
+            out/
             firmware-arm/bin/${{ env.MODE }}/Nab.elf
       - name: Draft release
         env:
@@ -71,5 +77,5 @@ jobs:
         run: |
           gh release create "$MODE" --draft --title "$MODE (draft, to prove)" \
             --notes "Signed by the release workflow, run ${{ github.run_id }}. Prove it before publishing (docs/RUNBOOK.md, Releasing)." \
-            "firmware-arm/bin/naboot-$MODE.signed.sim" "firmware-arm/bin/naboot-$MODE.signed.sim.sha256" \
-            || gh release upload "$MODE" --clobber "firmware-arm/bin/naboot-$MODE.signed.sim" "firmware-arm/bin/naboot-$MODE.signed.sim.sha256"
+            "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS \
+            || gh release upload "$MODE" --clobber "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS
