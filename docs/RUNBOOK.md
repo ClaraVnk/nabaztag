@@ -2178,6 +2178,12 @@ tools/xmpp-tls-proof.sh --terrier <terrier image with core/naboot-slh> --bytecod
 #   the same with an SLH signature altered: "signature refused", "flash writes 0"
 ```
 
+Served since 2026-12-10 23:11 as `baseline-https.hybrid`: 08cf39b's runtime
+plus `patch_ota_pq.py` alone (`bytecode/reproduce-served.sh https`,
+7f29931d), proven with this tool in session, on the GitHub path and on
+1.2.1.6 (unchanged). main's runtime would also carry the TCP backoff
+(tcp-1124), tried on one rabbit and never served to all.
+
 ### Naboot 1.2.1.6: the mesh fallback and the post-quantum adoption
 
 `naboot-1.2.1.6` = 1.2.1.5 + adoption_pq: 1.2.1.4-pq and 1.2.1.5 each had
