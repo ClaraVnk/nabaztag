@@ -604,6 +604,9 @@ void reset_uc(void)
    X25519's 50.6 M (tools/cost naboot_encaps, 2026-12-04), at the X25519
    model's rate. */
 #define CRYPTO_MS_MLKEM_ENC  250u
+/* verify_slh's SLH-DSA check: 0.91x Ed25519's instructions over the same
+   image (tools/cost slh_verify, 2026-12-10). */
+#define CRYPTO_MS_SLH     11000u
 static void crypto_charge(uint32_t ms, const char *what)
 {
   if(!crypto_time) return;
@@ -631,6 +634,9 @@ int __wrap_nab_verify_sig(const uint8_t *payload, size_t payload_len,
   ok = __real_nab_verify_sig(payload, payload_len, sig, scratch);
   sim_log("verifySig gate: %s", ok ? "signature OK" : "signature refused");
   crypto_charge(CRYPTO_MS_ED25519, "Ed25519 verify");
+#ifdef NAB_VERIFY_SLH
+  crypto_charge(CRYPTO_MS_SLH, "SLH-DSA verify");
+#endif
   return ok;
 }
 

@@ -59,6 +59,7 @@ static void hexout(const uint8_t *p, unsigned n)
 #define BENCH_mlkem_enc 38
 #define BENCH_mlkem_dec 39
 #define BENCH_naboot_encaps 40
+#define BENCH_slh_verify 41
 #define SEL CAT(BENCH_, BENCH)
 
 #if SEL == BENCH_nop
@@ -528,6 +529,22 @@ int bench(void)
   if (mlkem_dec(ss, _binary_ct_bin_start, _binary_dk_bin_start) != 0) return 0;
   return memcmp(ss, mlkem_ss, 32) == 0;
 #endif
+}
+
+#elif SEL == BENCH_slh_verify
+/* Naboot's second signature (verify_slh, 2026-12-10): crypto/nab_slh.c on
+ * the firmware's own Keccak loop (crypto/nab_mlkem.c), over the runtime
+ * bytecode as the message -- an image's size. slh/pk.bin and slh/sig.bin
+ * come from slh-prep.sh (OpenSSL 3.5); nab_keccakf1600 is the tick, as it
+ * feeds the watchdog on the rabbit. */
+#include "nab_slh.h"
+extern const unsigned char _binary_bootcode_bin_start[], _binary_bootcode_bin_end[];
+extern const unsigned char _binary_slhsig_bin_start[], _binary_slhpk_bin_start[];
+int bench(void)
+{
+  return nab_slh_verify(_binary_bootcode_bin_start,
+                        (size_t)(_binary_bootcode_bin_end - _binary_bootcode_bin_start),
+                        _binary_slhsig_bin_start, _binary_slhpk_bin_start);
 }
 
 #else

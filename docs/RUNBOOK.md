@@ -2128,6 +2128,56 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
+### Naboot 1.2.1.7: a second, post-quantum signature (`verify_slh`, 2026-12-10)
+
+`naboot-1.2.1.7-slh` = 1.2.1.6 + verify_slh: an image is flashed only if
+both its Ed25519 signature and its SLH-DSA-SHAKE-128s one (FIPS 205, pure,
+empty context) hold. `firmware-arm/crypto/nab_slh.c` (934 bytes at -Os) runs on the
+firmware's own Keccak (`nab_mlkem.c`), which feeds the watchdog. 126964 of
+126976 bytes. The `.sim` carries `-sig-<ed25519 hex>-sig-<slh hex>-sig-`:
+an older bootloader reads only the first, so one file serves both.
+
+Signing (OpenSSL 3.5 or later). The release key (2026-12-10) is in OpenBao
+`apollo/nabaztag/naboot-slh-key` (fields pem, sha256, pubkey_hex) and in the
+`release` environment as `NABOOT_SLH_KEY_PEM`: release-naboot.yml adds the
+second signature in a pinned Rocky 10 container, and `build.sh --sign` adds
+it too when `~/.nabaztag/naboot_slh_key.pem` (or `SLH_KEY`) exists.
+
+```sh
+python3 firmware-arm/signing/sign_sim.py <in.sim> -o <out.signed.sim> --slh-key <slh.pem>
+python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key <slh.pem> -o <out.signed.sim> <old.signed.sim>   # an older release
+python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pubkey.h <out.signed.sim>
+```
+
+The build takes the public key from `SLH_PUBKEY`: by default
+`firmware-arm/keys/slh_pubkey.h`, the release key; the emulator builds with
+`firmware-arm/keys/slh_pubkey.test.h` (its private half is throwaway; preflight refuses
+to sign an image that holds it). The transport: the Terrier sends the SLH signature as a
+session resource named by ` pq:N` at the end of the `FW` order, in the
+session and on the GitHub path alike (bytecode `patch_ota_pq.py`); it does
+so only to a rabbit at 1.2.1.7 or later, and refuses the update when it has
+no SLH signature for one.
+
+Proofs:
+
+```sh
+firmware-arm/tests/slh-verify.sh                         # nab_slh.c against OpenSSL 3.5, Rocky 10
+cd firmware-arm/tools/cost && podman run --rm -v $PWD:/m:Z -w /m docker.io/rockylinux/rockylinux:10 \
+  sh -c 'dnf -q -y install openssl >/dev/null && sh slh-prep.sh' && bash run.sh slh_verify   # in nab-qemu
+#   182.9 M instructions (Ed25519 over the same image: 201.0 M), the longest
+#   stretch without a watchdog tick 70 k instructions (results-2026-12-10-slh.txt)
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.7-slh --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1217-slh \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.7-slh) .
+RUNTIME=https bash bytecode/build-bytecode.sh <bootcode tree> firmware-arm/tools/mtl_comp.py /tmp/runtime-pq.hybrid
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image with core/naboot-slh> --bytecode /tmp/runtime-pq.hybrid \
+  --emulator emu-1217-slh --elf ../bin/naboot-1.2.1.7-slh/Nab.elf --out /tmp/slh --speak-at 110 --speak Bonjour \
+  --ota <dual.signed.sim> --scenario scenarios/vm/xmpp-ota.txt [--ota-github]
+#   vm-2-confirmed.log: "verifySig gate: signature OK", "flash writes 1"
+#   the same with an SLH signature altered: "signature refused", "flash writes 0"
+```
+
 ### Naboot 1.2.1.6: the mesh fallback and the post-quantum adoption
 
 `naboot-1.2.1.6` = 1.2.1.5 + adoption_pq: 1.2.1.4-pq and 1.2.1.5 each had

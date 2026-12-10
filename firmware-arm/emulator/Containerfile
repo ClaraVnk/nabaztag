@@ -65,6 +65,7 @@ COPY firmware-arm/crypto/p256.c firmware-arm/crypto/p256.h \
      firmware-arm/crypto/nab_ecdsa.c firmware-arm/crypto/nab_x509.c firmware-arm/crypto/nab_sha384.c \
      firmware-arm/crypto/chachapoly.c firmware-arm/crypto/chachapoly.h firmware-arm/crypto/nab_https_vm.c \
      firmware-arm/crypto/nab_mlkem.c firmware-arm/crypto/nab_mlkem.h \
+     firmware-arm/crypto/nab_slh.c firmware-arm/crypto/nab_slh.h firmware-arm/crypto/nab_sig.c \
      /build/sae-crypto/
 # adoption_pq (2026-12-04): mlkem-native, where apply-mods.py and the
 # emulator's Makefile (../vendor/mlkem-native) both look for it.
@@ -89,6 +90,9 @@ COPY firmware-arm/apply-mods.py /build/apply-mods.py
 # boot_https builds its anchor from keys/ (the proof's own root, for
 # tools/boot-https-proof.sh: BOOT_ANCHOR_FILE=proof_boot_anchor.der).
 COPY firmware-arm/keys               /build/keys
+# verify_slh: the SLH-DSA key the VM checks with, the test one by default.
+ARG SLH_PUBKEY=slh_pubkey.test.h
+RUN cp /build/keys/$SLH_PUBKEY /build/nabgcc/inc/slh_pubkey.h
 ARG BOOT_ANCHOR_FILE=boot_anchor.der
 RUN NAB_SIM=1 NAB_BOOT_ANCHOR=/build/keys/$BOOT_ANCHOR_FILE python3 /build/apply-mods.py --steps "$MOD_STEPS" /build/nabgcc
 

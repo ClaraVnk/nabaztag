@@ -66,7 +66,14 @@ VM += $(NABGCC)/testvm/stubs/hal/spi.c
 # The bootloader bytecode calls verifySig before it flashes anything, so a
 # VM pointed at boot.0.0.0.13 needs the opcode's implementation. Harmless
 # when the step list leaves verifySig out: nothing then references them.
+ifneq ($(wildcard $(NABGCC)/src/crypto/nab_slh.c),)
+# verify_slh (2026-12-10): the tree's nab_sig.c, which the step makes ask
+# for SLH-DSA after Ed25519, and the check itself, on the tree's Keccak.
+VM += $(NABGCC)/src/crypto/nab_sig.c $(NABGCC)/src/crypto/nab_slh.c
+obj/vm_main.o: CFLAGS += -DNAB_VERIFY_SLH
+else
 VM += ../crypto/nab_sig.c
+endif
 # The adoption opcodes (kxBegin, kxFinish, kxUse), for a VM running the
 # bootloader of a mode with adoption_kx; the Containerfile's step list has it.
 VM += ../crypto/nab_kx.c ../crypto/nab_kx_vm.c

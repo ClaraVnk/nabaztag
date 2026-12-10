@@ -43,6 +43,9 @@ emu += ["usb_watch"]
 emu += ["config_boot"]
 # adoption_pq (2026-12-04): kxEncap, after config_boot as in the image.
 emu += ["adoption_pq"]
+# verify_slh (2026-12-10): the VM's verifySig takes Ed25519 + SLH-DSA, as
+# the image's does (the Makefile compiles the tree's nab_sig.c and nab_slh.c).
+emu += ["verify_slh"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:
