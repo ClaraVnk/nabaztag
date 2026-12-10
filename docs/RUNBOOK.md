@@ -1019,7 +1019,7 @@ repository's root on the dev VM, one heavy job at a time:
    `make-ota.py --resign out/terrier-os-<version>.ota --mldsa-key <pem>`
    adds it and writes the `.ota.tar` again.
    Check it (`--check out/terrier-os-<version>.ota --pub` the Terrier's
-   `karotz_signing_pubkey.h` `--mldsa-pub` its `karotz/src/signing_pubkey_mldsa.pem`), attach the `.ota.tar` to the release, then
+   `karotz_signing_pubkey.h` `--mldsa-pub` the Terrier repository's signing_pubkey_mldsa.pem, in its karotz/src), attach the `.ota.tar` to the release, then
    on the VPS: `podman cp` it into the core container's /tmp and run
    `podman exec terrier-core python3 -m terrier.terrieros /tmp/terrier-os-<version>.ota.tar`.
    It keeps the package only if it holds as the client checks it, and makes
