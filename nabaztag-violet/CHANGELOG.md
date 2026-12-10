@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0
+
+- **Post-quantum adoption, as on Le Terrier.** A Naboot rabbit built with
+  `adoption_pq` gets the hybrid X25519 + ML-KEM-768 key exchange
+  (`kx.jsp?v=2`, then the ciphertext's POST); before, it fell back to
+  X25519 alone here. A rabbit adopted with X25519 alone renews its key with
+  ML-KEM-768 on its next boot (`kx.jsp?r=1`), proved by a TLS handshake on
+  `<mac>.pq` before the old key is dropped. ML-KEM-768 in pure Python
+  (`mlkem.py`, Le Terrier's), held to OpenSSL 3.5 and the firmware's vectors.
+
 ## 0.19.1
 
 - **The add-on starts again on a current Home Assistant.** Its base image

@@ -90,7 +90,7 @@ RUN echo "a6500263f7e0181017c4f4ded48ebe6f11a9fdded0f0dea96ef21deb3f8f7de8  /app
 
 # Dependency-free server (Python stdlib only); reads /data/options.json at runtime.
 # adoption.py: the per-rabbit key and TLS 1.3 PSK for Naboot rabbits.
-COPY server.py adoption.py /app/
+COPY server.py adoption.py mlkem.py /app/
 # Original Nabaztag jingles (Standard MIDI, extracted from the firmware) — the
 # server renders them to audio on the fly via a tiny built-in synth.
 COPY sounds /app/sounds

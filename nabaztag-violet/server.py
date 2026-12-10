@@ -39,6 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import adoption
+import mlkem
 
 # --------------------------------------------------------------------------- #
 # Configuration (from /data/options.json or env)
@@ -2539,6 +2540,8 @@ def _tls_client(conn: socket.socket, addr):
             conn.close()
         return
     mac = getattr(_PSK_SEEN, "mac", None)
+    if mac and getattr(_PSK_SEEN, "renewed", False) and KEYS.promote(mac):
+        log.info("rabbit %s: renewed key proved, the old one is gone", mac)
     log.info("TLS %s with %s, PSK identity %s", conn.version(), addr[0], mac)
     # One listener, two protocols: the first bytes decide.
     try:
@@ -2668,6 +2671,11 @@ KX_PER_IP_PER_HOUR = 4
 KX_MAX_PENDING = 16
 _KX_SEEN: dict[str, list[float]] = {}
 _KX_LOCK = threading.Lock()
+# Adoption v2 and renewals (Naboot adoption_pq): our half of an exchange
+# while the rabbit encapsulates, until its ciphertext comes back. In memory:
+# an add-on restart in between costs the rabbit one more try.
+PQ_WAIT_S = 180
+_PQ_PENDING: dict[str, tuple] = {}
 
 
 def _kx_allowed(ip: str) -> bool:
@@ -2719,10 +2727,21 @@ class BootHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(BOSH_TERMINATE)
 
+    def _bytes(self, body: bytes, ctype: str = "text/plain") -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_kx(self, q: dict) -> None:
         """The adoption exchange: the rabbit's X25519 public key in, ours out,
-        as 64 hex digits. Our private key lives for this request only."""
+        as 64 hex digits. Our private key lives for this request only.
+        With v=2 (Naboot adoption_pq) an ML-KEM-768 key follows, and the key
+        is agreed when the ciphertext comes back (_serve_kx_ct)."""
         mac = mac_from_query(q)
+        if mac is not None and q.get("r") == ["1"]:
+            return self._kx_renew_offer(mac)
         pub = (q.get("p") or [""])[0].strip().lower()
         if mac is None or not re.fullmatch(r"[0-9a-f]{64}", pub):
             self.send_error(400, "kx.jsp wants m=<mac> and p=<64 hex digits>")
@@ -2750,29 +2769,134 @@ class BootHandler(BaseHTTPRequestHandler):
             return
         rabbit_pub = bytes.fromhex(pub)
         priv, ours = adoption.keypair()
+        if q.get("v") == ["2"]:
+            return self._kx_offer_mlkem(mac, priv, rabbit_pub, ours)
         try:
             key, colors = adoption.derive(priv, rabbit_pub, rabbit_pub, ours)
         except adoption.LowOrderPoint:
             log.warning("kx: %s sent a low-order public key, refused", mac)
             self.send_error(400, "unusable public key")
             return
+        if self._kx_keep(mac, key, colors, hybrid=False):
+            self._bytes(ours.hex().encode())
+
+    def _kx_keep(self, mac: str, key: bytes, colors: list[int], hybrid: bool) -> bool:
+        """Keep an agreed key as pending and tell the owner; False (answered
+        409) when another got there first."""
         if not KEYS.offer(mac, key, colors):
             self.send_error(409, "this rabbit already has a key")
-            return
+            return False
         _kx_count(self._ip())
-        log.info("kx: %s agreed a key; its belly shows %s -- confirm on the adoption page",
-                 mac, adoption.describe_colors(colors))
+        log.info("kx: %s agreed a %skey; its belly shows %s -- confirm on the adoption page",
+                 mac, "hybrid X25519+ML-KEM-768 " if hybrid else "",
+                 adoption.describe_colors(colors))
         notify_ha("Nabaztag: confirm the adoption",
                   f"The rabbit {mac} shows five colours on its belly: "
                   f"{adoption.describe_colors(colors)}. If they match, confirm them on the "
                   f"add-on's adoption page: Settings, Add-ons, Nabaztag Terrier, "
                   f"Open Web UI.", f"nabaztag_adoption_{mac}")
-        body = ours.hex().encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        return True
+
+    def _kx_offer_mlkem(self, mac: str, priv: bytes, rabbit_pub: bytes,
+                        warren_pub: bytes) -> None:
+        """Adoption v2, first half: our X25519 key in 64 hex digits, then a
+        fresh ML-KEM-768 encapsulation key, raw. Nothing is kept for the
+        rabbit until its ciphertext comes back."""
+        if not any(adoption.x25519(priv, rabbit_pub)):
+            log.warning("kx: %s sent a low-order public key, refused", mac)
+            self.send_error(400, "unusable public key")
+            return
+        ek, dk = mlkem.keygen()
+        now = time.time()
+        with _KX_LOCK:
+            for old in [m for m, v in _PQ_PENDING.items() if now - v[0] > PQ_WAIT_S]:
+                del _PQ_PENDING[old]
+            if mac in _PQ_PENDING:
+                # The rabbit's second try, or somebody else for its MAC: the
+                # last one wins, and a ciphertext made for the other key
+                # gives other colours, which the owner sees.
+                log.warning("kx: %s asked again before sending its ciphertext (from %s)",
+                            mac, self._ip())
+            _PQ_PENDING[mac] = (now, priv, rabbit_pub, warren_pub, ek, dk)
+        log.info("kx: %s asked for adoption v2; ML-KEM-768 key sent, waiting for "
+                 "its ciphertext", mac)
+        self._bytes(warren_pub.hex().encode() + ek, "application/octet-stream")
+
+    def _kx_renew_offer(self, mac: str) -> None:
+        """A rabbit adopted with X25519 alone renews its key (kxRenew): GET
+        kx.jsp?m=<mac>&r=1 gets a fresh ML-KEM-768 key, 1184 raw bytes. The
+        request proves nothing and gives nothing away; the POST does."""
+        row = KEYS.get(mac)
+        if row is None or row["state"] != "confirmed":
+            self.send_error(409, "only a confirmed key is renewed")
+            return
+        ek, dk = mlkem.keygen()
+        now = time.time()
+        with _KX_LOCK:
+            for old in [m for m, v in _PQ_PENDING.items() if now - v[0] > PQ_WAIT_S]:
+                del _PQ_PENDING[old]
+            _PQ_PENDING["rk:" + mac] = (now, ek, dk)
+        log.info("kx: %s asked to renew its key; ML-KEM-768 key sent", mac)
+        self._bytes(ek, "application/octet-stream")
+
+    def _serve_kx_ct(self, q: dict) -> None:
+        """The ciphertext's POST: kx.jsp?m=<mac>&c=1 with 1088 bytes finishes
+        an adoption v2 ("ok" once the key waits for its owner; the rabbit
+        lights the colours only on that word); c=2 with 1088 + 32 bytes, the
+        ciphertext and its HMAC under the current key, finishes a renewal."""
+        mac = mac_from_query(q)
+        try:
+            n = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            n = -1
+        renew = q.get("c") == ["2"]
+        if mac is None or (n != mlkem.CT_LEN + 32 if renew else
+                           (q.get("c") != ["1"] or n != mlkem.CT_LEN)):
+            self.close_connection = True
+            self.send_error(400, "kx.jsp wants m=<mac>&c=1 and a 1088-byte ciphertext")
+            return
+        body = self.rfile.read(n)
+        if len(body) != n:
+            self.send_error(400, "short ciphertext")
+            return
+        with _KX_LOCK:
+            entry = _PQ_PENDING.pop(("rk:" if renew else "") + mac, None)
+        if entry is None or time.time() - entry[0] > PQ_WAIT_S:
+            log.warning("kx: %s sent a ciphertext no exchange was waiting for (from %s)",
+                        mac, self._ip())
+            self.send_error(409, "no exchange waiting for this ciphertext")
+            return
+        if renew:
+            return self._kx_renew_ct(mac, body, entry)
+        _, priv, rabbit_pub, warren_pub, ek, dk = entry
+        try:
+            key, colors = adoption.derive_hybrid(priv, rabbit_pub, rabbit_pub, warren_pub,
+                                                 mlkem.decaps(dk, body), ek, body)
+        except adoption.LowOrderPoint:
+            self.send_error(400, "unusable public key")
+            return
+        if self._kx_keep(mac, key, colors, hybrid=True):
+            self._bytes(b"ok")
+
+    def _kx_renew_ct(self, mac: str, body: bytes, entry: tuple) -> None:
+        """The renewed key waits beside the current one until a TLS handshake
+        on "<mac>.pq" proves the rabbit saved it; the answer, HMAC(renewed
+        key, "nabrekey ok"), tells the rabbit we hold the same."""
+        ct, tag = body[:mlkem.CT_LEN], body[mlkem.CT_LEN:]
+        row = KEYS.get(mac)
+        if row is None or row["state"] != "confirmed" or not hmac.compare_digest(
+                hmac.new(row["key"], ct, hashlib.sha256).digest(), tag):
+            log.warning("kx: %s sent a renewal not under its key (from %s)", mac, self._ip())
+            self.send_error(409, "no renewal waiting for this ciphertext")
+            return
+        _, ek, dk = entry
+        nxt = adoption.derive_rekey(row["key"], mlkem.decaps(dk, ct), ek, ct)
+        if not KEYS.offer_next(mac, nxt):
+            self.send_error(409, "only a confirmed key is renewed")
+            return
+        log.info("kx: %s renewed its key with ML-KEM-768, waiting for a .pq handshake", mac)
+        self._bytes(hmac.new(nxt, b"nabrekey ok", hashlib.sha256).digest(),
+                    "application/octet-stream")
 
     def log_message(self, fmt, *args):
         log.info("HTTP %s - %s", self.address_string(), fmt % args)
@@ -2827,6 +2951,14 @@ class BootHandler(BaseHTTPRequestHandler):
                 # plain GET used to switch its sounds, mic and https policies).
                 log.warning("bytecode for %s asked for from %s, which is not where it "
                             "connects from -- served, nothing recorded", mac, self._ip())
+            if row is not None and self.tls_mac is None and row["next"] \
+                    and q.get("k") == ["7"]:
+                # A rabbit that renewed its key says so in a plain bc.jsp
+                # with &k=7 (its boot TLS failed right after the renewal):
+                # sealed with the old key, it refused the bytecode boot after
+                # boot (Le Terrier, emulator, 2026-12-05). Over TLS the
+                # handshake already proved -- and promoted -- whichever key.
+                row = dict(row, key=row["next"])
             data = adoption.seal(data, row, fw)
             log.info("serving bootcode %s (%d bytes%s) to %s [%s]",
                      os.path.basename(path_bc), len(data),
@@ -2949,6 +3081,8 @@ class BootHandler(BaseHTTPRequestHandler):
         p = urlparse(self.path)
         if p.path.endswith("/http-bind"):
             return self._serve_bosh()
+        if p.path.endswith("/kx.jsp"):
+            return self._serve_kx_ct(parse_qs(p.query))
         if p.path.endswith("/record.jsp"):
             # Push-to-talk: holding the rabbit's head button records the mic and
             # POSTs a RIFF WAV (IMA-ADPCM, 8 kHz mono) here. Store both the raw

@@ -377,14 +377,22 @@ the same opcodes, then four rabbits out of the box against
 podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.4-pq) \
   -t emu-pq -f firmware-arm/emulator/Containerfile .
 cd firmware-arm/emulator
-tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>]
+tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>] [--addon]
 #   PASS on: the rabbit's key is the warren's        (bytes 224-256 of its configuration page)
 #   PASS on: the belly shows the warren's colours
 #   PASS badkey: no ciphertext, no fallback          (never X25519 alone after ML-KEM was offered)
 #   PASS renew: the rabbit and the Terrier hold the same renewed key, the old one is gone
 #   PASS renew: the next boot renews nothing and keeps the key
 #                                                    (--terrier only; needs port 5223 free)
+#   PASS addon: the same hybrid key and colours on both sides
+#   PASS addon renew: the rabbit and the add-on hold the same renewed key, the old one is gone
+#                                                    (--addon: nabaztag-violet/server.py of this
+#                                                     checkout in python:3.13-alpine, no image build)
 ```
+
+The add-on's own suite holds the same exchange to OpenSSL's ML-KEM-768 and
+the firmware's vectors: `cd nabaztag-violet && python3 -m unittest discover
+-s tests` (Python 3.13 for TLS; the CI's addon.yml runs it).
 
 The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case
 `naboot_encaps` (size, instructions, the longest stretch between two
