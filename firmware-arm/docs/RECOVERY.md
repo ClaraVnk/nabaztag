@@ -216,8 +216,11 @@ The rabbit now runs **Naboot**. From this point on:
 ## Recovery key facts
 
 * **Private signing key:** `~/.nabaztag/signing_key.bin` on the maintainer's
-  machine only (chmod 600). Never copied anywhere. If lost, future OTAs are dead in the
-  water — keep a backup somewhere safe.
+  machine (chmod 600), backed up in her password manager and OpenBao, and since
+  2026-12-10 the secret `NABOOT_SIGNING_SEED_HEX` of this repo's `release`
+  environment (main and release tags only, read by `release-naboot` alone). A
+  secret cannot be read back: it is no backup. If every copy is lost, future
+  OTAs are dead in the water.
 * **Public key:** `firmware-arm/keys/signing_pubkey.h`, committed to the
   repo, embedded in the firmware. Public, no secrecy required.
 * **Both builds are reproducible** from the pinned upstream commits

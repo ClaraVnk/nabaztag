@@ -48,7 +48,8 @@ python3 signing/verify_sim.py bin/naboot-1.2.0.0/firmware0.0.0.13.signed.sim
 
 The key is `~/.nabaztag/signing_key.bin` on the machine that signs; never
 print it, never copy it to a remote. Its backups: a password manager
-(age/YubiKey) and the OpenBao KV. A new machine gets the file back from
+(age/YubiKey) and the OpenBao KV. The CI has it too since 2026-12-10, as a
+secret of the `release` environment (section 2): write-only, not a backup. A new machine gets the file back from
 there; `firmware-arm/signing/gen_key.py` would make a *different* key, which no rabbit
 accepts.
 
