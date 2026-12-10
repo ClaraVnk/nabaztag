@@ -69,8 +69,9 @@ COPY crypto/p256.c crypto/p256.h crypto/sha256.c crypto/sha256.h \
 # apply-mods.py looks for it; only the modes with adoption_pq compile it.
 COPY vendor/mlkem-native /build/mlkem-native
 COPY keys/signing_pubkey.h          /build/nabgcc/inc/signing_pubkey.h
-# verify_slh (2026-12-10): the second key, SLH-DSA-SHAKE-128s. Only the
-# modes with verify_slh read it; the test key until the release key exists.
+# verify_slh (2026-12-10): the second public key (SLH-DSA-SHAKE-128s, the
+# release one; the emulator builds with keys/slh_pubkey.test.h). Only the
+# modes with verify_slh read it.
 ARG SLH_PUBKEY=keys/slh_pubkey.h
 COPY ${SLH_PUBKEY}                  /build/nabgcc/inc/slh_pubkey.h
 # boot_https: the root the bootloader trusts for its warren (ISRG Root X2),

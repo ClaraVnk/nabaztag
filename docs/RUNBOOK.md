@@ -2132,7 +2132,7 @@ The emulator's `--an0 REST` and `--sound-press AT` model it;
 
 `naboot-1.2.1.7-slh` = 1.2.1.6 + verify_slh: an image is flashed only if
 both its Ed25519 signature and its SLH-DSA-SHAKE-128s one (FIPS 205, pure,
-empty context) hold. `crypto/nab_slh.c` (934 bytes at -Os) runs on the
+empty context) hold. `firmware-arm/crypto/nab_slh.c` (934 bytes at -Os) runs on the
 firmware's own Keccak (`nab_mlkem.c`), which feeds the watchdog. 126964 of
 126976 bytes. The `.sim` carries `-sig-<ed25519 hex>-sig-<slh hex>-sig-`:
 an older bootloader reads only the first, so one file serves both.
@@ -2150,8 +2150,8 @@ python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pu
 ```
 
 The build takes the public key from `SLH_PUBKEY`: by default
-`keys/slh_pubkey.h`, the release key; the emulator builds with
-`keys/slh_pubkey.test.h` (its private half is throwaway; preflight refuses
+`firmware-arm/keys/slh_pubkey.h`, the release key; the emulator builds with
+`firmware-arm/keys/slh_pubkey.test.h` (its private half is throwaway; preflight refuses
 to sign an image that holds it). The transport: the Terrier sends the SLH signature as a
 session resource named by ` pq:N` at the end of the `FW` order, in the
 session and on the GitHub path alike (bytecode `patch_ota_pq.py`); it does

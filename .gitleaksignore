@@ -12,3 +12,5 @@ f563d79fcc181dd67e69644a135a287f48f4df71:firmware-arm/tests/test_chachapoly.c:ge
 fc5abf354ccbd03ab72b191f39424ee5686e32c7:firmware-arm/emulator/karotz/wpa3/hostapd.conf:generic-api-key:11
 fc5abf354ccbd03ab72b191f39424ee5686e32c7:firmware-arm/emulator/karotz/wpa3/wpa_supplicant.conf:generic-api-key:4
 e386d0e58536c8f02ac52561f8b6ec0a8c6a3db4:firmware-arm/apply-mods.py:generic-api-key:10267
+# a comment ("the second key, SLH-DSA-SHAKE-128s"), no secret; reworded since.
+c250762af8157b2f13a3a5fa558257bf52fd3896:firmware-arm/Dockerfile:generic-api-key:72
