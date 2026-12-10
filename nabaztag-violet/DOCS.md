@@ -188,6 +188,16 @@ rabbit then checks the host against that root, encrypted end to end. A host
 whose chain the add-on cannot verify is not sent at all (the log says
 `cannot be verified`). `http://` addresses play as before.
 
+**Post-quantum adoption** (since 0.20.0). A Naboot built with `adoption_pq`
+asks for the hybrid exchange: X25519 **and** ML-KEM-768 (FIPS 203), both
+secrets hashed into the key, as on Le Terrier. Whoever records the exchange
+today would need to break both, a quantum computer included. The log then
+says `agreed a hybrid X25519+ML-KEM-768 key`; the colours and the steps above
+are the same. A rabbit adopted before, with X25519 alone, renews its key the
+same way on its first boot under such a Naboot (its current key proves it is that rabbit, so no
+colours to check again); the log says `renewed key proved`. Older Naboot
+images keep the X25519 exchange they always had.
+
 The keys are in `/data/adoption-keys.json`, kept by Home Assistant's
 backups. **Losing that file locks a confirmed rabbit out**: it refuses every
 unsigned bytecode. The way back is the rabbit's own reset — head button held

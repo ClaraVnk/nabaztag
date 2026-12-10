@@ -558,3 +558,148 @@ class InSession(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- #
+# Adoption v2: X25519 + ML-KEM-768 (Naboot adoption_pq), as on Le Terrier
+# --------------------------------------------------------------------------- #
+import mlkem  # noqa: E402
+
+# OpenSSL 3.5's ML-KEM-768 on these seeds (genpkey hexseed d||z, pkeyutl
+# -encap hexikme m); REJ is its decapsulation with one bit flipped.
+D, Z, M = bytes(range(32)), bytes(range(32, 64)), bytes(range(100, 132))
+EK_SHA = "0b7934c83125c788995e2ba6bd761e33046b3e40571be53e023309a29f398cc9"  # gitleaks:allow (test vector)
+CT_SHA = "57fe559432dbb3c5547c73f155820622f7efdd532e4330360a36ebf7d2ddec55"  # gitleaks:allow (test vector)
+SS = "c5a74110c158acbaf9c01deb86fa6cc10c14533feda54bec1fdd000d61f07e4e"  # gitleaks:allow (test vector)
+REJ = "bb28c25ed3222c13ce49d65f663f1c9f148565a664747e142f1abe06f33f4826"  # gitleaks:allow (test vector)
+
+
+class PostQuantum(unittest.TestCase):
+    def test_mlkem_is_openssls(self):
+        ek, dk = mlkem.keygen(D, Z)
+        self.assertEqual(hashlib.sha256(ek).hexdigest(), EK_SHA)
+        ss, ct = mlkem.encaps(ek, M)
+        self.assertEqual((hashlib.sha256(ct).hexdigest(), ss.hex()), (CT_SHA, SS))
+        self.assertEqual(mlkem.decaps(dk, ct), ss)
+        bad = bytearray(ct)
+        bad[0] ^= 1
+        self.assertEqual(mlkem.decaps(dk, bytes(bad)).hex(), REJ)
+
+    def test_the_hybrid_key_is_the_firmwares(self):
+        # firmware-arm/tests/vectors_kx_pq.py: nab_kx_derive_hybrid's key.
+        rpriv = bytes((3 * i + 1) & 0xff for i in range(32))
+        wpriv = bytes((250 - 7 * i) & 0xff for i in range(32))
+        rpub, wpub = adoption.public_key(rpriv), adoption.public_key(wpriv)
+        ek, _ = mlkem.keygen(D, Z)
+        secret, ct = mlkem.encaps(ek, M)
+        key, colors = adoption.derive_hybrid(wpriv, rpub, rpub, wpub, secret, ek, ct)
+        self.assertEqual(key.hex(), "a2ca1250314e5a56038629e1e90a201679e685d1ecda237616f1f434cd651362")  # gitleaks:allow (test vector)
+        self.assertEqual(colors, [4, 1, 1, 4, 4])
+
+    def test_the_renewed_key_is_the_firmwares(self):
+        # firmware-arm/tests/test_kx_pq.c rk_next / rk_ok.
+        ek, dk = mlkem.keygen(D, Z)
+        ss, ct = mlkem.encaps(ek, M)
+        nxt = adoption.derive_rekey(bytes(range(32)), mlkem.decaps(dk, ct), ek, ct)
+        self.assertEqual(nxt.hex(), "88c35038efd5e589423d29544a49ad80dff978891d557cf57ef67cd441bf76ca")  # gitleaks:allow (test vector)
+        self.assertEqual(hmac.new(nxt, b"nabrekey ok", hashlib.sha256).hexdigest(),
+                         "650a3339e595928566d6e700d8ca8d962185f5bd8f65ee13f65e5b74c493a172")  # gitleaks:allow (test vector)
+
+    def test_a_renewed_key_waits_beside_the_old_one(self):
+        st = adoption.KeyStore(os.path.join(tempfile.mkdtemp(), "k.json"))
+        self.assertFalse(st.offer_next(MAC, b"n" * 32))          # no key
+        st.offer(MAC, b"a" * 32, [1, 2, 3, 4, 5])
+        self.assertFalse(st.offer_next(MAC, b"n" * 32))          # pending
+        st.decide(MAC, True)
+        self.assertTrue(st.offer_next(MAC, b"n" * 32))
+        again = adoption.KeyStore(st.path)
+        self.assertEqual((again.get(MAC)["key"], again.get(MAC)["next"]), (b"a" * 32, b"n" * 32))
+        self.assertTrue(again.promote(MAC))
+        self.assertEqual((again.get(MAC)["key"], again.get(MAC)["next"]), (b"n" * 32, None))
+        self.assertFalse(again.promote(MAC))
+
+
+def _post(port, path, body):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=body, method="POST")
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
+class PostQuantumEndToEnd(EndToEnd):
+    """The rabbit's side of adoption_pq and kxRenew, played in Python."""
+
+    # EndToEnd's own tests run once, in EndToEnd (unittest skips a None).
+    locals().update({n: None for n in vars(EndToEnd) if n.startswith("test_")})
+
+    def _adopt_v2(self):
+        rpriv, rpub = adoption.keypair()
+        ans = self._get(f"/vl/kx.jsp?m={MAC}&p={rpub.hex()}&v=2")
+        self.assertEqual(len(ans), 64 + mlkem.EK_LEN)
+        wpub, ek = bytes.fromhex(ans[:64].decode()), ans[64:]
+        self.assertIsNone(server.KEYS.get(MAC))                 # nothing until the ciphertext
+        secret, ct = mlkem.encaps(ek)
+        self.assertEqual(_post(self.http.server_port, f"/vl/kx.jsp?m={MAC}&c=1", ct), (200, b"ok"))
+        self.assertEqual(_post(self.http.server_port, f"/vl/kx.jsp?m={MAC}&c=1", ct)[0], 409)
+        return adoption.derive_hybrid(rpriv, wpub, rpub, wpub, secret, ek, ct)
+
+    def test_v2_adoption_then_tls(self):
+        key, colors = self._adopt_v2()
+        row = self._api("/api/adoption")[1]["keys"][0]
+        self.assertEqual((row["state"], row["colors"]), ("pending", colors))
+        self.assertEqual(self._api("/api/adoption/confirm",
+                                   {"mac": MAC, "fingerprint": row["fingerprint"]})[0], 200)
+        with _client_ctx(MAC, adoption.tls_psk(key)).wrap_socket(
+                socket.create_connection(("127.0.0.1", self.tls_port))) as s:
+            self.assertEqual(s.version(), "TLSv1.3")
+
+    def test_without_v2_the_answer_is_the_old_one(self):
+        rpub = adoption.public_key(bytes.fromhex(EXCHANGES[0]["rpriv"]))
+        self.assertEqual(len(self._get(f"/vl/kx.jsp?m={MAC}&p={rpub.hex()}")), 64)
+
+    def test_a_ciphertext_nobody_asked_for_or_misshapen_is_refused(self):
+        port = self.http.server_port
+        self.assertEqual(_post(port, f"/vl/kx.jsp?m={MAC}&c=1", b"\0" * mlkem.CT_LEN)[0], 409)
+        self.assertEqual(_post(port, f"/vl/kx.jsp?m={MAC}&c=1", b"\0" * 10)[0], 400)
+        self.assertIsNone(server.KEYS.get(MAC))
+
+    def test_renewal_then_pq_handshake_promotes(self):
+        old = self._adopt()
+        port = self.http.server_port
+        ek = self._get(f"/vl/kx.jsp?m={MAC}&r=1")
+        self.assertEqual(len(ek), mlkem.EK_LEN)
+        ss, ct = mlkem.encaps(ek)
+        # Not under its key: refused, and that offer is spent.
+        bad = ct + hmac.new(b"\7" * 32, ct, hashlib.sha256).digest()
+        self.assertEqual(_post(port, f"/vl/kx.jsp?m={MAC}&c=2", bad)[0], 409)
+        ek = self._get(f"/vl/kx.jsp?m={MAC}&r=1")
+        ss, ct = mlkem.encaps(ek)
+        code, tag = _post(port, f"/vl/kx.jsp?m={MAC}&c=2",
+                          ct + hmac.new(old, ct, hashlib.sha256).digest())
+        nxt = adoption.derive_rekey(old, ss, ek, ct)
+        self.assertEqual((code, tag), (200, hmac.new(nxt, b"nabrekey ok", hashlib.sha256).digest()))
+        self.assertEqual(server.KEYS.get(MAC)["key"], old)      # until a .pq handshake
+        # Its boot TLS failed: a plain bc.jsp with &k=7 is sealed with the renewed key.
+        sealed = self._get(f"/vl/bc.jsp?m={MAC}&k=7")
+        n = int(sealed[5:13], 16)
+        self.assertTrue(sealed.endswith(b"Hmac" + hmac.new(
+            nxt, sealed[13:13 + n], hashlib.sha256).hexdigest().encode()))
+        with _client_ctx(MAC + ".pq", adoption.tls_psk(nxt)).wrap_socket(
+                socket.create_connection(("127.0.0.1", self.tls_port))) as s:
+            self.assertEqual(s.version(), "TLSv1.3")
+            s.sendall(b"GET /vl/bc.jsp?m=" + MAC.encode() + b" HTTP/1.0\r\n\r\n")
+            s.recv(16)
+        row = server.KEYS.get(MAC)
+        self.assertEqual((row["key"], row["next"]), (nxt, None))
+        # The old key opens nothing any more.
+        with self.assertRaises((ssl.SSLError, ConnectionError)):
+            with _client_ctx(MAC, adoption.tls_psk(old)).wrap_socket(
+                    socket.create_connection(("127.0.0.1", self.tls_port))) as s:
+                s.recv(1)
+
+    def test_only_a_confirmed_key_is_renewed(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self._get(f"/vl/kx.jsp?m={MAC}&r=1")
+        self.assertEqual(e.exception.code, 409)

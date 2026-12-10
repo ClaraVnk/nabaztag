@@ -7,7 +7,7 @@
 #   podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.4-pq) \
 #     -t emu-pq -f firmware-arm/emulator/Containerfile .           # from the repo root
 #   tools/adoption-pq-proof.sh <out> --emulator emu-pq --elf ../bin/naboot-1.2.1.4-pq/Nab.elf \
-#     [--terrier <image>]
+#     [--terrier <image>] [--addon]
 #
 # Against tools/kx_warren.py (OpenSSL's X25519, ML-KEM-768 and HKDF), in the
 # clear: the image pins terrier.cyberloutre.fr, this rabbit's server is
@@ -24,11 +24,14 @@
 # rabbit adopted with X25519 alone, against a Terrier on port 5223: the
 # first renews its key with ML-KEM-768 (kxRenew) and proves it on its boot
 # TLS session as "<mac>.pq"; the second renews nothing and still opens.
+# With --addon, the same three boots against the Home Assistant add-on
+# (nabaztag-violet/server.py from this checkout, in python:3.13-alpine: the
+# server is stdlib only, so no add-on image to build).
 #
 # Needs python3 with `cryptography` >= 46 (ML-KEM) on the host (or PY=...).
 set -u
 OUT=${1:?out dir}; shift
-EMU= ; ELF= ; TERRIER=
+EMU= ; ELF= ; TERRIER= ; ADDON=
 BASE=${BASE:-19900}
 PY=${PY:-python3}
 CRYPTO=--crypto-time; [ "${CRYPTO_TIME:-1}" = 0 ] && CRYPTO=
@@ -37,6 +40,7 @@ while [ $# -gt 0 ]; do
     --emulator) EMU=$2; shift 2 ;;
     --elf) ELF=$2; shift 2 ;;
     --terrier) TERRIER=$2; shift 2 ;;
+    --addon) ADDON=1; shift ;;
     *) echo "unknown: $1"; exit 2 ;;
   esac
 done
@@ -197,6 +201,78 @@ PY
       || verdict FAIL "renew: no TLS session on the next boot"
     podman rm -f $NAME >/dev/null 2>&1
   fi
+fi
+if [ -n "$ADDON" ]; then
+  NAME=adoption-pq-addon
+  VIOLET="$HERE/../../nabaztag-violet"
+  addon() {  # addon <tls port>: the add-on's server.py on $HTTP, its keys in $OUT/addon
+    podman rm -f $NAME >/dev/null 2>&1
+    podman run -d --name $NAME --network host -v "$VIOLET:/app:ro,z" -v "$OUT/addon:/data:z" \
+      -e SERVER_ADDRESS=127.0.0.1 -e LOG_LEVEL=INFO -e HTTP_PORT=$HTTP \
+      -e XMPP_PORT=$((BASE + 2)) -e XMPP_TLS_PORT=$1 -e API_PORT=$((BASE + 4)) \
+      -e MIC_UDP_PORT=$((BASE + 5)) -e ADOPTION_KEYS_FILE=/data/keys.json \
+      -e API_TOKEN_FILE=/data/api_token -e STATE_FILE=/data/state.json -e MODELS_DIR=/data/models \
+      -e OTA_DIR=/data/ota -e BOOTCODE_FILE=/app/bootcode.hybrid -e BOOTCODE_TLS_FILE=/app/bootcode.tls \
+      -e BOOTCODE_HTTPS_FILE=/app/bootcode.https \
+      docker.io/library/python:3.13-alpine python3 /app/server.py >/dev/null
+    sleep 4
+  }
+  held() {  # what the add-on holds for the rabbit: key, next or -, colours
+    "$PY" -c "import json,sys; r=json.load(open(sys.argv[1])).get('$TMAC') or {}; print(r.get('key','-'), r.get('next') or '-', ' '.join(map(str, r.get('colors', []))))" "$OUT/addon/keys.json" 2>/dev/null
+  }
+
+  rm -rf "$OUT/addon" && mkdir -p "$OUT/addon"
+  addon $((BASE + 3))
+  boot addon
+  podman logs $NAME > "$OUT/addon.log" 2>&1
+  read -r flag key cols <<<"$(kept addon)"
+  read -r hkey _ hcols <<<"$(held)"
+  echo "== addon: $(grep -a 'kx: ' "$OUT/addon.log" | sed 's/.*\(kx: \)/\1/' | tr '\n' ';' | cut -c1-300)"
+  echo "   rabbit kept: flag $flag key ${key:0:16}..  colours $cols;  add-on holds ${hkey:0:16}.. colours $hcols"
+  [ "$flag" = K ] && [ "$hkey" = "$key" ] && [ "$hcols" = "$cols" ] \
+    && verdict PASS "addon: the same hybrid key and colours on both sides" \
+    || verdict FAIL "addon: rabbit ${key:0:16} add-on ${hkey:0:16}"
+  grep -q 'agreed a hybrid X25519+ML-KEM-768 key' "$OUT/addon.log" \
+    && verdict PASS "addon: logged as hybrid" || verdict FAIL "addon: not hybrid"
+
+  if ss -ltn | grep -q ':5223 '; then
+    verdict FAIL "addon renew: port 5223 is taken on this host"
+  else
+    OLD=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+    rm -rf "$OUT/addon" && mkdir -p "$OUT/addon"
+    printf '{"%s": {"key": "%s", "colors": [1, 2, 3, 4, 5], "state": "confirmed", "created": 0, "decided": 0}}' \
+      $TMAC $OLD > "$OUT/addon/keys.json"
+    addon 5223
+    rm -f "$OUT/host/arenew.eeprom"
+    podman run --rm -v "$HERE:/r:z" -v "$OUT/host:/host:z" --entrypoint sh "$EMU" -c "
+      cd /build/emulator && python3 mkconf.py --ssid Terrier --security open --server warren.test/vl --ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1 -o /host/arenew.eeprom >/dev/null"
+    "$PY" -c "import sys; p=sys.argv[1]; b=bytearray(open(p,'rb').read()); b[224:256]=bytes.fromhex('$OLD'); b[256]=67; b[257:262]=bytes([1,2,3,4,5]); open(p,'wb').write(b)" "$OUT/host/arenew.eeprom"
+    KEEP=1 boot arenew adoption-pq-renew; cp "$OUT/vm-arenew.log" "$OUT/vm-arenew-1.log"
+    podman logs $NAME > "$OUT/addon-renew-1.log" 2>&1
+    read -r flag key _ <<<"$(kept arenew)"
+    read -r hkey hnext _ <<<"$(held)"
+    echo "== addon renew 1: $(grep -a 'kx: \|renewed key' "$OUT/addon-renew-1.log" | sed 's/.*\(kx: \|rabbit \)/\1/' | tr '\n' ';' | cut -c1-300)"
+    echo "   rabbit: flag $flag key ${key:0:16}..   add-on: ${hkey:0:16}.. next $hnext"
+    [ "$flag" = Q ] && [ "$key" != "$OLD" ] && [ "$hkey" = "$key" ] && [ "$hnext" = - ] \
+      && verdict PASS "addon renew: the rabbit and the add-on hold the same renewed key, the old one is gone" \
+      || verdict FAIL "addon renew: rabbit $flag ${key:0:16}, add-on ${hkey:0:16} next ${hnext:0:16}"
+    grep -q 'renewed key proved' "$OUT/addon-renew-1.log" \
+      && verdict PASS "addon renew: the boot session proved it on <mac>.pq" || verdict FAIL "addon renew: no .pq handshake"
+    KEEP=1 boot arenew adoption-pq-renew; cp "$OUT/vm-arenew.log" "$OUT/vm-arenew-2.log"
+    podman logs $NAME > "$OUT/addon-renew-2.log" 2>&1
+    asks=$(grep -c 'asked to renew' "$OUT/addon-renew-2.log")
+    tls1=$(grep -c "TLS TLSv1.3 with .*PSK identity $TMAC" "$OUT/addon-renew-1.log")
+    tls2=$(grep -c "TLS TLSv1.3 with .*PSK identity $TMAC" "$OUT/addon-renew-2.log")
+    read -r flag2 key2 _ <<<"$(kept arenew)"
+    echo "== addon renew 2: renewal requests $asks, TLS sessions $tls1 then $tls2"
+    [ "$asks" = 1 ] && [ "$flag2" = Q ] && [ "$key2" = "$key" ] \
+      && verdict PASS "addon renew: the next boot renews nothing and keeps the key" \
+      || verdict FAIL "addon renew: second boot asked $asks times, flag $flag2"
+    [ "$tls2" -gt "$tls1" ] && ! grep -q 'no confirmed key, refused' "$OUT/addon-renew-2.log" \
+      && verdict PASS "addon renew: the next boot opens its session with the renewed key" \
+      || verdict FAIL "addon renew: no TLS session on the next boot"
+  fi
+  podman rm -f $NAME >/dev/null 2>&1
 fi
 echo "proof-done: $OUT, $fails failure(s)"
 [ $fails = 0 ]
