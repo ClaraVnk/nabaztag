@@ -57,7 +57,9 @@ EOF
 fi
 # Inputs of the mlkem_* cases, as blobs like the bootcode (_binary_ek_bin_*).
 for b in ek dk ct; do cp mlkem/$b.bin $b.bin; done
-for b in bootcode msg64 sig64 sigboot ek dk ct; do
+# slh_verify's (slh-prep.sh): an SLH-DSA key and its signature of bootcode.bin.
+[ -f slh/sig.bin ] && cp slh/sig.bin slhsig.bin && cp slh/pk.bin slhpk.bin
+for b in bootcode msg64 sig64 sigboot ek dk ct $( [ -f slhsig.bin ] && echo slhsig slhpk ); do
   arm-none-eabi-objcopy -I binary -O elf32-littlearm -B arm $b.bin $OUT/$b.o
   arm-none-eabi-objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents $OUT/$b.o
 done
@@ -81,6 +83,7 @@ srcs() {
     mc_*) echo "$MC/monocypher.c $MC/monocypher-ed25519.c" ;;
     mlkem_*) echo "$MLK/mlkem_native.c" ;;
     naboot_encaps) echo "$FW/nab_mlkem.c" ;;
+    slh_verify) echo "$FW/nab_slh.c $FW/nab_mlkem.c" ;;
     c25519_*) echo "$C25/c25519.c $C25/f25519.c $C25/fprime.c $C25/ed25519.c $C25/edsign.c $C25/sha512.c" ;;
   esac
 }
@@ -94,6 +97,7 @@ objs() {
     # is (5.2 KB measured, 7.6 KB in the image; 2026-12-04).
     mlkem_keygen) echo "$OUT/ek.o $OUT/dk.o" ;;
     mlkem_enc|naboot_encaps) echo "$OUT/ek.o $OUT/ct.o" ;;
+    slh_verify) echo "$OUT/bootcode.o $OUT/slhsig.o $OUT/slhpk.o" ;;
     mlkem_dec) echo "$OUT/dk.o $OUT/ct.o" ;;
   esac
 }
@@ -109,7 +113,7 @@ for b in $ALL; do
     mlkem_keygen) def="-DMLK_CONFIG_NO_ENCAPS_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
     mlkem_enc) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_DECAPS_API $MLKDEF" ;;
     mlkem_dec) def="-DMLK_CONFIG_NO_KEYPAIR_API -DMLK_CONFIG_NO_ENCAPS_API $MLKDEF" ;;
-    naboot_encaps) def="$MLKDEF" ;;
+    naboot_encaps|slh_verify) def="$MLKDEF" ;;
   esac
   for s in rt.c bench.c $(srcs $b); do
     obj=$OUT/$b-$(basename ${s%.c}).o
