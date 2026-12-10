@@ -80,6 +80,16 @@ firmware-arm/emulator/tools/config-pages.sh firmware-arm/bin/naboot-1.2.0.1-gz/N
 
 ## 2. Releasing
 
+**By the CI (since 2026-12-10).** Push a tag `naboot-X.Y.Z.W` (the build
+mode), or run `release-naboot` by hand with the mode: it builds on GitHub's
+runner (`build.sh --remote local`), signs with the key of the `release`
+environment (secret `NABOOT_SIGNING_SEED_HEX`, copied from OpenBao), checks
+it with `verify_sim.py` and leaves it in a **draft** release with its
+sha256. Only Clara's account runs it; the environment takes only `main` and
+the release tags. Then the proofs below, then publish the draft.
+
+By hand, as before:
+
 1. Build with `--sign` (above).
 2. Prove it:
    - in the emulator (section 4), the XMPP session bound included

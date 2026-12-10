@@ -1,0 +1,75 @@
+# A signed Naboot image, built and signed here (Clara, 2026-12-10), as a
+# DRAFT release: the proofs (emulator, test rabbit, from the previous
+# release: docs/RUNBOOK.md section 2) come before anybody publishes it.
+#
+# Only Clara can start it: a naboot-* tag she pushes, or by hand. The key is
+# a secret of the `release` environment, which only main and the release
+# tags may use (Settings > Environments); a pull request, a fork or another
+# branch never sees it, and the job stops for anyone but her. Every action
+# is pinned to a commit and this file is kept out of Renovate's automerge:
+# a moved action could read the key.
+name: release-naboot
+
+on:
+  push:
+    tags: ["naboot-*"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Build mode, e.g. naboot-1.2.1.5"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-naboot
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.actor == 'ClaraVnk'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 60
+    env:
+      MODE: ${{ inputs.mode || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The mode is a release
+        run: |
+          case "$MODE" in naboot-[0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release mode: $MODE"; exit 1;; esac
+      - name: Build and sign
+        env:
+          SEED_HEX: ${{ secrets.NABOOT_SIGNING_SEED_HEX }}
+        run: |
+          umask 077
+          KEY="$RUNNER_TEMP/signing_key.bin"
+          printf %s "$SEED_HEX" | xxd -r -p > "$KEY"
+          test "$(wc -c < "$KEY")" -eq 32
+          SIGNING_KEY="$KEY" firmware-arm/build.sh --mode "$MODE" --remote local --runtime docker --sign
+          rm -f "$KEY"
+      - name: Verify
+        run: |
+          python3 firmware-arm/signing/verify_sim.py "firmware-arm/bin/naboot-$MODE.signed.sim"
+          sha256sum "firmware-arm/bin/naboot-$MODE.signed.sim" | tee "firmware-arm/bin/naboot-$MODE.signed.sim.sha256"
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing_key.bin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.MODE }}
+          path: |
+            firmware-arm/bin/naboot-${{ env.MODE }}.signed.sim
+            firmware-arm/bin/naboot-${{ env.MODE }}.signed.sim.sha256
+            firmware-arm/bin/${{ env.MODE }}/Nab.elf
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$MODE" --draft --title "$MODE (draft, to prove)" \
+            --notes "Signed by the release workflow, run ${{ github.run_id }}. Prove it before publishing (docs/RUNBOOK.md, Releasing)." \
+            "firmware-arm/bin/naboot-$MODE.signed.sim" "firmware-arm/bin/naboot-$MODE.signed.sim.sha256" \
+            || gh release upload "$MODE" --clobber "firmware-arm/bin/naboot-$MODE.signed.sim" "firmware-arm/bin/naboot-$MODE.signed.sim.sha256"
