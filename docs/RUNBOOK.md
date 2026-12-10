@@ -2104,6 +2104,24 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
+### Naboot 1.2.1.6: the mesh fallback and the post-quantum adoption
+
+`naboot-1.2.1.6` = 1.2.1.5 + adoption_pq: 1.2.1.4-pq and 1.2.1.5 each had
+half (2026-12-10), and only an `A.B.C.D` tag is a release the Terrier
+offers. 125908 of 126976 bytes. The proofs of both halves, on the dev VM:
+
+```sh
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.6 --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1216 \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.6) .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/pq --emulator emu-1216 --elf ../bin/naboot-1.2.1.6/Nab.elf --terrier <image>
+tools/adoption-pq-proof.sh /tmp/pqa --emulator emu-1216 --elf ../bin/naboot-1.2.1.6/Nab.elf --addon
+cd ../..
+TAG=emu-1216 NO_BUILD=1 firmware-arm/emulator/tools/mesh-fallback-proof.sh \
+  firmware-arm/bin/naboot-1.2.1.6/Nab.elf firmware-arm/bin/naboot-1.2.1.4-pq/Nab.elf   # control: no bss_fallback
+```
+
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 
 2026-11-24. `apply-mods.py bss_fallback`: the bootloader keeps every scanned
