@@ -65,7 +65,7 @@ COPY firmware-arm/crypto/p256.c firmware-arm/crypto/p256.h \
      firmware-arm/crypto/nab_ecdsa.c firmware-arm/crypto/nab_x509.c firmware-arm/crypto/nab_sha384.c \
      firmware-arm/crypto/chachapoly.c firmware-arm/crypto/chachapoly.h firmware-arm/crypto/nab_https_vm.c \
      firmware-arm/crypto/nab_mlkem.c firmware-arm/crypto/nab_mlkem.h \
-     firmware-arm/crypto/nab_slh.c firmware-arm/crypto/nab_slh.h \
+     firmware-arm/crypto/nab_slh.c firmware-arm/crypto/nab_slh.h firmware-arm/crypto/nab_sig.c \
      /build/sae-crypto/
 # adoption_pq (2026-12-04): mlkem-native, where apply-mods.py and the
 # emulator's Makefile (../vendor/mlkem-native) both look for it.

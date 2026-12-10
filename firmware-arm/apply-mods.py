@@ -11278,6 +11278,10 @@ def patch_verify_slh(root: Path) -> None:
     (root / "src/crypto/nab_slh.h").write_text((here / "nab_slh.h").read_text())
 
     p = root / "src/crypto/nab_sig.c"
+    if not p.exists():
+        # The emulator's tree: it compiles ../crypto's copy, unless this
+        # step leaves one here (its Makefile then takes the tree's).
+        p.write_text((here / "nab_sig.c").read_text())
     t = p.read_text()
     if "nab_slh_verify" in t:
         print(f"[skip] {p}: SLH-DSA already required")

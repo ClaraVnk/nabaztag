@@ -70,6 +70,7 @@ ifneq ($(wildcard $(NABGCC)/src/crypto/nab_slh.c),)
 # verify_slh (2026-12-10): the tree's nab_sig.c, which the step makes ask
 # for SLH-DSA after Ed25519, and the check itself, on the tree's Keccak.
 VM += $(NABGCC)/src/crypto/nab_sig.c $(NABGCC)/src/crypto/nab_slh.c
+obj/vm_main.o: CFLAGS += -DNAB_VERIFY_SLH
 else
 VM += ../crypto/nab_sig.c
 endif
