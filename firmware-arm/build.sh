@@ -92,6 +92,8 @@ BOOT_ARGS="--build-arg BOOT_FLOOR=${BOOT_FLOOR:-$(date -u +%Y%m%d%H%M)}"
 [ -n "${BOOT_ANCHOR:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg BOOT_ANCHOR=$BOOT_ANCHOR"
 [ -n "${BOOT_HTTPS_HOST:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg BOOT_HTTPS_HOST=$BOOT_HTTPS_HOST"
 [ -n "${KX_HTTPTIMEOUT:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg KX_HTTPTIMEOUT=$KX_HTTPTIMEOUT"
+# verify_slh's public key (Dockerfile SLH_PUBKEY): the test key unless named.
+[ -n "${SLH_PUBKEY:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg SLH_PUBKEY=$SLH_PUBKEY"
 # REMOTE_LOCK=~/heavy.lock: the build waits its turn behind `flock` on the
 # remote. Two builds at once froze the shared dev VM on 2026-11-17.
 LOCK=""
