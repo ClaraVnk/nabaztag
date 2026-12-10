@@ -71,7 +71,7 @@ COPY vendor/mlkem-native /build/mlkem-native
 COPY keys/signing_pubkey.h          /build/nabgcc/inc/signing_pubkey.h
 # verify_slh (2026-12-10): the second key, SLH-DSA-SHAKE-128s. Only the
 # modes with verify_slh read it; the test key until the release key exists.
-ARG SLH_PUBKEY=keys/slh_pubkey.test.h
+ARG SLH_PUBKEY=keys/slh_pubkey.h
 COPY ${SLH_PUBKEY}                  /build/nabgcc/inc/slh_pubkey.h
 # boot_https: the root the bootloader trusts for its warren (ISRG Root X2),
 # and the warren. The emulator proof passes its own test root and host.

@@ -2137,17 +2137,22 @@ firmware's own Keccak (`nab_mlkem.c`), which feeds the watchdog. 126964 of
 126976 bytes. The `.sim` carries `-sig-<ed25519 hex>-sig-<slh hex>-sig-`:
 an older bootloader reads only the first, so one file serves both.
 
-Signing (OpenSSL 3.5 or later; the key never on a shared machine):
+Signing (OpenSSL 3.5 or later). The release key (2026-12-10) is in OpenBao
+`apollo/nabaztag/naboot-slh-key` (fields pem, sha256, pubkey_hex) and in the
+`release` environment as `NABOOT_SLH_KEY_PEM`: release-naboot.yml adds the
+second signature in a pinned Rocky 10 container, and `build.sh --sign` adds
+it too when `~/.nabaztag/naboot_slh_key.pem` (or `SLH_KEY`) exists.
 
 ```sh
-python3 firmware-arm/signing/sign_sim.py <in.sim> <out.signed.sim> --key <ed25519 key> --slh-key <slh.pem>
-python3 firmware-arm/signing/sign_sim.py --add-slh <old.signed.sim> <out.signed.sim> --slh-key <slh.pem>   # an older release
-python3 firmware-arm/signing/verify_sim.py <out.signed.sim> --slh-header firmware-arm/keys/slh_pubkey.h
+python3 firmware-arm/signing/sign_sim.py <in.sim> -o <out.signed.sim> --slh-key <slh.pem>
+python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key <slh.pem> -o <out.signed.sim> <old.signed.sim>   # an older release
+python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pubkey.h <out.signed.sim>
 ```
 
-The build takes the public key from `SLH_PUBKEY` (default
-`keys/slh_pubkey.test.h`, the TEST key: preflight refuses to sign an image
-that holds it). The transport: the Terrier sends the SLH signature as a
+The build takes the public key from `SLH_PUBKEY`: by default
+`keys/slh_pubkey.h`, the release key; the emulator builds with
+`keys/slh_pubkey.test.h` (its private half is throwaway; preflight refuses
+to sign an image that holds it). The transport: the Terrier sends the SLH signature as a
 session resource named by ` pq:N` at the end of the `FW` order, in the
 session and on the GitHub path alike (bytecode `patch_ota_pq.py`); it does
 so only to a rabbit at 1.2.1.7 or later, and refuses the update when it has

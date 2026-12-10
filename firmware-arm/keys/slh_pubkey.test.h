@@ -1,6 +1,6 @@
 /* TEST KEY. The SLH-DSA-SHAKE-128s public key of a throwaway key pair, for
  * the size and emulator proofs of verify_slh (2026-12-10). Never in a
- * release: preflight.py refuses an image built with NAB_SLH_TEST_KEY. The
- * release key replaces it as keys/slh_pubkey.h when it exists. */
+ * release: preflight.py refuses to sign an image that holds it; the
+ * release key is keys/slh_pubkey.h, the build's default. */
 #define NAB_SLH_TEST_KEY 1
 static const unsigned char nab_slh_pubkey[32] = { 0x6a, 0x72, 0xd8, 0x67, 0xda, 0x2e, 0xbe, 0xe1, 0xbd, 0xaa, 0xc2, 0x74, 0x03, 0x5a, 0x85, 0x99, 0x0c, 0x60, 0xec, 0x18, 0xd1, 0xf6, 0xff, 0x27, 0x2f, 0xc5, 0xa0, 0x78, 0xc5, 0xf1, 0x52, 0x3d };

@@ -131,6 +131,17 @@ elif [ -f "${SIGNING_KEY:-$HOME/.nabaztag/signing_key.bin}" ]; then
   python3 "$HERE/signing/sign_sim.py" "$OUTDIR/firmware0.0.0.13.sim" \
     --priv "${SIGNING_KEY:-$HOME/.nabaztag/signing_key.bin}" \
     -o "$OUTDIR/firmware0.0.0.13.signed.sim"
+  # The second signature (verify_slh, 2026-12-10), when its key is here:
+  # OpenSSL 3.5 or later. The release workflow adds it in a Rocky 10
+  # container instead (the runner's OpenSSL is 3.0).
+  SLH_KEY=${SLH_KEY:-$HOME/.nabaztag/naboot_slh_key.pem}
+  if [ -f "$SLH_KEY" ]; then
+    echo ">> adding the SLH-DSA signature"
+    python3 "$HERE/signing/sign_sim.py" --add-slh --slh-key "$SLH_KEY" \
+      -o "$OUTDIR/firmware0.0.0.13.signed.sim.slh" "$OUTDIR/firmware0.0.0.13.signed.sim"
+    mv "$OUTDIR/firmware0.0.0.13.signed.sim.slh" "$OUTDIR/firmware0.0.0.13.signed.sim"
+    python3 "$HERE/signing/verify_sim.py" --slh-header "$HERE/keys/slh_pubkey.h" "$OUTDIR/firmware0.0.0.13.signed.sim"
+  fi
   python3 "$HERE/signing/verify_sim.py" "$OUTDIR/firmware0.0.0.13.signed.sim"
   cp "$OUTDIR/firmware0.0.0.13.signed.sim" "$HERE/bin/naboot-${MODE}.signed.sim"
   echo ">> also available as bin/naboot-${MODE}.signed.sim"

@@ -51,6 +51,23 @@ jobs:
           test "$(wc -c < "$KEY")" -eq 32
           SIGNING_KEY="$KEY" firmware-arm/build.sh --mode "$MODE" --remote local --runtime docker --sign
           rm -f "$KEY"
+      - name: The second signature (SLH-DSA)
+        # From 1.2.1.7 a rabbit flashes nothing without it (verify_slh); an
+        # older one reads up to the second -sig- and never sees it. OpenSSL
+        # 3.5 signs it: the runner's is 3.0, so Rocky 10, pinned.
+        env:
+          SLH_PEM: ${{ secrets.NABOOT_SLH_KEY_PEM }}
+        run: |
+          umask 077
+          printf '%s\n' "$SLH_PEM" > "$RUNNER_TEMP/slh.pem"
+          docker run --rm -e MODE -v "$PWD:/w" -v "$RUNNER_TEMP:/k" -w /w \
+            docker.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 sh -c 'set -e
+              dnf -q -y install openssl python3 >/dev/null
+              S=firmware-arm/bin/naboot-$MODE.signed.sim
+              python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key /k/slh.pem -o "$S.slh" "$S"
+              python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pubkey.h "$S.slh"
+              mv "$S.slh" "$S"'
+          rm -f "$RUNNER_TEMP/slh.pem"
       - name: Verify
         # build.sh names its output naboot-<mode>, and the mode is the tag
         # (naboot-X): the files go out as <tag>.*, beside the plain .bin and
@@ -61,10 +78,11 @@ jobs:
           cp "firmware-arm/bin/naboot-$MODE.signed.sim" "out/$MODE.signed.sim"
           cp "firmware-arm/bin/$MODE/Nab.bin" "out/$MODE.bin"
           python3 firmware-arm/signing/verify_sim.py "out/$MODE.signed.sim"
+          test "$(grep -ao -- '-sig-' "out/$MODE.signed.sim" | wc -l)" -ge 3   # Ed25519 + SLH-DSA
           (cd out && sha256sum "$MODE.signed.sim" "$MODE.bin" | tee SHA256SUMS)
       - name: Forget the key
         if: always()
-        run: rm -f "$RUNNER_TEMP/signing_key.bin"
+        run: rm -f "$RUNNER_TEMP/signing_key.bin" "$RUNNER_TEMP/slh.pem"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.MODE }}
