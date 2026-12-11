@@ -29,7 +29,7 @@ experimental builds stay out of git (see `../.gitignore`).
 | **Build mark** | `z=2611230928` |
 | **Size** | 118 768 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `d7ab6642f29c07bb9f1b44ed73991daf215baac598fd91f744d104aab9aebe0c` (the `.sim`); the plain image is `79a7d0c961ad…` |
+| **sha256** | `c1da3ca19e99aed55124135702099644479a86d19b22bfa4be0c45556350f526` (the `.sim`); the plain image is `79a7d0c961ad…` |
 
 **What changed since 1.2.1.2:**
 
@@ -59,7 +59,7 @@ This is the image they run, not a rebuild.
 | **Build mark** | `z=2611210631` |
 | **Size** | 118 344 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `c12a4825c0e4bb3908fac9fe65d0b76cd6437d5743b88f3281f57a9261dea773` (the `.sim`); the plain image is `6799df98bba2…` |
+| **sha256** | `1bfecd1a037700fc0d06e6c83a6b228a468f1e0dbdbec23c14a8493e6ddcd410` (the `.sim`); the plain image is `6799df98bba2…` |
 
 **What changed since 1.2.1.0 (issue #163):**
 
@@ -90,7 +90,7 @@ them. This is the image Lapinou ran, not a rebuild.
 | **Build mark** | `z=2611201305` |
 | **Size** | 118 288 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `961117d4a237e5107502ba6cdc376535f9d7a7e05b17cf74957acb1eb9f88157` (the `.sim`); the plain image is `3e8751a18153…` |
+| **sha256** | `8c2e5eae885d0de7230522f628a9317ce4a4188f2d6e43ac69eaef4e923fa51a` (the `.sim`); the plain image is `3e8751a18153…` |
 
 **What changed since 1.2.0.1:**
 
@@ -126,7 +126,7 @@ at 29 s and the next one succeeds: under study for 1.2.1.1.
 | **Build mark** | `z=2611132047` |
 | **Size** | 126 952 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `a7d728a61088216e4bd160fc20d5f077b1a04cf70c54149f9bc3563fed31230f` (the `.sim`); the plain image is `9fb7be88acda…` |
+| **sha256** | `1d95930832206ef62e759a0f4db82472038a54e019e65e038d6ce38e74878034` (the `.sim`); the plain image is `9fb7be88acda…` |
 
 **Why:** a rabbit flashed straight to 1.2.0.0 never got its adoption key
 (Bunny, 2026-11-13). Its key exchange runs over HTTPS since 1.2.0.0, and on
@@ -155,7 +155,7 @@ showed its colours, and booted with the confirmed key.
 | **Firmware version** | `1.2.0.0` (the boot URL says `v=1.2.0.0`) |
 | **Size** | 126 696 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `fb26f171ba61510e85aa…` (the `.sim`); the plain image, `naboot-1.2.0.0.bin` on the GitHub release, is `ea1187fed55f…` |
+| **sha256** | `2c2c4b979d883577e267…` (the `.sim`); the plain image, `naboot-1.2.0.0.bin` on the GitHub release, is `ea1187fed55f…` |
 
 What it brings:
 
@@ -191,7 +191,7 @@ plays `https://` streams and fetches its runtime over TLS.
 | **Firmware version** | `1.0.0.3` (the boot URL says `v=1.0.0.3`) |
 | **Size** | 123 564 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (pubkey embedded in the firmware: `../keys/signing_pubkey.h`) |
-| **sha256** | `789be0850ede4ce4444813c1563d984c4dffc85db9d4f13938ebb5c4708b0efc` |
+| **sha256** | `1c60cd98595b11b2eca46f0130fdaea8141fef31985582c1a0431406837037c4` |
 
 **Measured before it was flashed** (`../tools/cost/ct.sh`, qemu-arm, the
 firmware's own sources and flags): the password element costs 161 060 360
@@ -227,7 +227,7 @@ one gives you trouble.
 | **Build mark** | `z=2611121004` |
 | **Size** | 112 572 of 126 976 bytes (14 404 free) |
 | **Signature** | Ed25519, by the Naboot project key (`../keys/signing_pubkey.h`) |
-| **sha256** | `1f1132a063abd87cb8daff25c99a20ba7cee25c4b295a5d3d684051152aafe5c` |
+| **sha256** | `4f161acddfe368bf270ce32ee6f20231b6802f750d431fe4776e801a0091c3a4` |
 
 ## `archive/naboot-1.0.0.2.signed.sim` — archived (the previous release)
 
@@ -238,7 +238,7 @@ one gives you trouble.
 | **Firmware version** | `1.0.0.2` (the boot URL says `v=1.0.0.2`) |
 | **Size** | 123 420 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (pubkey embedded in the firmware: `../keys/signing_pubkey.h`) |
-| **sha256** | `c03b6e7806fad5f18f20f278644a731c2ae48ce466b224fa6c1a213cac2ad73b` |
+| **sha256** | `bacb13ff390823ba44c8bc790b37db9d52f52cb93c95c0ec69b6c7cbae12dd43` |
 
 **Installed over the air (2026-11-09 15:05):** this exact file, sent by the
 warren to a rabbit running 1.0.0.1. It restarted by itself and, on that very
@@ -273,7 +273,7 @@ bytecode.
 | **Firmware version** | `1.0.0.0` (the boot URL says `v=1.0.0.0`) |
 | **Size** | 118 344 of 126 976 bytes |
 | **Signature** | Ed25519, by the Naboot project key (pubkey embedded in the firmware: `../keys/signing_pubkey.h`) |
-| **sha256** | `df654a2868257c32b34982cbf411381d6af55ee56d7fbfb0e9e07445a0c55125` |
+| **sha256** | `8435185a2ca0b492496b57364bfe5063969c9902f6a9d2330c468570e4c8c11f` |
 
 **Installed over the air (2026-11-08 23:47):** this exact file, sent by the
 warren as bytes to a rabbit running the `lean-wpa3-tls` build. It verified,
@@ -317,7 +317,7 @@ whose bootloader no longer answers is a JTAG case, minimal or not.
 | **Build mode** | `lean` (modernized config UI + Ed25519-gated OTA + mDNS announcer **and resolver** + `--gc-sections`, with the surgical `.bss`/audio-FIFO fix) |
 | **Firmware version** | `0.0.0.13` |
 | **Signature** | Ed25519, by the Naboot project key (pubkey embedded in the firmware: `../keys/signing_pubkey.h`) |
-| **sha256** | `84db2654df7efd17e4620183f0a761e19dfe96416a4b819f34c225601d63a3fb` |
+| **sha256** | `5207b2fb2a18f3082d6fcbf5bfed2b45c971e786b6f2a717dc9cfeea62ae480d` |
 
 **Installed over the air (2026-11-08 14:09):** this exact file was sent by
 the warren to a rabbit running the previous lean build, downloaded in a
@@ -359,7 +359,7 @@ If the first belly light is still orange a minute after it reboots, unplug it, w
 | | |
 |---|---|
 | **Size** | 215 970 bytes (`Nab.bin` 107 904) |
-| **sha256** | `84db2654df7efd17e4620183f0a761e19dfe96416a4b819f34c225601d63a3fb` |
+| **sha256** | `5207b2fb2a18f3082d6fcbf5bfed2b45c971e786b6f2a717dc9cfeea62ae480d` |
 | **Build mode** | `lean` (`apply-mods.py`) + `firmware-arm/patches/wpa2-scanned-ciphers.patch` |
 | **Built from** | nabgcc `2c05b53f` (wpa2 HEAD) + uplg/nabgcc's `aes128.c` and `eapol_install_msg3_gtk` (MIT, `upstream/UPLG-LICENSE`) |
 
@@ -493,7 +493,7 @@ your bytecode.
 | **Build mode** | `minimal` (rescue / rollback: C side only — TweetNaCl + `nab_sig` + the `OPverifySig` opcode, with `linker_keep`, `audio_fifo_data`, `cold_state`, the EAPOL and interpreter fixes, and `--gc-sections`). `boot.0.0.0.13.mtl` is **byte-identical to vanilla wpa2 HEAD** (`2c05b53f`), so the bootloader UI and the `httpflash` upload flow behave exactly like the stock 2006 firmware. No modernized pages, no signature-gated `httpflash`, no mDNS. |
 | **Firmware version** | `0.0.0.13` |
 | **Signature** | Ed25519, by the Naboot project key (pubkey embedded in the firmware: `../keys/signing_pubkey.h`) |
-| **sha256** | `7d0f9be60c40ae0f6a09a532e3d50f982b8b85ee09ad9397beec3756a7c6e101` |
+| **sha256** | `432e6876e3f4b44fd6ac9303b03d22f6abdb94e89a58b4ed722c7658928ae79e` |
 | **Built** | 2026-11-08, and it passes `preflight.py` — see below |
 
 **When to use it:** flash this when a build (`lean`/`full`) left the rabbit in a
