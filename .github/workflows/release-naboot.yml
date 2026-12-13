@@ -34,7 +34,7 @@ jobs:
   # replaced only when asked for by hand.
   guard:
     if: github.actor == 'ClaraVnk'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     outputs:
@@ -60,7 +60,7 @@ jobs:
   sign:
     needs: guard
     if: github.actor == 'ClaraVnk' && needs.guard.outputs.build == 'yes'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release
     timeout-minutes: 60
     env:
