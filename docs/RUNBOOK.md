@@ -2149,6 +2149,18 @@ it too when `~/.nabaztag/naboot_slh_key.pem` (or `SLH_KEY`) exists.
 ```sh
 python3 firmware-arm/signing/sign_sim.py <in.sim> -o <out.signed.sim> --slh-key <slh.pem>
 python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key <slh.pem> -o <out.signed.sim> <old.signed.sim>   # an older release
+```
+
+All the older releases at once, by the CI (Actions > resign-slh, by hand,
+key of the `release` environment): `firmware-arm/releases/archive/` comes back as the
+artifact `resigned`, for a pull request; with `releases` ticked, every
+published naboot-* release whose image has Ed25519 alone gets the twice-
+signed file and a new SHA256SUMS in place. Locally, with a throwaway key
+(`openssl genpkey -algorithm SLH-DSA-SHAKE-128s`) and its header:
+
+```sh
+SLH_PUB=<test.h> firmware-arm/signing/resign-slh.sh <test.pem> /tmp/out firmware-arm/releases/archive/*.signed.sim
+# SIGNED each; an image already signed by the release key: KEEP; by another: SKIP (exit 1)
 python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pubkey.h <out.signed.sim>
 ```
 
