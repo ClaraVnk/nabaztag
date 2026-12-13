@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://terrier.cyberloutre.fr/"><img src="https://img.shields.io/badge/warren-Le%20Terrier-8957e5?style=flat-square" alt="Le Terrier, the hosted warren"></a>
-  <img src="https://img.shields.io/badge/firmware-Naboot%201.2.1.4-8957e5?style=flat-square" alt="Naboot 1.2.1.4">
+  <img src="https://img.shields.io/badge/firmware-Naboot%201.2.1.7-8957e5?style=flat-square" alt="Naboot 1.2.1.7">
   <a href="https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.1"><img src="https://img.shields.io/badge/Karotz-Terrier%20OS%201.0.1%20%C2%B7%20Linux%206.1-8957e5?style=flat-square" alt="Terrier OS 1.0.1, Linux 6.1"></a>
   <a href="https://github.com/ClaraVnk/terrier-ha"><img src="https://img.shields.io/badge/HACS-integration-41BDF5?style=flat-square&logo=home-assistant&logoColor=white" alt="HACS integration"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="License: Apache 2.0"></a>
@@ -34,7 +34,7 @@ project brings them back:
 ## Which rabbit?
 
 - **Nabaztag:tag (v2, 2006)** — the rabbit this project was built on, tested
-  every day on real hardware. Naboot 1.2.1.4, stable.
+  every day on real hardware. Naboot 1.2.1.7, stable.
   Guide: <https://terrier.cyberloutre.fr/naboot> · details: [`docs/NABOOT.md`](docs/NABOOT.md).
 - **Nabaztag:tag with a TagTagTag board (a v2 on [Pynab](https://github.com/nabaztag2018/pynab))**
   — beta, on Le Terrier (client 0.1.24, 27 November 2026), as one more Pynab service: the Terrier's client
