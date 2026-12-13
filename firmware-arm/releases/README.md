@@ -15,11 +15,39 @@
 > stock rabbit works fine with the Home Assistant add-on.
 
 This folder holds the firmware we ship: the hardware-verified release the
-community downloads (1.2.1.4). Every earlier release, and the old `minimal`
+community downloads (1.2.1.7). Every earlier release, and the old `minimal`
 rescue build, is in `archive/`. Each is reproducible and signed. Test / dev /
 experimental builds stay out of git (see `../.gitignore`).
 
-## `naboot-1.2.1.4.signed.sim` — the release
+## `naboot-1.2.1.7-slh.signed.sim` — the release
+
+| | |
+|---|---|
+| **Hardware** | Nabaztag:tag v2 (2006 — mic + RFID) |
+| **Build mode** | `naboot-1.2.1.7-slh` (`firmware-arm/apply-mods.py`), built and signed by the release workflow (run 48744003174) |
+| **Firmware version** | `1.2.1.7` |
+| **Size** | 126 964 of 126 976 bytes |
+| **Signature** | Ed25519 (`../keys/signing_pubkey.h`) and SLH-DSA-SHAKE-128s (`../keys/slh_pubkey.h`); older bootloaders read the first only |
+| **sha256** | `2855c535b5a559e770e503ab0d7b8f3f711aa394fa85b8ddf3c26a7ab957e4b2` (the `.sim`); the plain image is `8fabc9ddb936…` |
+
+**What changed since 1.2.1.4:**
+
+- Every image is flashed only if both signatures hold: Ed25519 and
+  SLH-DSA-SHAKE-128s (FIPS 205, post-quantum) (1.2.1.7: `verify_slh`).
+- Post-quantum adoption: X25519 + ML-KEM-768, the rabbit only
+  encapsulates; a rabbit adopted with X25519 alone renews its key once,
+  by itself (1.2.1.6: `adoption_pq`).
+- On a network with several access points under one name, the rabbit tries
+  the next one when one declines it (1.2.1.5: `bss_fallback`).
+
+**On a rabbit (2026-12-11):** Nabazprout took this image over the air from
+Le Terrier at 12:03, both signatures checked, flashed without error, and
+runs it since; its key was renewed post-quantum. This is the image it runs,
+not a rebuild. Emulator proofs: RUNBOOK, Naboot 1.2.1.7 and 1.2.1.6.
+
+`naboot-1.2.1.4` is archived below.
+
+## `archive/naboot-1.2.1.4.signed.sim` — archived (the previous release)
 
 | | |
 |---|---|
@@ -47,7 +75,7 @@ closed by itself after ten minutes (Clara). Emulator: `../emulator/tools/config-
 626 s; a phone on the page keeps it open; the 1.2.1.3 control stays open).
 This is the image they run, not a rebuild.
 
-`naboot-1.2.1.2` is archived below.
+`naboot-1.2.1.2` was archived below at the time.
 
 ## `archive/naboot-1.2.1.2.signed.sim` — archived (the previous release)
 
