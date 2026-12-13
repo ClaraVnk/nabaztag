@@ -26,7 +26,7 @@ CRYPTO_H := net/aes128.h net/p256.h net/sha256.h net/cmac.h net/sae.h net/nab_kx
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open kx tls tls-interop tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -144,6 +144,19 @@ tls-interop-chacha: $(CRYPTO_H)
 vm_strcmp:
 	@echo "== OPstrcmp: the shorter string, then the longer one's tail (vm_strcmp_bound)"
 	@$(CC) $(CFLAGS) $(SAN) $(if $(BEFORE),-DBEFORE) $(if $(FIRSTCUT),-DFIRSTCUT) -o /tmp/t_vm_strcmp test_vm_strcmp.c && /tmp/t_vm_strcmp
+
+# psk_dhe (2026-12-13): the warren session with an X25519 key share,
+# psk_dhe_ke alone, against servers that do not allow psk_ke -- the Terrier
+# takes it as it is (Python ssl prefers DHE when offered). Needs tls_certs'
+# X25519, so tweetnacl, and ChaCha20-Poly1305 as the release builds.
+tls-interop-dhe: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
+	@echo "== TLS 1.3 PSK with (EC)DHE: live, against OpenSSL and Python"
+	@$(CC) $(TNFLAGS) $(SAN) -I$(TN_DIR) -c -o /tmp/tn_dhe.o $(TN_DIR)/tweetnacl.c
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -DNAB_TLS_CERTS -DNAB_TLS_PSK_DHE -DNAB_TLS_CHACHA_ONLY -DNAB_NO_RSA \
+		-o /tmp/t_tls_client_dhe tls_client.c ../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c \
+		../crypto/chachapoly.c ../crypto/nab_bn.c ../crypto/nab_ecdsa.c ../crypto/nab_x509.c \
+		../crypto/nab_sha384.c /tmp/tn_dhe.o
+	@python3 tls_interop.py --client /tmp/t_tls_client_dhe --suite TLS_CHACHA20_POLY1305_SHA256 --dhe
 
 tls-interop: $(CRYPTO_H)
 	@echo "== TLS 1.3 PSK: live, against OpenSSL and Python"

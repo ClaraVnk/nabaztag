@@ -11252,6 +11252,66 @@ def patch_opt_size_crypto(root: Path) -> None:
     print(f"[ok]   {p}: {len(CRYPTO_OBJS)} crypto objects at -Os (measurement build only)")
 
 
+
+def patch_psk_dhe(root: Path) -> None:
+    """Forward secrecy for the warren session (2026-12-13).
+
+    The PSK session offered psk_ke alone: the adoption key alone keyed every
+    session, so a key taken from the Terrier's base later decrypted every
+    session recorded before it, microphone included. With NAB_TLS_PSK_DHE
+    the ClientHello offers psk_dhe_ke alone with an X25519 key share, the
+    ServerHello must answer one, and a fresh secret from the entropy pool
+    (nab_tls_vm.c) keys each session. The Terrier's OpenSSL takes it as it
+    is (tests/Makefile tls-interop-dhe, servers that refuse psk_ke). Costs
+    two X25519 per connection; the code is tls_certs' own. After tls_certs.
+    Idempotent.
+    """
+    h = root / "inc/net/nab_tls.h"
+    if not h.exists() or "#define NAB_TLS_CERTS 1" not in h.read_text():
+        sys.exit("FAIL psk_dhe: tls_certs must run first")
+    t = h.read_text()
+    if "#define NAB_TLS_PSK_DHE 1" in t:
+        print(f"[skip] {h}: already psk_dhe")
+        return
+    # The ClientHello grows by 50 bytes (supported_groups, key_share): 179
+    # with a 12-byte identity, 182 with ".pq", 199 at most. tlsStart's buffer
+    # was 160; nab_tls_start refused, nothing was sent, and the Terrier timed
+    # the handshake out (the emulator proof, 2026-12-13).
+    q = root / "src/vm/vinterp.c"
+    v, v_nl = read_flat(q)
+    old_buf = "/* The ClientHello: 97 bytes plus the identity. */\n          int32_t id=VALTOPNT(VSTACKGET(0));\n          uint8_t ch[160];"
+    if v.count(old_buf) != 1:
+        sys.exit(f"FAIL psk_dhe: {q}: tlsStart's 160-byte buffer not found")
+    write_flat(q, v.replace(old_buf, "/* The ClientHello: 147 bytes plus the identity (psk_dhe). */\n"
+                                     "          int32_t id=VALTOPNT(VSTACKGET(0));\n          uint8_t ch[208];", 1), v_nl)
+    h.write_text(t.replace("#define NAB_TLS_CERTS 1\n",
+                           "#define NAB_TLS_CERTS 1\n/* psk_dhe (apply-mods.py) */\n#define NAB_TLS_PSK_DHE 1\n", 1))
+    print(f"[ok]   {h}: psk_dhe_ke with an X25519 key share")
+
+
+def patch_no_rsa(root: Path) -> None:
+    """No RSA in the certificate check (2026-12-13).
+
+    Only GitHub's release assets have an RSA chain; the Terrier's is ECDSA
+    P-384 and it sends updates in the session (releases.py: bin_url off).
+    With NAB_NO_RSA nab_x509.c refuses a key that is not ECDSA and nothing
+    calls nab_rsa.c, which gc_sections drops (588 bytes in 1.2.1.7), the room
+    psk_dhe needs. The bignum code stays (ECDSA uses it). After tls_certs.
+    Idempotent.
+    """
+    h = root / "inc/net/nab_pki.h"
+    if not h.exists():
+        sys.exit("FAIL no_rsa: tls_certs must run first")
+    t = h.read_text()
+    if "#define NAB_NO_RSA 1" in t:
+        print(f"[skip] {h}: already without RSA")
+        return
+    guard = "#ifndef NAB_PKI_H\n"
+    if t.count(guard) != 1:
+        sys.exit("FAIL no_rsa: nab_pki.h guard not found")
+    h.write_text(t.replace(guard, "/* no_rsa (apply-mods.py) */\n#define NAB_NO_RSA 1\n" + guard, 1))
+    print(f"[ok]   {h}: ECDSA certificates only")
+
 def patch_verify_slh(root: Path) -> None:
     """verifySig requires two signatures: Ed25519 and SLH-DSA-SHAKE-128s.
 
@@ -11374,7 +11434,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -11540,6 +11600,7 @@ def main() -> int:
         # fallback of a mesh and the post-quantum adoption of 1.2.1.4-pq.
         "naboot-1.2.1.6": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,linker_keep,gc_sections",
         "naboot-1.2.1.7-slh": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,linker_keep,gc_sections",
+        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -11797,6 +11858,8 @@ def main() -> int:
             ("vm_seed_hidden", ("adoption_kx",)),
             ("tls_in_overflow", ("tls_psk",)),
             ("tls_chacha_only", ("tls_psk",)),
+            ("psk_dhe", ("tls_certs",)),
+            ("no_rsa", ("tls_certs",)),
             ("config_presence", ("gzip_setup", "strip_factory_test")),
             ("boot_noserver", ("kx_report", "adoption_boot", "boot_tls")),
             ("wifi_diag", ("link_liveness", "wpa3_sae", "group_cipher", "stdlib")),
@@ -11938,6 +12001,8 @@ def main() -> int:
         "boot_strip_login": patch_boot_strip_login,
         "opt_size_crypto": patch_opt_size_crypto,
         "tls_chacha_only": patch_tls_chacha_only,
+        "psk_dhe": patch_psk_dhe,
+        "no_rsa": patch_no_rsa,
     }
     global _BOOT_DIAG
     _BOOT_DIAG = "boot_diag" in [x.strip() for x in steps]

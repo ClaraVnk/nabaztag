@@ -78,6 +78,11 @@ void nab_tls_psk(uint8_t psk[NAB_TLS_PSK], const uint8_t key[32]);
  * the caller drew. Returns the record length, 0 if `cap` is too small or
  * the identity too long (state stays IDLE).
  */
+#ifdef NAB_TLS_PSK_DHE
+/** psk_dhe: 32 random bytes, set just before nab_tls_start, which takes
+    them as its X25519 secret and wipes them. */
+extern uint8_t nab_tls_dhe_secret[32];
+#endif
 int nab_tls_start(const uint8_t psk[NAB_TLS_PSK],
                   const uint8_t *identity, uint32_t idlen,
                   const uint8_t random[32], uint8_t *out, uint32_t cap);
