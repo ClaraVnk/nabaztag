@@ -30,6 +30,13 @@
   ],
   packageRules: [
     {
+      // GitHub's runner images (runs-on: ubuntu-24.04): ubuntu-26.04 is not
+      // a label GitHub offers yet, so actionlint fails and a job would wait
+      // for a runner forever (2026-12-13). Moved by hand when it exists.
+      matchDatasources: ["github-runners"],
+      enabled: false,
+    },
+    {
       // Minor and patch versions and new digests merge themselves once the
       // checks are green; a major version waits for a human.
       matchUpdateTypes: ["minor", "patch", "digest", "pinDigest"],
