@@ -2131,6 +2131,30 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
+### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
+
+`naboot-1.2.1.8` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
+session offered psk_ke alone: the adoption key keyed every session, so a key
+taken later from the Terrier's base would open every recorded one. psk_dhe
+offers psk_dhe_ke alone with an X25519 key share (the code tls_certs already
+had), requires the server's share, and draws a fresh secret from the entropy
+pool for each session. no_rsa drops RSA certificates (only GitHub's release
+assets use them; the Terrier sends updates in the session): nab_rsa.c alone
+was 588 bytes. 126080 of 126976 bytes, 884 fewer than 1.2.1.7 with psk_dhe in.
+
+```sh
+cd firmware-arm/tests && make SAN= tls-interop-dhe     # OpenSSL and Python ssl, psk_ke not allowed
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8 --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218 \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode <served runtime> \
+  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
+```
+
+Cost: two X25519 per connection, 63.6 M instructions each
+(tools/cost/results-2026-11-08.txt), a few seconds on the ARM7 at boot.
+
 ### Naboot 1.2.1.7: a second, post-quantum signature (`verify_slh`, 2026-12-10)
 
 `naboot-1.2.1.7-slh` = 1.2.1.6 + verify_slh: an image is flashed only if

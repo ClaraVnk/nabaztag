@@ -46,6 +46,10 @@ emu += ["adoption_pq"]
 # verify_slh (2026-12-10): the VM's verifySig takes Ed25519 + SLH-DSA, as
 # the image's does (the Makefile compiles the tree's nab_sig.c and nab_slh.c).
 emu += ["verify_slh"]
+# psk_dhe, no_rsa (2026-12-13): defines in the tree's nab_tls.h and
+# nab_pki.h, which the emulator includes before ../crypto's, so its XMPP
+# session offers psk_dhe_ke as the image's does.
+emu += ["psk_dhe", "no_rsa"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:

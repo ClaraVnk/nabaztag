@@ -42,6 +42,10 @@ int nab_tls_vm_start(const uint8_t *identity, uint32_t idlen, uint8_t *out, uint
   if (!nab_kx_key_set) return 0;
   nab_tls_psk(psk, nab_kx_key);
   ieee80211_rng_bytes(rnd, sizeof rnd);
+#ifdef NAB_TLS_PSK_DHE
+  /* The ephemeral secret is a secret: from the pool as the adoption's. */
+  ieee80211_rng_bytes(nab_tls_dhe_secret, sizeof nab_tls_dhe_secret);
+#endif
 #ifdef NAB_KX_PQ
   /* adoption_pq: a key renewed with ML-KEM is named "<mac>.pq", so the
      Terrier, which keeps both until then, knows which this rabbit holds. */
