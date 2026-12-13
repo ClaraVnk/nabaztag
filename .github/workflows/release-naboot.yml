@@ -27,8 +27,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sign:
+  # Publishing a draft whose tag does not exist yet creates the tag, and the
+  # tag push came back here: a rebuilt image (another build mark, never on a
+  # rabbit) in a second draft beside the published 1.2.1.7 (2026-12-13).
+  # A published release is never rebuilt nor overwritten; a draft is
+  # replaced only when asked for by hand.
+  guard:
     if: github.actor == 'ClaraVnk'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+      state: ${{ steps.look.outputs.state }}
+    env:
+      MODE: ${{ inputs.mode || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: look
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$MODE\") | if .draft then \"draft\" else \"published\" end" | sort -u)
+          echo "release for $MODE: ${state:-none}"
+          echo "state=${state:-none}" >> "$GITHUB_OUTPUT"
+          case "$state" in
+            *published*) echo "already published: nothing built"; echo build=no >> "$GITHUB_OUTPUT" ;;
+            draft) if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo build=yes >> "$GITHUB_OUTPUT"
+                   else echo "a draft exists: run it by hand to replace it"; echo build=no >> "$GITHUB_OUTPUT"; fi ;;
+            *) echo build=yes >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  sign:
+    needs: guard
+    if: github.actor == 'ClaraVnk' && needs.guard.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 60
@@ -90,10 +121,16 @@ jobs:
             out/
             firmware-arm/bin/${{ env.MODE }}/Nab.elf
       - name: Draft release
+        # gh release create makes a second draft beside an existing one, it
+        # does not fail: the draft asked to be replaced takes the new files.
         env:
           GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.guard.outputs.state }}
         run: |
-          gh release create "$MODE" --draft --title "$MODE (draft, to prove)" \
-            --notes "Signed by the release workflow, run ${{ github.run_id }}. Prove it before publishing (docs/RUNBOOK.md, Releasing)." \
-            "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS \
-            || gh release upload "$MODE" --clobber "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS
+          if [ "$STATE" = draft ]; then
+            gh release upload "$MODE" --clobber "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS
+          else
+            gh release create "$MODE" --draft --title "$MODE (draft, to prove)" \
+              --notes "Signed by the release workflow, run ${{ github.run_id }}. Prove it before publishing (docs/RUNBOOK.md, Releasing)." \
+              "out/$MODE.signed.sim" "out/$MODE.bin" out/SHA256SUMS
+          fi

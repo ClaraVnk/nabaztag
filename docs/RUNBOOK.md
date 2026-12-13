@@ -87,7 +87,10 @@ runner (`build.sh --remote local`), signs with the key of the `release`
 environment (secret `NABOOT_SIGNING_SEED_HEX`, copied from OpenBao), checks
 it with `verify_sim.py` and leaves it in a **draft** release with its
 sha256. Only Clara's account runs it; the environment takes only `main` and
-the release tags. Then the proofs below, then publish the draft.
+the release tags. Then the proofs below, then publish the draft. A tag that
+already has a published release builds nothing (publishing a draft creates
+its tag, which used to rebuild it, 2026-12-13); a tag push beside a draft
+builds nothing either: run it by hand to replace the draft's files.
 
 By hand, as before:
 
