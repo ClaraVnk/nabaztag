@@ -2152,7 +2152,7 @@ python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key <slh.pem> -o <out.s
 ```
 
 All the older releases at once, by the CI (Actions > resign-slh, by hand,
-key of the `release` environment): `releases/archive/` comes back as the
+key of the `release` environment): `firmware-arm/releases/archive/` comes back as the
 artifact `resigned`, for a pull request; with `releases` ticked, every
 published naboot-* release whose image has Ed25519 alone gets the twice-
 signed file and a new SHA256SUMS in place. Locally, with a throwaway key
