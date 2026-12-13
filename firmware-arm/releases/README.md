@@ -10,7 +10,7 @@
 > bytecode the warren now serves, or JTAG.
 
 > **Note (2026-12-13):** every image in `archive/` now carries the second
-> signature (SLH-DSA, `signing/resign-slh.sh`, workflow `resign-slh`) after
+> signature (SLH-DSA, `../signing/resign-slh.sh`, workflow `resign-slh`) after
 > its Ed25519 one, so a rabbit on 1.2.1.7 or later can go back to it; the
 > image itself is unchanged and older bootloaders read the first signature
 > only. The sha256 below are those of the twice-signed files.
