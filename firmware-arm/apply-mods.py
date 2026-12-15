@@ -702,6 +702,111 @@ def patch_aes_one_schedule(root: Path) -> None:
     print(f"[ok]   {cmac}, {aes}: one key schedule, InvMixColumns on xtime alone")
 
 
+_RATE_TABLES_C = r'''/* rate_tables (apply-mods.py, 2026-12-15): the three switch statements
+   and the twelve tests as two tables indexed by the IEEE80211_RATEMASK
+   bit. Same values for every input, the oddities included: 12 and 18 Mb/s
+   have no RT2501 rate here and fall to RT2501_RATE_1, as they did
+   (tests/test_rate_tables.c compares every mask and every rate). */
+static const uint8_t ieee80211_rate_tab[12] = {
+	2, 4, 11, 12, 18, 22, 24, 36, 48, 72, 96, 108
+};
+static const uint8_t ieee80211_rt2501rate_tab[12] = {
+	RT2501_RATE_1, RT2501_RATE_2, RT2501_RATE_5_5, RT2501_RATE_6,
+	RT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_1, RT2501_RATE_1,
+	RT2501_RATE_24, RT2501_RATE_36, RT2501_RATE_48, RT2501_RATE_54
+};
+
+static uint16_t ieee80211_rate_to_mask(uint8_t rate)
+{
+	uint32_t i;
+	for(i=0;i<12;i++)
+		if(ieee80211_rate_tab[i] == rate) return (uint16_t)(1u << i);
+#ifdef DEBUG_WIFI
+	sprintf(dbg_buffer,
+		"Unknown rate in ieee80211_rate_to_mask (%d)"EOL,
+		rate);
+	DBG_WIFI(dbg_buffer);
+#endif
+	return 0;
+}
+
+/* The bit of a mask that has exactly one of the twelve, or 12. */
+static uint32_t ieee80211_mask_bit(uint16_t mask)
+{
+	uint32_t i;
+	for(i=0;i<12;i++)
+		if(mask == (1u << i)) break;
+	return i;
+}
+
+static uint8_t ieee80211_mask_to_rate(uint16_t mask)
+{
+	uint32_t i = ieee80211_mask_bit(mask);
+	if(i == 12) {
+		DBG_WIFI("Unknown mask in ieee80211_mask_to_rate"EOL);
+		return 0;
+	}
+	return ieee80211_rate_tab[i];
+}
+
+static uint8_t ieee80211_mask_to_rt2501rate(uint16_t mask)
+{
+	uint32_t i = ieee80211_mask_bit(mask);
+	return (i == 12) ? RT2501_RATE_1 : ieee80211_rt2501rate_tab[i];
+}
+
+/* The two masks differ in three bits: 6, 9 and 11 Mb/s are bits 3, 4, 5
+   in one and 4, 5, 3 in the other. */
+static uint16_t ieee80211_mask_to_rt2501mask(unsigned short ieee80211mask)
+{
+	return (uint16_t)((ieee80211mask & 0x0FC7)
+	                | ((ieee80211mask & 0x0018) << 1)
+	                | ((ieee80211mask & 0x0020) >> 2));
+}
+
+'''
+
+
+def patch_rate_tables(root: Path) -> None:
+    """ieee80211.c's rate conversions as tables (2026-12-15).
+
+    ieee80211_rate_to_mask, _mask_to_rate, _mask_to_rt2501rate and
+    _mask_to_rt2501mask: three switch statements of twelve cases and
+    twelve tests, 392 bytes and more inlined in the scan. Two tables of
+    twelve bytes and a search. A radio file: nothing changes but how the
+    same values are found, and tests/test_rate_tables.c (`make
+    rate-tables`) compares the old and the new functions on all 65 536
+    masks and all 256 rates. The step also checks the constants the bit
+    trick stands on. Idempotent.
+    """
+    p = root / "src/net/ieee80211.c"
+    t, nl = read_flat(p)
+    if "/* rate_tables (apply-mods.py" in t:
+        print(f"[skip] {p}: rate conversions already tables")
+        return
+    s = t.find("static uint16_t ieee80211_rate_to_mask(uint8_t rate)\n")
+    e = t.find("static uint8_t ieee80211_crypt_to_rt2501cipher(uint8_t crypt)\n")
+    if s < 0 or e < s:
+        sys.exit(f"FAIL {p}: the rate functions are not where rate_tables expects")
+    import hashlib
+    h = hashlib.sha256(t[s:e].encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    if h != _RATE_TABLES_OLD_SHA:
+        sys.exit(f"FAIL {p}: the rate functions changed ({h}); rate_tables was proven on {_RATE_TABLES_OLD_SHA}")
+    hdr = read_flat(root / "inc/usb/rt2501usb.h")[0]
+    order = ["1", "2", "5_5", "6", "9", "11", "12", "18", "24", "36", "48", "54"]
+    rt = ["1", "2", "5_5", "11", "6", "9", "12", "18", "24", "36", "48", "54"]
+    for name, lst in (("IEEE80211", order), ("RT2501", rt)):
+        for bit, r in enumerate(lst):
+            if not re.search(r"#define\s+%s_RATEMASK_%s\s+\(1<<%d\)" % (name, r, bit), hdr):
+                sys.exit(f"FAIL rate_tables: {name}_RATEMASK_{r} is not bit {bit}")
+    t = t[:s] + _RATE_TABLES_C + t[e:]
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: rate conversions as two tables of twelve bytes")
+
+
+_RATE_TABLES_OLD_SHA = "52ff3d5cdc8d7adb"
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -11852,7 +11957,7 @@ def main() -> int:
         # 1.2.1.8 with the flash it gives back (2026-12-15, not a release):
         # TweetNaCl's constants at their width, newlib's memcpy family by
         # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
-        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,linker_keep,gc_sections",
+        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12257,6 +12362,7 @@ def main() -> int:
         "poly_arm": patch_poly_arm,
         "shared_zero32": patch_shared_zero32,
         "aes_one_schedule": patch_aes_one_schedule,
+        "rate_tables": patch_rate_tables,
         "tls_chacha_only": patch_tls_chacha_only,
         "psk_dhe": patch_psk_dhe,
         "no_rsa": patch_no_rsa,

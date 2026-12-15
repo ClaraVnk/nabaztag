@@ -10,7 +10,9 @@
 #                           the one it rewrites, RFC 7748 and RFC 8032.
 #   aes_one_schedule        test_aes_one.c: FIPS-197 both ways, then the
 #                           step's aes128.c and cmac.c against the two
-#                           it rewrites.
+#                           it rewrites;
+#   rate_tables             test_rate_tables.c at ieee80211.c's -O1: every
+#                           mask and every rate, tables against switches.
 #
 # In the cost harness's image (tools/cost/Containerfile; its own gcc,
 # newlib's semihosting for printf), both phases at once:
@@ -90,6 +92,20 @@ if [ $PHASE != run ]; then
   done
   arm-none-eabi-gcc $F -DAES_ONE_N=2000 -I$OUT/inc -o $OUT/aes.elf test_aes_one.c \
     $OUT/aes-old-aes128.o $OUT/aes-old-cmac.o $OUT/aes-new-aes128.o $OUT/aes-new-cmac.o
+  # rate_tables: the functions cut out of ieee80211.c, as `make rate-tables` does.
+  cut_rates() { tr -d '\r' < $1 | sed -n "/^$2/,/^static uint8_t ieee80211_crypt_to_rt2501cipher/p" | sed '$d' > $3; test -s $3; }
+  stage rate src/net/ieee80211.c ../vendor/nabgcc/src/net/ieee80211.c ""
+  mkdir -p $OUT/rate/inc/usb && cp ../vendor/nabgcc/inc/usb/rt2501usb.h $OUT/rate/inc/usb/
+  cut_rates $OUT/rate/src/net/ieee80211.c 'static uint16_t ieee80211_rate_to_mask' $OUT/rate/old.inc
+  if [ -n "$TREE" ]; then
+    cut_rates $TREE/src/net/ieee80211.c '\/\* rate_tables (apply-mods.py' $OUT/rate/new.inc || { echo "FAIL  $TREE has no rate_tables"; exit 1; }
+  else
+    python3 ../apply-mods.py --steps rate_tables $OUT/rate > /dev/null
+    cut_rates $OUT/rate/src/net/ieee80211.c '\/\* rate_tables (apply-mods.py' $OUT/rate/new.inc
+  fi
+  cat ../vendor/nabgcc/inc/usb/rt2501usb.h ../vendor/nabgcc/inc/usb/rt2501usb_hw.h | tr -d '\r' \
+    | grep -E '^#define[[:space:]]+(IEEE80211_RATEMASK|RT2501_RATEMASK|RT2501_RATE)_[0-9_]+[[:space:]]' > $OUT/rate/defs.h
+  arm-none-eabi-gcc -O1 -mthumb -mthumb-interwork -mcpu=arm7tdmi --specs=rdimon.specs -I$OUT/rate -o $OUT/rate.elf test_rate_tables.c
   # A signature check is 170 M instructions here: fewer random keys than on the host.
   arm-none-eabi-gcc $F -DTN_KEYS=8 -DTN_X=16 -I../upstream/tweetnacl -o $OUT/tn.elf test_tn_consts.c $OUT/tn-ref.o $OUT/tn-small.o
 fi
@@ -105,4 +121,6 @@ if [ $PHASE != build ]; then
   echo "== aes_one_schedule on qemu-arm (arm7tdmi, -Os)"
   grep aes- $OUT/sizes.txt
   qemu-arm $OUT/aes.elf
+  echo "== rate_tables on qemu-arm (arm7tdmi, Thumb, -O1)"
+  qemu-arm $OUT/rate.elf
 fi

@@ -55,6 +55,11 @@ emu += ["psk_dhe", "no_rsa"]
 # constants. Not small_mem nor poly_arm: ARM assembly and an ARM-state
 # attribute, which a host build cannot see (tests/arm-mem.sh, arm-crypto.sh).
 emu += ["tweetnacl_small_consts"]
+# rate_tables (2026-12-15): the emulator compiles the tree's ieee80211.c, so
+# its association runs the tables. Not shared_zero32 nor aes_one_schedule:
+# nab_tls.c, cmac.c and aes128.c come from ../crypto here (tests/Makefile's
+# space-crypto runs the suites on those).
+emu += ["rate_tables"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:
