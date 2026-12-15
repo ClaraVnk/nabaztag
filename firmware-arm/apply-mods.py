@@ -585,6 +585,59 @@ def patch_poly_arm(root: Path) -> None:
     print(f"[ok]   {p}: poly_block in ARM state (UMULL/UMLAL)")
 
 
+def patch_shared_zero32(root: Path) -> None:
+    """One table of 32 zero bytes and one X25519 base point (2026-12-15).
+
+    nab_tls.c carried four `static const uint8_t zero[32]` and two
+    `nine[32]`, one per block that needed it, and ieee80211.c a fifth run
+    of zeros (ieee80211_sae_release): 224 bytes of .rodata for 64 bytes of
+    content. One `nab_zero32` and one `nine` at file scope; the code that
+    reads them is untouched. After tls_certs and psk_dhe. Idempotent.
+    """
+    tls = root / "src/net/nab_tls.c"
+    if not tls.exists():
+        sys.exit("FAIL shared_zero32: tls_certs must run first")
+    t = tls.read_text()
+    if "/* shared_zero32 */" in t:
+        print(f"[skip] {tls}: already one zero[32]")
+        return
+    nz = len(re.findall(r"^ *static const uint8_t zero\[32\] = \{0\};\n", t, flags=re.M))
+    nn = len(re.findall(r"^ *static const uint8_t nine\[32\] = \{9\};\n", t, flags=re.M))
+    if nz < 2 or nn < 1:
+        sys.exit(f"FAIL {tls}: {nz} zero[32], {nn} nine[32]: not the shape shared_zero32 expects")
+    t = re.sub(r"^ *static const uint8_t zero\[32\] = \{0\};\n", "", t, flags=re.M)
+    t = re.sub(r"^ *static const uint8_t nine\[32\] = \{9\};\n", "", t, flags=re.M)
+    anchor = '#include "net/nab_tls.h"\n'
+    if t.count(anchor) != 1:
+        sys.exit(f"FAIL {tls}: no include to anchor shared_zero32 on")
+    t = t.replace(anchor, anchor +
+                  "/* shared_zero32 */\n"
+                  "const uint8_t nab_zero32[32] = {0};\n"
+                  "#define zero nab_zero32\n"
+                  "/* X25519's base point; unused in a build without a key share */\n"
+                  "static const uint8_t nine[32] __attribute__((unused)) = {9};\n", 1)
+    tls.write_text(t)
+    print(f"[ok]   {tls}: one zero[32] for {nz}, one nine[32] for {nn}")
+
+    wifi = root / "src/net/ieee80211.c"
+    old = "  static const uint8_t zero[IEEE80211_SAE_REQ_LEN];\n"
+    w, wnl = read_flat(wifi) if wifi.exists() else ("", "\n")
+    if w.count(old) != 1:
+        print(f"[skip] {wifi}: no zero[IEEE80211_SAE_REQ_LEN] (sae_required not applied)")
+        return
+    a = w.index(old)
+    b = w.index("\n}\n", a)
+    body = w[a + len(old):b]
+    body = re.sub(r"\bzero\b", "nab_zero32", body)
+    w = (w[:a] +
+         "  /* shared_zero32: nab_tls.c's zeros, which must be long enough */\n"
+         "  extern const uint8_t nab_zero32[32];\n"
+         "  typedef char nab_zero32_fits[(IEEE80211_SAE_REQ_LEN <= 32) ? 1 : -1];\n" +
+         body + w[b:])
+    write_flat(wifi, w, wnl)
+    print(f"[ok]   {wifi}: ieee80211_sae_release compares with nab_zero32")
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -11735,7 +11788,7 @@ def main() -> int:
         # 1.2.1.8 with the flash it gives back (2026-12-15, not a release):
         # TweetNaCl's constants at their width, newlib's memcpy family by
         # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
-        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,linker_keep,gc_sections",
+        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12138,6 +12191,7 @@ def main() -> int:
         "tweetnacl_small_consts": patch_tweetnacl_small_consts,
         "small_mem": patch_small_mem,
         "poly_arm": patch_poly_arm,
+        "shared_zero32": patch_shared_zero32,
         "tls_chacha_only": patch_tls_chacha_only,
         "psk_dhe": patch_psk_dhe,
         "no_rsa": patch_no_rsa,

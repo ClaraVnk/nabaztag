@@ -18,7 +18,14 @@ CFLAGS  ?= -O1 -g -std=c99 -Wall -Wextra -Werror -pedantic
 TNFLAGS ?= -O1 -g -std=c99 -w
 SAN     ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 INC     := -I. -I../crypto -Inet
-SRC     := ../crypto/aes128.c
+# Where the suites take our crypto sources. `make space-crypto` leaves in
+# /tmp/nab-space-crypto the files as naboot-1.2.1.8-space compiles them
+# (shared_zero32); `make CRYPTO=/tmp/nab-space-crypto`
+# then runs every suite on those.
+CRYPTO  ?= ../crypto
+# After share_sbox cmac.c takes its S-box from aes128.c.
+CMAC_AES := $(if $(filter ../crypto,$(CRYPTO)),,$(CRYPTO)/aes128.c)
+SRC     := $(CRYPTO)/aes128.c
 # Defined before any rule that uses it: a prerequisite list is
 # expanded when the rule is read, not when it runs.
 CRYPTO_H := net/aes128.h net/p256.h net/sha256.h net/cmac.h net/sae.h net/nab_kx.h net/nab_tls.h net/nab_rng.h net/nab_pki.h net/chachapoly.h net/nab_mlkem.h
@@ -27,7 +34,7 @@ comma := ,
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open tn-consts kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open tn-consts space-crypto kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -93,7 +100,7 @@ uart_fmt:
 sbox: $(CRYPTO_H)
 	@echo "== cmac.c on aes128.c's S-box: FIPS-197, RFC 3394, CMAC and BIP again"
 	@rm -rf $(SLIM_DIR)/sbox && mkdir -p $(SLIM_DIR)/sbox/src/net && touch $(SLIM_DIR)/sbox/Makefile
-	@cp ../crypto/aes128.c ../crypto/cmac.c $(SLIM_DIR)/sbox/src/net/
+	@cp $(addprefix ../crypto/,aes128.c cmac.c) $(SLIM_DIR)/sbox/src/net/
 	@python3 ../apply-mods.py --steps share_sbox $(SLIM_DIR)/sbox >/dev/null
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes_shared test_aes.c $(SLIM_DIR)/sbox/src/net/aes128.c && /tmp/t_aes_shared
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_cmac_shared test_cmac.c $(SLIM_DIR)/sbox/src/net/cmac.c $(SLIM_DIR)/sbox/src/net/aes128.c && /tmp/t_cmac_shared
@@ -109,6 +116,16 @@ md5:
 	@$(CC) $(CFLAGS) $(SAN) -Wno-unused-function -I$(NABGCC)/inc -DHASH_C='"$(SLIM_DIR)/md5/src/net/hash.c"' -o /tmp/t_md5 test_md5.c && /tmp/t_md5
 
 slim: uart_fmt sbox md5
+
+# naboot-1.2.1.8-space's steps on our own files (2026-12-15). A fresh copy
+# each time; ieee80211.c is not here, so shared_zero32 does nab_tls.c alone.
+SPACE_DIR := /tmp/nab-space-crypto
+space-crypto:
+	@echo "== crypto/ as naboot-1.2.1.8-space compiles it, in $(SPACE_DIR)"
+	@mkdir -p $(SPACE_DIR)/src/net && touch $(SPACE_DIR)/Makefile
+	@cp $(wildcard ../crypto/*.c) $(SPACE_DIR)/src/net/
+	@python3 ../apply-mods.py --steps share_sbox,shared_zero32 $(SPACE_DIR) | sed 's/^/   /'
+	@cp $(SPACE_DIR)/src/net/*.c $(SPACE_DIR)/
 
 # The adoption key exchange: TweetNaCl's X25519 patched as the firmware
 # builds it (sign_open_alias, verify_wdt, x25519_wdt -- the last two call
@@ -127,7 +144,7 @@ kx: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 	@echo "== the adoption key exchange, against OpenSSL"
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TNKX_DIR) -c -o /tmp/tn_kx.o $(TNKX_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -o /tmp/t_kx test_kx.c \
-		../crypto/nab_kx.c ../crypto/sha256.c /tmp/tn_kx.o && /tmp/t_kx
+		$(CRYPTO)/nab_kx.c $(CRYPTO)/sha256.c /tmp/tn_kx.o && /tmp/t_kx
 
 # The hybrid exchange (adoption_pq, 2026-12-04): mlkem-native's
 # encapsulation in nab_mlkem.c and nab_kx_derive_hybrid, against OpenSSL's
@@ -137,8 +154,8 @@ kx-pq: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 	@python3 vectors_kx_pq.py > /tmp/vectors_kx_pq.h
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TNKX_DIR) -c -o /tmp/tn_kxpq.o $(TNKX_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -I/tmp -I../vendor/mlkem-native -I../crypto/mlk-host -DNAB_KX_PQ \
-		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_pq test_kx_pq.c ../crypto/nab_mlkem.c \
-		../crypto/nab_kx.c ../crypto/nab_kx_vm.c ../crypto/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
+		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_pq test_kx_pq.c $(CRYPTO)/nab_mlkem.c \
+		$(CRYPTO)/nab_kx.c $(CRYPTO)/nab_kx_vm.c $(CRYPTO)/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
 
 # TLS 1.3 PSK. `tls` replays the recorded OpenSSL session offline
 # (test_tls.c) and needs nothing; `tls-interop` runs the live client against
@@ -147,14 +164,14 @@ kx-pq: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 tls: $(CRYPTO_H)
 	@echo "== TLS 1.3 PSK: the recorded OpenSSL session, replayed and damaged"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_tls test_tls.c \
-		../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c && /tmp/t_tls
+		$(CRYPTO)/nab_tls.c $(CRYPTO)/sha256.c $(CRYPTO)/cmac.c $(CMAC_AES) && /tmp/t_tls
 
 # The same client built ChaCha20-Poly1305-only (tls_chacha_only, a
 # measurement step): openssl s_server offering that suite alone.
 tls-interop-chacha: $(CRYPTO_H)
 	@echo "== TLS 1.3 PSK, ChaCha20-Poly1305 only, live against OpenSSL and Python"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -DNAB_TLS_CHACHA_ONLY -o /tmp/t_tls_client_cc tls_client.c \
-		../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c ../crypto/chachapoly.c
+		$(CRYPTO)/nab_tls.c $(CRYPTO)/sha256.c $(CRYPTO)/cmac.c $(CMAC_AES) $(CRYPTO)/chachapoly.c
 	@python3 tls_interop.py --client /tmp/t_tls_client_cc --suite TLS_CHACHA20_POLY1305_SHA256
 
 # OPstrcmp's memcmp length (review S-4): the shipped expression reads past
@@ -173,15 +190,15 @@ tls-interop-dhe: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 	@echo "== TLS 1.3 PSK with (EC)DHE: live, against OpenSSL and Python"
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TN_DIR) -c -o /tmp/tn_dhe.o $(TN_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -DNAB_TLS_CERTS -DNAB_TLS_PSK_DHE -DNAB_TLS_CHACHA_ONLY -DNAB_NO_RSA \
-		-o /tmp/t_tls_client_dhe tls_client.c ../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c \
-		../crypto/chachapoly.c ../crypto/nab_bn.c ../crypto/nab_ecdsa.c ../crypto/nab_x509.c \
-		../crypto/nab_sha384.c /tmp/tn_dhe.o
+		-o /tmp/t_tls_client_dhe tls_client.c $(CRYPTO)/nab_tls.c $(CRYPTO)/sha256.c $(CRYPTO)/cmac.c $(CMAC_AES) \
+		$(CRYPTO)/chachapoly.c $(CRYPTO)/nab_bn.c $(CRYPTO)/nab_ecdsa.c $(CRYPTO)/nab_x509.c \
+		$(CRYPTO)/nab_sha384.c /tmp/tn_dhe.o
 	@python3 tls_interop.py --client /tmp/t_tls_client_dhe --suite TLS_CHACHA20_POLY1305_SHA256 --dhe
 
 tls-interop: $(CRYPTO_H)
 	@echo "== TLS 1.3 PSK: live, against OpenSSL and Python"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_tls_client tls_client.c \
-		../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c
+		$(CRYPTO)/nab_tls.c $(CRYPTO)/sha256.c $(CRYPTO)/cmac.c $(CMAC_AES)
 	@python3 tls_interop.py --client /tmp/t_tls_client
 
 # x25519_wdt runs before verify_wdt in every adoption mode. verify_wdt used
@@ -201,21 +218,21 @@ wdt_order:
 rng: $(CRYPTO_H)
 	@echo "== the entropy pool: gate, seed, inputs, draws"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_rng test_rng.c \
-		../crypto/nab_rng.c ../crypto/sha256.c && /tmp/t_rng
+		$(CRYPTO)/nab_rng.c $(CRYPTO)/sha256.c && /tmp/t_rng
 
 # Certificates: SHA-384, RSA, ECDSA and X.509 (nab_pki.h), against what
 # vectors_pki.py had OpenSSL make, every tampered variant refused.
 pki: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 	@echo "== certificates: SHA-384, RSA, ECDSA P-256/P-384, X.509 chains"
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TN_DIR) -c -o /tmp/tn_pki.o $(TN_DIR)/tweetnacl.c
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_pki test_pki.c ../crypto/nab_bn.c \
-		../crypto/nab_rsa.c ../crypto/nab_ecdsa.c ../crypto/nab_x509.c ../crypto/nab_sha384.c \
-		../crypto/sha256.c /tmp/tn_pki.o && /tmp/t_pki
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_pki test_pki.c $(CRYPTO)/nab_bn.c \
+		$(CRYPTO)/nab_rsa.c $(CRYPTO)/nab_ecdsa.c $(CRYPTO)/nab_x509.c $(CRYPTO)/nab_sha384.c \
+		$(CRYPTO)/sha256.c /tmp/tn_pki.o && /tmp/t_pki
 
 # ChaCha20-Poly1305 (RFC 8439): its vectors, then OpenSSL's for every length.
 chachapoly: $(CRYPTO_H)
 	@echo "== ChaCha20-Poly1305, RFC 8439 and OpenSSL"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_chachapoly test_chachapoly.c ../crypto/chachapoly.c && /tmp/t_chachapoly
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_chachapoly test_chachapoly.c $(CRYPTO)/chachapoly.c && /tmp/t_chachapoly
 
 # The certificate session (NAB_TLS_CERTS) live against openssl s_server:
 # Let's Encrypt-shaped and RSA chains, both suites, 16 KB records, and what
@@ -224,14 +241,14 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 	@echo "== TLS 1.3 with a certificate, against openssl s_server"
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TN_DIR) -c -o /tmp/tn_tlsc.o $(TN_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -DNAB_TLS_CERTS -o /tmp/t_tls_cert_client tls_cert_client.c \
-		../crypto/nab_tls.c ../crypto/sha256.c ../crypto/cmac.c ../crypto/chachapoly.c \
-		../crypto/nab_bn.c ../crypto/nab_rsa.c ../crypto/nab_ecdsa.c ../crypto/nab_x509.c \
-		../crypto/nab_sha384.c /tmp/tn_tlsc.o
+		$(CRYPTO)/nab_tls.c $(CRYPTO)/sha256.c $(CRYPTO)/cmac.c $(CMAC_AES) $(CRYPTO)/chachapoly.c \
+		$(CRYPTO)/nab_bn.c $(CRYPTO)/nab_rsa.c $(CRYPTO)/nab_ecdsa.c $(CRYPTO)/nab_x509.c \
+		$(CRYPTO)/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
 all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c ../crypto/aes128.c && /tmp/t_aes
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c $(CRYPTO)/aes128.c && /tmp/t_aes
 	@echo
 	@echo "== a real WPA2 message 3, end to end"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_wpa2 test_wpa2.c $(SRC) && /tmp/t_wpa2
@@ -240,16 +257,16 @@ all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pk
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_fuzz test_fuzz.c $(SRC) && /tmp/t_fuzz
 	@echo
 	@echo "== P-256, against OpenSSL and against the curve"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_p256 test_p256.c ../crypto/p256.c && /tmp/t_p256
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_p256 test_p256.c $(CRYPTO)/p256.c && /tmp/t_p256
 	@echo
 	@echo "== SHA-256, HMAC and the 802.11 KDF"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_sha256 test_sha256.c ../crypto/sha256.c && /tmp/t_sha256
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_sha256 test_sha256.c $(CRYPTO)/sha256.c && /tmp/t_sha256
 	@echo
 	@echo "== the AES forward cipher, CMAC and BIP"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_cmac test_cmac.c ../crypto/cmac.c && /tmp/t_cmac
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_cmac test_cmac.c $(CRYPTO)/cmac.c $(CMAC_AES) && /tmp/t_cmac
 	@echo
 	@echo "== SAE: 802.11-2020 Annex J.10 and RFC 9380 vectors, then a full exchange"
-	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_sae test_sae.c ../crypto/sae.c ../crypto/p256.c ../crypto/sha256.c && /tmp/t_sae
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_sae test_sae.c $(CRYPTO)/sae.c $(CRYPTO)/p256.c $(CRYPTO)/sha256.c && /tmp/t_sae
 
 # The sources include <net/aes128.h> the way the firmware tree lays them out.
 # The prerequisite matters: without it the copy is made once and then goes
@@ -272,19 +289,19 @@ vectors:
 # The flash budget is the reason WPA3 was "not impossible, just unimplemented"
 # for so long, so the size is part of the test, not a footnote.
 arm:
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/aes128.c -o /tmp/aes128.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/aes128.c -o /tmp/aes128.o
 	@arm-none-eabi-size /tmp/aes128.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/p256.c -o /tmp/p256.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/p256.c -o /tmp/p256.o
 	@arm-none-eabi-size /tmp/p256.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/sha256.c -o /tmp/sha256.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/sha256.c -o /tmp/sha256.o
 	@arm-none-eabi-size /tmp/sha256.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/cmac.c -o /tmp/cmac.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/cmac.c -o /tmp/cmac.o
 	@arm-none-eabi-size /tmp/cmac.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/sae.c -o /tmp/sae.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/sae.c -o /tmp/sae.o
 	@arm-none-eabi-size /tmp/sae.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/nab_tls.c -o /tmp/nab_tls.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/nab_tls.c -o /tmp/nab_tls.o
 	@arm-none-eabi-size /tmp/nab_tls.o
-	$(ARM_CC) $(ARM_FLAGS) $(INC) -c ../crypto/nab_rng.c -o /tmp/nab_rng.o
+	$(ARM_CC) $(ARM_FLAGS) $(INC) -c $(CRYPTO)/nab_rng.c -o /tmp/nab_rng.o
 	@arm-none-eabi-size /tmp/nab_rng.o
 
 clean:
