@@ -10,7 +10,11 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
- *         [--mssp-strict] [--slider-live] [--realtime]
+ *         [--mssp-strict] [--slider-live] [--realtime] [--ears-at SLOT0 SLOT1]
+ *
+ * --ears-at: the slot each ear's wheel is at on power-on (default 3 3), to
+ * show that homing on the gap ends at the same place from anywhere
+ * (2026-12-15).
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -167,6 +171,7 @@ void gw_rabbit_closed_hook(unsigned long down)
 
 int main(int argc, char **argv)
 {
+  int ear0 = 3, ear1 = 3;
   const char *hex = "nabaztag.hex", *flash = NULL, *warren = NULL;
   double seconds = 10;
   int want_hot = 0;
@@ -179,6 +184,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--trace-pins")) B.trace_pins = 1;
     else if(!strcmp(argv[i], "--trace-bus")) B.trace_bus = 1;
     else if(!strcmp(argv[i], "--hot")) want_hot = 1;
+    else if(!strcmp(argv[i], "--ears-at") && i + 2 < argc) { ear0 = atoi(argv[++i]); ear1 = atoi(argv[++i]); }
     else if(!strcmp(argv[i], "--flash-chip") && i + 1 < argc) spi_flash_chip(!strcmp(argv[++i], "081"));
     else if(!strcmp(argv[i], "--warren") && i + 1 < argc) warren = argv[++i];
     else if(!strcmp(argv[i], "--ssid") && i + 1 < argc) snprintf(prism_ssid, sizeof(prism_ssid), "%s", argv[++i]);
@@ -239,7 +245,7 @@ int main(int argc, char **argv)
   pic_flash_load();
   board_log("flash: %d bytes from %s", flash_load(flash), flash ? flash : "(blank)");
 
-  ears_init(3, 3);
+  ears_init(ear0, ear1);
   gw_init(warren);
   uint64_t end = (uint64_t)(seconds * (double)CYCLES_HZ);
   struct timespec rt0;
