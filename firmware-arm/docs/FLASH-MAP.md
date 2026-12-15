@@ -406,12 +406,20 @@ image of the six steps:
   in the session, `verifySig gate: signature OK`, the install started, in
   both.
 
-Not proven: anything on hardware. The emulator compiles C for the host and
-sees neither the assembly nor the ARM-state function, and it takes
-nab_tls.c, aes128.c and cmac.c from crypto/, not from the tree (the host
-suites and qemu-arm run those); qemu-arm sees everything but no radio;
-flashsim stops at `main()`. Nabazprout is the next step, by OTA, one
-click.
+- the emulator built as an ARMv4T program and run under qemu-arm
+  (`Containerfile.arm`: Thumb with interworking, the crypto from the
+  patched tree, `nab_mem.s` linked in front of the C library, `poly_block`
+  in ARM state; `tools/arm-check.sh` reads all three off the binary):
+  the same proof and the same update, 1.2.1.8 first, the same lines as on
+  the host; and with one instruction of `nab_mem.s` wrong the emulator
+  crashes on both boots (exit 139, no challenge answered).
+
+Not proven: anything on hardware. The ARM-built emulator runs the
+assembly, the ARM-state function and the tree's crypto, but compiled by
+Alpine's gcc 16.2 on musl, where the image is built by gcc 12.2.1 on
+newlib (`arm-crypto.sh` runs the image's crypto objects by 12.2.1);
+neither emulator has a radio or a USB host; flashsim stops at `main()`.
+Nabazprout is the next step, by OTA, one click.
 
 ### What else was measured, largest first
 

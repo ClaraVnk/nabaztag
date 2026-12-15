@@ -60,6 +60,13 @@ emu += ["tweetnacl_small_consts"]
 # nab_tls.c, cmac.c and aes128.c come from ../crypto here (tests/Makefile's
 # space-crypto runs the suites on those).
 emu += ["rate_tables"]
+# --tree (2026-12-15): for an emulator built with NAB_EMU_TREE, which takes
+# our crypto from the patched tree: the steps that rewrite those files, and
+# the two only an ARM build sees (Containerfile.arm). Without the flag the
+# list is the one every image before was built from.
+if "--tree" in sys.argv:
+    sys.argv.remove("--tree")
+    emu += ["small_mem", "poly_arm", "shared_zero32", "aes_one_schedule"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:

@@ -2198,6 +2198,74 @@ tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.h
   --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
 ```
 
+#### The emulator as an ARM program (`Containerfile.arm`, 2026-12-15)
+
+The host emulator compiles the firmware's C for x86-64: it sees neither
+`nab_mem.s` nor `poly_block` in ARM state, and it took our crypto from
+`firmware-arm/crypto/`, not from the tree apply-mods.py patched. Two
+switches change that, both off unless asked for:
+
+- `NAB_EMU_TREE` (the Makefile; `--build-arg EMU_TREE=1` on the host
+  Containerfile; `emu-steps.py --tree <mode>` for the step list): the
+  crypto comes from the patched tree, so `shared_zero32`,
+  `aes_one_schedule` and `poly_arm` are what runs;
+- `Containerfile.arm` (Alpine): the same sources built by
+  `arm-none-eabi-gcc` for the ARM7TDMI, Thumb with interworking as the
+  image, on a static musl 1.2.5 built in the image for ARMv4T, the tree's
+  `nab_mem.s` on the link line, run under `qemu-arm`. `NAB_EMU_RUN` puts
+  `tools/arm-run.sh` (qemu-arm, no core file) in front of the binary in
+  `xmpp-tls-proof.sh`.
+
+Not the release's compiler (Alpine's gcc 16.2, the image is built by
+12.2.1: `tests/arm-crypto.sh` runs the image's own objects by that one),
+and musl where the image has newlib; `nab_mem.s` replaces the five
+functions in both, for the C library's own callers too.
+
+```sh
+T() { python3 firmware-arm/emulator/tools/emu-steps.py --tree $1; }
+# the witness on the host, crypto from the tree
+podman build -f firmware-arm/emulator/Containerfile -t emu-tree-1218-space \
+  --build-arg EMU_TREE=1 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# the ARM builds: 1.2.1.8 (the witness), the mode, the mode with nab_mem.s broken on purpose
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218 --build-arg MOD_STEPS=$(T naboot-1.2.1.8) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-broken --build-arg BREAK_MEM=1 \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# for the update proof: the release's SLH key
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# what is in the binary, read off the binary
+podman run --rm emu-arm-1218-space tools/arm-check.sh rabbit-vm
+#   ok    rabbit-vm: ARMv4T
+#   ok    memcpy, memmove, memset, memcmp, strchr: nab_mem.s (280 bytes, ARM state)
+#   ok    poly_block: 568 bytes, ARM state
+podman run --rm -e EXPECT_MEM=libc -e EXPECT_POLY=Thumb emu-arm-1218 tools/arm-check.sh rabbit-vm
+# the proofs, as on the host: 1.2.1.8 first, then the mode, then the broken one, which must not pass
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-space --speak-at 110 --speak Bonjour
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-ota --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
+```
+
+What it gave on 2026-12-15, one run at a time under the heavy lock:
+
+| Run | Emulator | Result |
+|---|---|---|
+| witness, host, crypto from the tree | `emu-tree-1218-space` | kx hybrid, TLS 1.3 PSK, 1 challenge / 1 answer / 1 success, 1 clip |
+| witness, ARM, 1.2.1.8 (C library's memcpy, poly_block Thumb) | `emu-arm-1218` | the same lines |
+| ARM, the mode (nab_mem.s, poly_block ARM, tree crypto) | `emu-arm-1218-space` | the same lines |
+| update in the session, ARM, 1.2.1.8 then the mode | `emu-arm-1218-rel`, `-space-rel` | 126964 bytes received, `verifySig gate: signature OK`, install started, in both |
+| control, nab_mem.s broken | `emu-arm-1218-space-broken` | `vm exit 139` on both boots, 0 challenge, 0 answer: the emulator's own AES and key-wrap self-tests fail first, then it crashes |
+
+A proof takes about five and a half minutes on either build: qemu-arm
+keeps up with `--realtime`. The host emulator's scenarios still pass with
+the tree's crypto (`podman run --rm emu-tree-1218-space`: 39 PASS).
+
+Left out: the Wi-Fi-only `./rabbit` and `make check` are not built for
+ARM (only `rabbit-vm`), and the sanitizers do not exist there.
+
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
 
 `naboot-1.2.1.8` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
