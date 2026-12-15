@@ -638,6 +638,70 @@ def patch_shared_zero32(root: Path) -> None:
     print(f"[ok]   {wifi}: ieee80211_sae_release compares with nab_zero32")
 
 
+def patch_aes_one_schedule(root: Path) -> None:
+    """One AES key schedule, and InvMixColumns without a multiplier (2026-12-15).
+
+    cmac.c's aes128_encrypt_block expanded its key with a copy of the loop
+    aes128.c has in aes128_dec_init: the decryption of FIPS-197 5.3 runs on
+    the encryption's round keys, so the two are one schedule. And
+    aes128.c multiplied in GF(2^8) by 9, 11, 13 and 14 with a general
+    gmul(); InvMixColumns is MixColumns after two xtime() on a0^a2 and
+    a1^a3 (the usual identity, FIPS-197 4.3's polynomial factored), which
+    needs no gmul at all. Tests: `make aes-one` (FIPS-197 both ways,
+    RFC 3394, CMAC, and 20 000 random blocks against the files as they
+    were). After share_sbox. Idempotent.
+    """
+    aes = root / "src/net/aes128.c"
+    cmac = root / "src/net/cmac.c"
+    a, anl = read_flat(aes)
+    c, cnl = read_flat(cmac)
+    if "/* aes_one_schedule */" in c:
+        print(f"[skip] {cmac}: already on aes128.c's key schedule")
+        return
+    s = c.find("  uint8_t rk[176], st[16];\n  uint8_t rcon = 0x01;\n")
+    e = c.find("  for (i = 0; i < 16; i++) st[i] = (uint8_t)(in[i] ^ rk[i]);\n")
+    if s < 0 or e < s or c.count("#include \"net/cmac.h\"\n") != 1:
+        sys.exit(f"FAIL {cmac}: aes128_encrypt_block is not the shape aes_one_schedule expects")
+    c = (c[:s] +
+         "  /* aes_one_schedule */\n"
+         "  struct aes128_dec ks;\n"
+         "  const uint8_t *rk = ks.rk;\n"
+         "  uint8_t st[16];\n"
+         "  int i, r, c;\n\n"
+         "  aes128_dec_init(&ks, key);\n\n" + c[e:])
+    c = c.replace("#include \"net/cmac.h\"\n", "#include \"net/cmac.h\"\n#include \"net/aes128.h\"\n", 1)
+
+    gs = a.find("/* GF(2^8) multiply, only ever called with small constants */\n")
+    ge = a.find("void aes128_dec_init(")
+    ms = a.find("static void inv_mix_columns(uint8_t *st)\n")
+    me = a.find("void aes128_dec_block(")
+    if min(gs, ge, ms, me) < 0 or not gs < ge < ms < me:
+        sys.exit(f"FAIL {aes}: gmul/inv_mix_columns are not the shape aes_one_schedule expects")
+    new_mix = (
+        "/* aes_one_schedule: InvMixColumns as MixColumns after a preprocessing\n"
+        "   step, {0e,0b,0d,09} = {02,03,01,01} x {05,00,04,00}. */\n"
+        "static void inv_mix_columns(uint8_t *st)\n"
+        "{\n"
+        "\tuint32_t c;\n"
+        "\tfor(c=0;c<16;c+=4) {\n"
+        "\t\tuint8_t a0 = st[c+0], a1 = st[c+1], a2 = st[c+2], a3 = st[c+3];\n"
+        "\t\tuint8_t u = xtime(xtime((uint8_t)(a0 ^ a2)));\n"
+        "\t\tuint8_t v = xtime(xtime((uint8_t)(a1 ^ a3)));\n"
+        "\t\tuint8_t all;\n"
+        "\t\ta0 ^= u; a1 ^= v; a2 ^= u; a3 ^= v;\n"
+        "\t\tall = (uint8_t)(a0 ^ a1 ^ a2 ^ a3);\n"
+        "\t\tst[c+0] = (uint8_t)(a0 ^ all ^ xtime((uint8_t)(a0 ^ a1)));\n"
+        "\t\tst[c+1] = (uint8_t)(a1 ^ all ^ xtime((uint8_t)(a1 ^ a2)));\n"
+        "\t\tst[c+2] = (uint8_t)(a2 ^ all ^ xtime((uint8_t)(a2 ^ a3)));\n"
+        "\t\tst[c+3] = (uint8_t)(a3 ^ all ^ xtime((uint8_t)(a3 ^ a0)));\n"
+        "\t}\n"
+        "}\n\n")
+    a = a[:gs] + a[ge:ms] + new_mix + a[me:]
+    write_flat(cmac, c, cnl)
+    write_flat(aes, a, anl)
+    print(f"[ok]   {cmac}, {aes}: one key schedule, InvMixColumns on xtime alone")
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -11788,7 +11852,7 @@ def main() -> int:
         # 1.2.1.8 with the flash it gives back (2026-12-15, not a release):
         # TweetNaCl's constants at their width, newlib's memcpy family by
         # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
-        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,linker_keep,gc_sections",
+        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12192,6 +12256,7 @@ def main() -> int:
         "small_mem": patch_small_mem,
         "poly_arm": patch_poly_arm,
         "shared_zero32": patch_shared_zero32,
+        "aes_one_schedule": patch_aes_one_schedule,
         "tls_chacha_only": patch_tls_chacha_only,
         "psk_dhe": patch_psk_dhe,
         "no_rsa": patch_no_rsa,

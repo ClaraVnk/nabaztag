@@ -20,10 +20,11 @@ SAN     ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 INC     := -I. -I../crypto -Inet
 # Where the suites take our crypto sources. `make space-crypto` leaves in
 # /tmp/nab-space-crypto the files as naboot-1.2.1.8-space compiles them
-# (shared_zero32); `make CRYPTO=/tmp/nab-space-crypto`
+# (shared_zero32, aes_one_schedule); `make CRYPTO=/tmp/nab-space-crypto`
 # then runs every suite on those.
 CRYPTO  ?= ../crypto
-# After share_sbox cmac.c takes its S-box from aes128.c.
+# After share_sbox and aes_one_schedule cmac.c takes its S-box and its key
+# schedule from aes128.c.
 CMAC_AES := $(if $(filter ../crypto,$(CRYPTO)),,$(CRYPTO)/aes128.c)
 SRC     := $(CRYPTO)/aes128.c
 # Defined before any rule that uses it: a prerequisite list is
@@ -34,7 +35,7 @@ comma := ,
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open tn-consts space-crypto kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open tn-consts space-crypto aes-one kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -124,8 +125,23 @@ space-crypto:
 	@echo "== crypto/ as naboot-1.2.1.8-space compiles it, in $(SPACE_DIR)"
 	@mkdir -p $(SPACE_DIR)/src/net && touch $(SPACE_DIR)/Makefile
 	@cp $(wildcard ../crypto/*.c) $(SPACE_DIR)/src/net/
-	@python3 ../apply-mods.py --steps share_sbox,shared_zero32 $(SPACE_DIR) | sed 's/^/   /'
+	@python3 ../apply-mods.py --steps share_sbox,shared_zero32,aes_one_schedule $(SPACE_DIR) | sed 's/^/   /'
 	@cp $(SPACE_DIR)/src/net/*.c $(SPACE_DIR)/
+
+# aes_one_schedule: aes128.c and cmac.c after the step against the same two
+# before it, linked together (the old ones prefixed old_), FIPS-197 both
+# ways and random blocks (test_aes_one.c).
+aes-one: $(CRYPTO_H)
+	@echo "== aes_one_schedule against the AES it rewrites"
+	@for d in old new; do mkdir -p /tmp/nab-aes-$$d/src/net && touch /tmp/nab-aes-$$d/Makefile \
+	  && cp $(addprefix ../crypto/,aes128.c cmac.c) /tmp/nab-aes-$$d/src/net/ || exit 1; done
+	@python3 ../apply-mods.py --steps share_sbox /tmp/nab-aes-old >/dev/null
+	@python3 ../apply-mods.py --steps share_sbox,aes_one_schedule /tmp/nab-aes-new >/dev/null
+	@for d in old new; do for f in aes128 cmac; do \
+	  $(CC) $(CFLAGS) $(SAN) $(INC) -c -o /tmp/aes1_$${d}_$$f.o /tmp/nab-aes-$$d/src/net/$$f.c || exit 1; done; done
+	@for f in aes128 cmac; do objcopy $$(nm /tmp/aes1_old_$$f.o | awk '$$NF ~ /^(aes|rsn|bip)/ {printf "--redefine-sym %s=old_%s ", $$NF, $$NF}') /tmp/aes1_old_$$f.o || exit 1; done
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes_one test_aes_one.c /tmp/aes1_old_aes128.o /tmp/aes1_old_cmac.o \
+		/tmp/aes1_new_aes128.o /tmp/aes1_new_cmac.o && /tmp/t_aes_one
 
 # The adoption key exchange: TweetNaCl's X25519 patched as the firmware
 # builds it (sign_open_alias, verify_wdt, x25519_wdt -- the last two call
@@ -246,7 +262,7 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 		$(CRYPTO)/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
-all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp
+all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp aes-one
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c $(CRYPTO)/aes128.c && /tmp/t_aes
 	@echo

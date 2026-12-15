@@ -1,5 +1,5 @@
 #!/bin/sh
-# The two crypto steps of naboot-1.2.1.8-space, compiled for the ARM7TDMI
+# The C steps of naboot-1.2.1.8-space, compiled for the ARM7TDMI
 # with the firmware's flags (-Os, Thumb, interworking) and run on qemu-arm:
 # the host suites prove the C, this proves what the ARM compiler made of it.
 #
@@ -8,6 +8,9 @@
 #                           patched; poly_block must come out in ARM state;
 #   tweetnacl_small_consts  test_tn_consts.c: the step's TweetNaCl against
 #                           the one it rewrites, RFC 7748 and RFC 8032.
+#   aes_one_schedule        test_aes_one.c: FIPS-197 both ways, then the
+#                           step's aes128.c and cmac.c against the two
+#                           it rewrites.
 #
 # In the cost harness's image (tools/cost/Containerfile; its own gcc,
 # newlib's semihosting for printf), both phases at once:
@@ -67,6 +70,26 @@ if [ $PHASE != run ]; then
     echo "  $d: $(arm-none-eabi-size $OUT/$d.o | awk 'NR == 2 {print $1}') bytes of text (the whole of TweetNaCl, signing included)" >> $OUT/sizes.txt
   done
   arm-none-eabi-objcopy $(arm-none-eabi-nm $OUT/tn-small.o | awk '$2 == "T" {printf "--redefine-sym %s=small_%s ", $3, $3}') $OUT/tn-small.o
+  # aes_one_schedule: the old pair prefixed old_, as `make aes-one` does.
+  cp ../crypto/aes128.h ../crypto/cmac.h $OUT/inc/net/
+  for f in aes128 cmac; do stage aes-old src/net/$f.c ../crypto/$f.c ""; done
+  python3 ../apply-mods.py --steps share_sbox $OUT/aes-old > /dev/null
+  if [ -n "$TREE" ]; then
+    grep -q '/\* aes_one_schedule \*/' $TREE/src/net/cmac.c || { echo "FAIL  $TREE has no aes_one_schedule"; exit 1; }
+    for f in aes128 cmac; do stage aes-new src/net/$f.c $TREE/src/net/$f.c ""; done
+  else
+    for f in aes128 cmac; do stage aes-new src/net/$f.c ../crypto/$f.c ""; done
+    python3 ../apply-mods.py --steps share_sbox,aes_one_schedule $OUT/aes-new > /dev/null
+  fi
+  for d in aes-old aes-new; do
+    for f in aes128 cmac; do arm-none-eabi-gcc $F -I$OUT/inc -c $OUT/$d/src/net/$f.c -o $OUT/$d-$f.o; done
+    echo "  $d: $(arm-none-eabi-size -t $OUT/$d-aes128.o $OUT/$d-cmac.o | awk 'END {print $1}') bytes of text (aes128.c and cmac.c)" >> $OUT/sizes.txt
+  done
+  for f in aes128 cmac; do
+    arm-none-eabi-objcopy $(arm-none-eabi-nm $OUT/aes-old-$f.o | awk '$NF ~ /^(aes|rsn|bip)/ {printf "--redefine-sym %s=old_%s ", $NF, $NF}') $OUT/aes-old-$f.o
+  done
+  arm-none-eabi-gcc $F -DAES_ONE_N=2000 -I$OUT/inc -o $OUT/aes.elf test_aes_one.c \
+    $OUT/aes-old-aes128.o $OUT/aes-old-cmac.o $OUT/aes-new-aes128.o $OUT/aes-new-cmac.o
   # A signature check is 170 M instructions here: fewer random keys than on the host.
   arm-none-eabi-gcc $F -DTN_KEYS=8 -DTN_X=16 -I../upstream/tweetnacl -o $OUT/tn.elf test_tn_consts.c $OUT/tn-ref.o $OUT/tn-small.o
 fi
@@ -79,4 +102,7 @@ if [ $PHASE != build ]; then
   echo "== tweetnacl_small_consts on qemu-arm (arm7tdmi, -Os)"
   grep tn- $OUT/sizes.txt
   qemu-arm $OUT/tn.elf
+  echo "== aes_one_schedule on qemu-arm (arm7tdmi, -Os)"
+  grep aes- $OUT/sizes.txt
+  qemu-arm $OUT/aes.elf
 fi
