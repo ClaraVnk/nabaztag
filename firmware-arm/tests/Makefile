@@ -139,7 +139,7 @@ aes-one: $(CRYPTO_H)
 	@python3 ../apply-mods.py --steps share_sbox,aes_one_schedule /tmp/nab-aes-new >/dev/null
 	@for d in old new; do for f in aes128 cmac; do \
 	  $(CC) $(CFLAGS) $(SAN) $(INC) -c -o /tmp/aes1_$${d}_$$f.o /tmp/nab-aes-$$d/src/net/$$f.c || exit 1; done; done
-	@for f in aes128 cmac; do objcopy $$(nm /tmp/aes1_old_$$f.o | awk '$$NF ~ /^(aes|rsn|bip)/ {printf "--redefine-sym %s=old_%s ", $$NF, $$NF}') /tmp/aes1_old_$$f.o || exit 1; done
+	@for f in aes128 cmac; do objcopy $$(nm /tmp/aes1_old_$$f.o | awk '$$NF ~ /^(__odr_asan\.)?(aes|rsn|bip)/ {n = $$NF; sub(/(aes|rsn|bip)/, "old_&", n); printf "--redefine-sym %s=%s ", $$NF, n}') /tmp/aes1_old_$$f.o || exit 1; done
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes_one test_aes_one.c /tmp/aes1_old_aes128.o /tmp/aes1_old_cmac.o \
 		/tmp/aes1_new_aes128.o /tmp/aes1_new_cmac.o && /tmp/t_aes_one
 

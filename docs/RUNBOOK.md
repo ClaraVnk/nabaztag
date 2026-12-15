@@ -2132,13 +2132,15 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
-### Naboot 1.2.1.8-space: 2,208 bytes back, no release yet (2026-12-15)
+### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
 
 `naboot-1.2.1.8-space` = 1.2.1.8 + tweetnacl_small_consts + small_mem +
-poly_arm: TweetNaCl's constants at the width of their values, newlib's
-memcpy family by hand (`firmware-arm/crypto/nab_mem.s`, ARM state, not
-slower than newlib's), Poly1305's block in ARM state. 123872 of 126976
-bytes, 3104 spare against 896. What was measured and what was left alone:
+poly_arm + shared_zero32 + aes_one_schedule + rate_tables: TweetNaCl's
+constants at the width of their values, newlib's memcpy family by hand
+(`firmware-arm/crypto/nab_mem.s`, ARM state, not slower than newlib's),
+Poly1305's block in ARM state, one table of zeros, one AES key schedule,
+ieee80211.c's rate conversions as tables. 122688 of 126976 bytes, 4288
+spare against 896. What was measured and what was left alone:
 `firmware-arm/docs/FLASH-MAP.md`, last section. A mode to test, not a
 release: it says 1.2.1.8 and has seen no rabbit.
 
@@ -2157,14 +2159,17 @@ function, which is what the two qemu-arm scripts are for
 ```sh
 cd firmware-arm/tests
 make tn-consts                                   # the step's TweetNaCl against the one it rewrites
-make TN_EXTRA=,tweetnacl_small_consts            # every suite on the rewritten file (Rocky container, section 3)
-make SAN= TN_EXTRA=,tweetnacl_small_consts tls-interop-dhe
+make aes-one                                     # aes_one_schedule: FIPS-197 both ways, then against the files it rewrites
+make rate-tables                                 # rate_tables: every mask and every rate, tables against switches
+make space-crypto                                # crypto/ as the mode compiles it, in /tmp/nab-space-crypto
+make CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts   # every suite on those (Rocky container, section 3)
+make SAN= CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts tls-interop-dhe
 cd ../..
 REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-space --remote <dev-vm> --runtime podman
 # on an ARM7TDMI model: the five functions (73,800 checks, instructions against newlib's), then a control that must fail
 podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
 podman run --rm -e CONTROL=1 -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
-# the image's own tweetnacl.c and chachapoly.c, by the release's compiler, run on the model
+# the image's own tweetnacl.c, chachapoly.c, aes128.c, cmac.c and rate functions, by the release's compiler, run on the model
 podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=build -e TREE=/build/nabgcc \
     -e OUT=/fw/bin/arm-crypto localhost/nab-firmware-build:naboot-1.2.1.8-space sh arm-crypto.sh
 podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=run \
@@ -2182,6 +2187,15 @@ podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space \
 cd firmware-arm/emulator
 tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
   --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/proof-space --speak-at 110 --speak Bonjour
+# an update taken in the session: emulators built with the release's SLH key, the published 1.2.1.7 as the image;
+# --speak-at 110, not section 3's 40: this runtime is bound at about 90 s, and at 40 the Terrier answers 503
+cd ../..
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/ota-space --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
 ```
 
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)

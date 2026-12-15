@@ -315,7 +315,7 @@ under qemu-arm at `-Os`, equal instruction counts on every secret
 proofs against the production Terrier image and a Caddy, each with `-tel`
 as the control.
 
-## 1.2.1.8-space: 2 208 bytes from three places nobody runs differently (2026-12-15)
+## 1.2.1.8-space: 3 392 bytes, nothing the rabbit does differently (2026-12-15)
 
 Naboot 1.2.1.8 is 126 080 bytes, 896 spare. Rebuilt unsigned on the dev VM
 (`BUILD_MARK=2612150000 BOOT_FLOOR=202612150000`), its `Nab.elf` read with
@@ -324,18 +324,34 @@ function nothing references is already gone, so what is left to find is
 data wider than its values, library code written for speed, and code the
 compiler makes larger than it need be.
 
-`--mode naboot-1.2.1.8-space` is 1.2.1.8 plus three steps:
+`--mode naboot-1.2.1.8-space` is 1.2.1.8 plus six steps, three then three:
 
 | Step | What | Before | After | Saved |
 |---|---|---|---|---|
 | `tweetnacl_small_consts` | D, D2, X, Y, I as 16-bit limbs; 0, 1 and 121665 written, not stored; L as bytes | 1 280 of constants | 192 + two helpers | 972 (tweetnacl.o 6 259 → 5 287) |
 | `small_mem` | memcpy, memmove, memset, memcmp, strchr by hand, ARM state (`crypto/nab_mem.s`) | 1 372 (newlib) | 280 | 1 092 |
 | `poly_arm` | Poly1305's block in ARM state: 25 UMULL/UMLAL where Thumb called `__aeabi_lmul` 25 times | 754 | 564 + 20 of veneers | 170 |
-| **Image** | | **126 080** (896 spare) | **123 872** (3 104 spare) | **2 208** |
+| *Image after these three* | | *126 080* | *123 872* | *2 208* |
+| `shared_zero32` | one `nab_zero32[32]` and one `nine[32]` for nab_tls.c's four and two, and ieee80211.c's run of zeros | 224 | 64 | 168 |
+| `aes_one_schedule` | `aes128_encrypt_block` expands its key with `aes128_dec_init`; InvMixColumns is MixColumns after two `xtime`, so no `gmul` | 998 | 830 | 168 |
+| `rate_tables` | ieee80211.c's three switch statements (two jump tables of 33 pointers in .rodata) and twelve tests as two tables of twelve bytes | 392 + 556 of tables + inlined copies | 80 + 24 | 836 |
+| **Image** | | **126 080** (896 spare) | **122 688** (4 288 spare) | **3 392** |
+
+The last three are counted on the built image, symbol by symbol (`nm -S`
+on the ELF before and after, and the unnamed .rodata between
+`ptk_prefix` and its neighbour): 1 172, and 12 of alignment. Their image
+is 1 184 bytes smaller than the first three's.
 
 The bytecode (24 700 bytes) and the radio's firmware are the same bytes in
-both images; every C file but tweetnacl.c and chachapoly.c is compiled from
-the same source with the same flags. The link moves every address, as any
+both images; every C file but tweetnacl.c, chachapoly.c, nab_tls.c,
+aes128.c, cmac.c and ieee80211.c is compiled from the same source with the
+same flags. ieee80211.c is the radio's file: what `rate_tables` changes
+there is how four functions find the values they return, and
+`tests/test_rate_tables.c` runs the old ones and the new ones on every
+input there is, 65 536 masks and 256 rates, the oddity included (12 and
+18 Mb/s have no RT2501 rate in `ieee80211_mask_to_rt2501rate` and fall to
+RT2501_RATE_1, before and after). The step refuses an ieee80211.c whose
+four functions are not the text it was proven on. The link moves every address, as any
 change does.
 
 Why these three and not -Os again: none changes what the radio, the USB
@@ -353,35 +369,49 @@ instructions for 100 calls, ours / newlib's):
 | memset 240 bytes | 25 602 | 30 702 |
 | memmove 200 bytes up by 8 | 48 204 | 50 004 |
 
-What ran, and where (the RUNBOOK has the commands), 2026-12-15:
+What ran, and where (the RUNBOOK has the commands), 2026-12-15, on the
+image of the six steps:
 
-- the host suites, sanitizers on (Rocky 10): 57 suites, 157 lines ok, none
-  failed, as they are and again with `TN_EXTRA=,tweetnacl_small_consts`;
-  `tn-consts`, the step's TweetNaCl against the one it rewrites: RFC 7748,
-  RFC 8032, 300 random X25519, 480 signatures opened (121) or refused (359)
-  alike; `tls-interop-dhe` against OpenSSL 3.5 and Python 3.13, 4 of 4,
-  before and with the step;
+- the host suites, sanitizers on (Rocky 10): 59 suites, 160 lines ok, none
+  failed, on crypto/ as it is and again on the files as the mode compiles
+  them (`make space-crypto`, then `CRYPTO=/tmp/nab-space-crypto
+  TN_EXTRA=,tweetnacl_small_consts`). Among them `tn-consts` (RFC 7748,
+  RFC 8032, 300 random X25519, 480 signatures opened or refused alike),
+  `aes-one` (FIPS-197 C.1 both ways; 20 000 random keys and blocks, 2 000
+  key unwraps and CMACs, old files and new alike) and `rate-tables`
+  (65 536 masks through three functions, 256 rates, alike);
+- `tls-interop-dhe` against OpenSSL 3.5 and Python 3.13, 4 of 4, before and
+  on the mode's files;
 - `mods-matrix.py`: 1.2.1.8's tree is the same hash (c9038bd4) from main's
   apply-mods.py and from this one;
 - on an ARM7TDMI model (qemu-arm), which the emulator is not: `arm-mem.sh`,
   73 800 checks of the five functions against C references, none failed,
   and its control (one constant wrong: 1 620 fail); `arm-crypto.sh`, the
-  image's own tweetnacl.c and chachapoly.c compiled by the release's gcc
-  12.2.1: ChaCha20-Poly1305's 259 checks with `poly_block` in ARM state,
-  and the TweetNaCl comparison;
+  image's own files compiled by the release's gcc 12.2.1: ChaCha20-Poly1305's
+  259 checks with `poly_block` in ARM state, the TweetNaCl comparison,
+  the AES comparison (2 000 random blocks, FIPS-197 both ways) and the
+  rate comparison in Thumb at -O1, every mask and every rate;
 - flashsim: the image reaches `main()` (4 924 instructions, as 1.2.1.8);
-  1.2.1.8 writes it and it writes 1.2.1.8 back, 31 erases each, the
+  1.2.1.8 writes it (30 erases) and it writes 1.2.1.8 back (31), the
   watchdog never more than 76 ms unfed, both boot;
 - the emulator (`xmpp-tls-proof.sh`, the Terrier's `core` image, the
   runtime it serves, 7f29931d), 1.2.1.8 first as the control, then this
-  image, the same lines in both: the hybrid key exchange, the owner's
-  confirmation, TLS 1.3 PSK on the second boot, 1 challenge and 1 answer,
-  the spoken clip played from the session.
+  image with `rate_tables` in its ieee80211.c, the same lines in both: the
+  association, the hybrid key exchange, the owner's confirmation, TLS 1.3
+  PSK on the second boot, 1 challenge and 1 answer, the spoken clip played
+  from the session (5 504 bytes in both);
+- the same proof with `--ota` (the published naboot-1.2.1.7-slh.signed.sim,
+  `scenarios/vm/xmpp-ota.txt`, `--speak-at 110`; emulators built with the
+  release's SLH key), 1.2.1.8 first: 126 964 bytes announced and received
+  in the session, `verifySig gate: signature OK`, the install started, in
+  both.
 
 Not proven: anything on hardware. The emulator compiles C for the host and
-sees neither the assembly nor the ARM-state function; qemu-arm sees both
-but no radio; flashsim stops at `main()`. Nabazprout is the next step, by
-OTA, one click.
+sees neither the assembly nor the ARM-state function, and it takes
+nab_tls.c, aes128.c and cmac.c from crypto/, not from the tree (the host
+suites and qemu-arm run those); qemu-arm sees everything but no radio;
+flashsim stops at `main()`. Nabazprout is the next step, by OTA, one
+click.
 
 ### What else was measured, largest first
 
@@ -393,11 +423,8 @@ OTA, one click.
 | H2E out (`wpa3_h2e`: p256_sswu 552, sae_derive_pt 164, sae_commit_pt 142, hkdf_expand_48 132) | ~1 000 | ~1 000 | product: an H2E-only access point refuses the rabbit |
 | VM opcodes nothing compiles (CODEMORT #6) | | ~690 (2026-11-11) | a stock Violet runtime gets nil |
 | libgcc's division (`__udivsi3` 244, `__divsi3` 296, the two divmod 64, 4 veneers 32) | 636 | ~480 with a 40-instruction shift-and-subtract | slower per call, and `rt2501_make_tx_descriptor` divides for every frame sent |
-| rate tables as arrays (CODEMORT #14: ieee80211_mask_to_rate 140, _rt2501rate 120, _rt2501mask 132) | 392 + tables | ~300 | low; radio file, so hardware |
 | ChaCha20's block by hand (`block`) | 592 | ~250 | medium: new assembly in every record of the session; slower if it works on memory |
 | poly_block by hand, UMLAL throughout | 564 | ~160 more | medium, for little |
-| one `zero[32]` for nab_tls.c's four (and ieee80211.c's), one `nine[32]` for its two | 224 | ~130 | low |
-| AES decryption on the encryption key schedule (CODEMORT #16) | 112 + 42 | ~120 | low, FIPS-197 vectors |
 | SHA-512, SHA-256, Keccak, ML-KEM, P-256, the bignum by hand | 816, 424, 472, … | under 15 % each | high for the signature and adoption paths; `-Os` Thumb is already dense, and none is smaller in ARM state (size-levers.sh, part 2) |
 | c25519 in place of TweetNaCl (CODEMORT #8b) | | nothing now | TweetNaCl at -Os with small constants is 5 287 bytes, c25519 was 5 274 |
 
