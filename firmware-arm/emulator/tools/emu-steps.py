@@ -50,6 +50,11 @@ emu += ["verify_slh"]
 # nab_pki.h, which the emulator includes before ../crypto's, so its XMPP
 # session offers psk_dhe_ke as the image's does.
 emu += ["psk_dhe", "no_rsa"]
+# tweetnacl_small_consts (2026-12-15): the emulator compiles the tree's
+# tweetnacl.c, so its key exchange and its verifySig run the rewritten
+# constants. Not small_mem nor poly_arm: ARM assembly and an ARM-state
+# attribute, which a host build cannot see (tests/arm-mem.sh, arm-crypto.sh).
+emu += ["tweetnacl_small_consts"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:

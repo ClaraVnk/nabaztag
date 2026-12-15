@@ -23,10 +23,11 @@ SRC     := ../crypto/aes128.c
 # expanded when the rule is read, not when it runs.
 CRYPTO_H := net/aes128.h net/p256.h net/sha256.h net/cmac.h net/sae.h net/nab_kx.h net/nab_tls.h net/nab_rng.h net/nab_pki.h net/chachapoly.h net/nab_mlkem.h
 
+comma := ,
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open tn-consts kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -35,7 +36,11 @@ ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 # The shipped tweetnacl is upstream + apply-mods' `sign_open_alias`, so the
 # test has to be built against the patched copy, not against upstream: the
 # whole point is the one-buffer call, and upstream fails it.
-TN_DIR := /tmp/nab-tn
+# TN_EXTRA=,tweetnacl_small_consts (the leading comma is the list's) runs
+# every suite that links TweetNaCl on the file that step leaves, as
+# naboot-1.2.1.8-space builds it; `tn-consts` compares the two builds.
+TN_EXTRA ?=
+TN_DIR := /tmp/nab-tn$(subst $(comma),-,$(TN_EXTRA))
 $(TN_DIR)/tweetnacl.c: ../upstream/tweetnacl/tweetnacl.c ../apply-mods.py
 	@mkdir -p $(TN_DIR)/src/crypto
 	@# apply-mods.py checks it is looking at a nabgcc tree; this stub is
@@ -43,7 +48,7 @@ $(TN_DIR)/tweetnacl.c: ../upstream/tweetnacl/tweetnacl.c ../apply-mods.py
 	@touch $(TN_DIR)/Makefile
 	@cp ../upstream/tweetnacl/tweetnacl.c $(TN_DIR)/src/crypto/tweetnacl.c
 	@cp ../upstream/tweetnacl/tweetnacl.h $(TN_DIR)/
-	@python3 ../apply-mods.py --steps sign_open_alias $(TN_DIR) >/dev/null
+	@python3 ../apply-mods.py --steps sign_open_alias$(TN_EXTRA) $(TN_DIR) >/dev/null
 	@cp $(TN_DIR)/src/crypto/tweetnacl.c $(TN_DIR)/tweetnacl.c
 
 # Third-party code does not get our warning policy -- upstream tweetnacl does
@@ -54,6 +59,21 @@ sign_open: $(TN_DIR)/tweetnacl.c
 	@$(CC) $(TNFLAGS) $(SAN) -I$(TN_DIR) -c -o /tmp/tn.o $(TN_DIR)/tweetnacl.c
 	@$(CC) $(CFLAGS) $(SAN) -I$(TN_DIR) -o /tmp/t_sign_open \
 		test_sign_open.c /tmp/tn.o && /tmp/t_sign_open
+
+# tweetnacl_small_consts (2026-12-15): the field constants as 16-bit limbs.
+# The reference is upstream with the steps every image has; the other build
+# is the same with the step, its symbols prefixed small_ so both link
+# together (test_tn_consts.c). A fresh copy of upstream each time.
+tn-consts: ../upstream/tweetnacl/tweetnacl.c ../apply-mods.py
+	@echo "== tweetnacl_small_consts against the TweetNaCl it rewrites"
+	@for d in ref small; do mkdir -p /tmp/nab-tnc-$$d/src/crypto && touch /tmp/nab-tnc-$$d/Makefile \
+	  && cp ../upstream/tweetnacl/tweetnacl.c /tmp/nab-tnc-$$d/src/crypto/ || exit 1; done
+	@python3 ../apply-mods.py --steps sign_open_alias,verify_wdt,x25519_wdt /tmp/nab-tnc-ref >/dev/null
+	@python3 ../apply-mods.py --steps sign_open_alias,verify_wdt,x25519_wdt,tweetnacl_small_consts /tmp/nab-tnc-small >/dev/null
+	@$(CC) $(TNFLAGS) $(SAN) -I../upstream/tweetnacl -c -o /tmp/tnc_ref.o /tmp/nab-tnc-ref/src/crypto/tweetnacl.c
+	@$(CC) $(TNFLAGS) $(SAN) -I../upstream/tweetnacl -c -o /tmp/tnc_small.o /tmp/nab-tnc-small/src/crypto/tweetnacl.c
+	@objcopy $$(nm /tmp/tnc_small.o | awk '$$2 == "T" {printf "--redefine-sym %s=small_%s ", $$3, $$3}') /tmp/tnc_small.o
+	@$(CC) $(CFLAGS) $(SAN) -I../upstream/tweetnacl -o /tmp/t_tn_consts test_tn_consts.c /tmp/tnc_ref.o /tmp/tnc_small.o && /tmp/t_tn_consts
 
 # The lean-wpa3-slim steps that touch C, tested the way they land in the
 # tree: apply-mods.py is run on a stub tree holding copies of the files it
@@ -94,13 +114,13 @@ slim: uart_fmt sbox md5
 # builds it (sign_open_alias, verify_wdt, x25519_wdt -- the last two call
 # nab_verify_tick, which test_kx.c counts) under nab_kx.c, against OpenSSL
 # via vectors_kx.py.
-TNKX_DIR := /tmp/nab-tn-kx
+TNKX_DIR := /tmp/nab-tn-kx$(subst $(comma),-,$(TN_EXTRA))
 $(TNKX_DIR)/tweetnacl.c: ../upstream/tweetnacl/tweetnacl.c ../apply-mods.py
 	@mkdir -p $(TNKX_DIR)/src/crypto
 	@touch $(TNKX_DIR)/Makefile
 	@cp ../upstream/tweetnacl/tweetnacl.c $(TNKX_DIR)/src/crypto/tweetnacl.c
 	@cp ../upstream/tweetnacl/tweetnacl.h $(TNKX_DIR)/
-	@python3 ../apply-mods.py --steps sign_open_alias,verify_wdt,x25519_wdt $(TNKX_DIR) >/dev/null
+	@python3 ../apply-mods.py --steps sign_open_alias,verify_wdt,x25519_wdt$(TN_EXTRA) $(TNKX_DIR) >/dev/null
 	@cp $(TNKX_DIR)/src/crypto/tweetnacl.c $(TNKX_DIR)/tweetnacl.c
 
 kx: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
@@ -209,7 +229,7 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 		../crypto/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
-all: $(CRYPTO_H) sign_open uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp
+all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c ../crypto/aes128.c && /tmp/t_aes
 	@echo

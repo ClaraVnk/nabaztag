@@ -118,6 +118,7 @@ make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
 make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
+make -C firmware-arm/tests SAN= tls-interop-dhe # psk_dhe_ke with an X25519 share; the Python half needs Python 3.13 (python:3.13-alpine with gcc musl-dev make openssl binutils)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
 FIRSTCUT=1 make -C firmware-arm/tests vm_strcmp # S-4's first cut: bounded, and "md5-sess\0" no longer equals "md5-sess" (the 2026-11-18 bind loop)
@@ -2130,6 +2131,58 @@ loud -> silent, kept in the EEPROM at 0x79, played as Violet's 0x1FBC sets
 the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
+
+### Naboot 1.2.1.8-space: 2,208 bytes back, no release yet (2026-12-15)
+
+`naboot-1.2.1.8-space` = 1.2.1.8 + tweetnacl_small_consts + small_mem +
+poly_arm: TweetNaCl's constants at the width of their values, newlib's
+memcpy family by hand (`firmware-arm/crypto/nab_mem.s`, ARM state, not
+slower than newlib's), Poly1305's block in ARM state. 123872 of 126976
+bytes, 3104 spare against 896. What was measured and what was left alone:
+`firmware-arm/docs/FLASH-MAP.md`, last section. A mode to test, not a
+release: it says 1.2.1.8 and has seen no rabbit.
+
+Where the flash could still come from, on any built image (newlib and
+libgcc in the link, functions smaller in ARM state, -Os file by file):
+
+```sh
+podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8 sh -s < firmware-arm/tools/size-levers.sh
+```
+
+The proofs, on the dev VM. The emulator compiles C for the host: it runs
+the rewritten TweetNaCl, and neither the assembly nor the ARM-state
+function, which is what the two qemu-arm scripts are for
+(`localhost/nab-qemu`, `firmware-arm/tools/cost/Containerfile`).
+
+```sh
+cd firmware-arm/tests
+make tn-consts                                   # the step's TweetNaCl against the one it rewrites
+make TN_EXTRA=,tweetnacl_small_consts            # every suite on the rewritten file (Rocky container, section 3)
+make SAN= TN_EXTRA=,tweetnacl_small_consts tls-interop-dhe
+cd ../..
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-space --remote <dev-vm> --runtime podman
+# on an ARM7TDMI model: the five functions (73,800 checks, instructions against newlib's), then a control that must fail
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+podman run --rm -e CONTROL=1 -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+# the image's own tweetnacl.c and chachapoly.c, by the release's compiler, run on the model
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=build -e TREE=/build/nabgcc \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-firmware-build:naboot-1.2.1.8-space sh arm-crypto.sh
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=run \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-qemu sh arm-crypto.sh
+# the built image boots on an ARM7 model, is written by 1.2.1.8 and writes it back
+podman build -t nabaztag-flashsim firmware-arm/emulator/flashsim
+fs() { podman run --rm -v "$PWD/firmware-arm/bin:/img:z" nabaztag-flashsim "$@"; }
+fs boot /img/naboot-1.2.1.8-space/Nab.elf
+fs flash --resident /img/naboot-1.2.1.8/Nab.elf --image /img/naboot-1.2.1.8-space/Nab.elf --expect BOOTS-NEW
+fs flash --resident /img/naboot-1.2.1.8-space/Nab.elf --image /img/naboot-1.2.1.8/Nab.elf --expect BOOTS-NEW
+# the emulator proof, 1.2.1.8 first as the control
+bash bytecode/reproduce-served.sh https /tmp/served-https.hybrid
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/proof-space --speak-at 110 --speak Bonjour
+```
 
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
 

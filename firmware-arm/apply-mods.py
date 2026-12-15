@@ -454,6 +454,137 @@ def patch_x25519_wdt(root: Path) -> None:
     print(f"[ok]   {p}: X25519 kept, its ladder feeds the watchdog; nab_kx added")
 
 
+def patch_tweetnacl_small_consts(root: Path) -> None:
+    """TweetNaCl's constants at the width of their values (CODEMORT #8a).
+
+    A `gf` is sixteen 64-bit limbs, and TweetNaCl keeps its eight field
+    constants that way: 128 bytes each for values of 16 bits, gf0 128 bytes
+    of zeros; L, the group order, is 32 bytes held as 32 u64. 1,280 bytes
+    of flash for 192 of information (naboot-1.2.1.8's Nab.elf, 2026-12-15).
+    Here D, D2, X, Y and I are u16[16], widened into a gf the function
+    already has free (gfc); 0 and 1 are written (gfi); 121665 sits in the
+    part of crypto_scalarmult's x[] that is idle during the ladder; L is
+    u8[32]. Every value and every operation on it is the same: the same
+    limbs enter the same M/A/Z. Tests: firmware-arm/tests,
+    `make TN_EXTRA=,tweetnacl_small_consts sign_open kx kx-pq
+    tls-interop-dhe`. After the other tweetnacl steps or before, either
+    way. Idempotent.
+    """
+    p = root / "src/crypto/tweetnacl.c"
+    t = p.read_text()
+    if "/* tweetnacl_small_consts */" in t:
+        print(f"[skip] {p}: constants already small")
+        return
+    block = re.search(r"static const gf\n  gf0,\n  gf1 = \{1\},\n  _121665 = \{0xDB41,1\},\n"
+                      r"((?:  (?:D|D2|X|Y|I) = \{[0-9a-fx, ]+\}[,;]\n){5})", t)
+    if not block:
+        sys.exit(f"FAIL {p}: the gf constants are not the shape tweetnacl_small_consts expects")
+    small = re.sub(r"^  (\w+) = ", r"  \1[16] = ", block.group(1), flags=re.M)
+    t = t.replace(block.group(0),
+                  "/* tweetnacl_small_consts */\ntypedef unsigned short u16;\nstatic const u16\n" + small +
+                  "sv gfc(gf o,const u16 *c) { int i; FOR(i,16) o[i]=c[i]; }\n"
+                  "sv gfi(gf o,int v) { int i; FOR(i,16) o[i]=0; o[0]=v; }\n", 1)
+    # (old, new, required): crypto_scalarmult is absent from an image
+    # without x25519_wdt, the rest is the signature check itself.
+    edits = [
+        ("    d[i]=a[i]=c[i]=0;\n  }\n  a[0]=d[0]=1;\n",
+         "    d[i]=a[i]=c[i]=x[i+16]=0;\n  }\n  a[0]=d[0]=1;\n  x[16]=0xDB41; x[17]=1; /* 121665 */\n", False),
+        ("    M(a,c,_121665);\n", "    M(a,c,x+16);\n", False),
+        ("  M(c, c, D2);\n", "  gfc(t, D2);\n  M(c, c, t);\n", True),
+        ("  set25519(p[0],gf0);\n  set25519(p[1],gf1);\n  set25519(p[2],gf1);\n  set25519(p[3],gf0);\n",
+         "  gfi(p[0],0);\n  gfi(p[1],1);\n  gfi(p[2],1);\n  gfi(p[3],0);\n", True),
+        ("  set25519(q[0],X);\n  set25519(q[1],Y);\n  set25519(q[2],gf1);\n  M(q[3],X,Y);\n",
+         "  gfc(q[0],X);\n  gfc(q[1],Y);\n  gfi(q[2],1);\n  M(q[3],q[0],q[1]);\n", True),
+        ("  set25519(r[2],gf1);\n", "  gfi(r[2],1);\n", True),
+        ("  M(den,num,D);\n", "  gfc(den2,D);\n  M(den,num,den2);\n", True),
+        ("  if (neq25519(chk, num)) M(r[0],r[0],I);\n",
+         "  if (neq25519(chk, num)) { gfc(t,I); M(r[0],r[0],t); }\n", True),
+        ("  if (par25519(r[0]) == (p[31]>>7)) Z(r[0],gf0,r[0]);\n",
+         "  if (par25519(r[0]) == (p[31]>>7)) { gfi(t,0); Z(r[0],t,r[0]); }\n", True),
+        ("static const u64 L[32] = {", "static const u8 L[32] = {", True),
+    ]
+    for old, new, required in edits:
+        n = t.count(old)
+        if n == 0 and not required:
+            continue
+        if n != 1:
+            sys.exit(f"FAIL {p}: tweetnacl_small_consts: {old.strip()!r} found {n} times")
+        t = t.replace(old, new, 1)
+    left = re.findall(r"\b(?:gf0|gf1|_121665)\b", t)
+    if left:
+        sys.exit(f"FAIL {p}: tweetnacl_small_consts: still named: {sorted(set(left))}")
+    # Whoever is left with a u16 constant where a gf is read would compile
+    # (a warning) and compute garbage: every use must be a gfc.
+    for name in ("D", "D2", "X", "Y", "I"):
+        uses = re.findall(r"[(,]\s*%s\s*[,)]" % name, t)
+        gfcs = re.findall(r"gfc\(\w+(?:\[\d\])?,\s*%s\)" % name, t)
+        if len(uses) != len(gfcs) or not gfcs:
+            sys.exit(f"FAIL {p}: tweetnacl_small_consts: {name} is read outside gfc")
+    p.write_text(t)
+    print(f"[ok]   {p}: field constants as u16, L as u8")
+
+
+def patch_small_mem(root: Path) -> None:
+    """memcpy, memmove, memset, memcmp and strchr by hand (CODEMORT #11).
+
+    The link takes newlib's ARM-state functions, written for speed: 1,372
+    bytes for the five in naboot-1.2.1.8 (Nab.elf, 2026-12-15). crypto/
+    nab_mem.s is 280, ARM state too, and not slower on any workload
+    tests/arm-mem.sh counts (a frame on words, off a word, 16 bytes, an
+    address compared, a buffer cleared, an overlapping move): -Os slowed
+    the USB and radio paths and failed on hardware three times
+    (docs/FLASH-MAP.md), so a smaller memcpy that was also slower was not
+    an option. An object on the link line wins over libc.a's member, which
+    is then never pulled in. The emulator compiles C for the host and does
+    not see this file: its proof is tests/arm-mem.sh (qemu-arm, 73,800
+    checks against C references), flashsim (the built image boots and
+    writes a flash with them), then the test rabbit. Idempotent.
+    """
+    dst = root / "sys/asm/nab_mem.s"
+    src = _staged_crypto(root) / "nab_mem.s"
+    if not src.exists():
+        sys.exit(f"FAIL small_mem: {src} is missing (Dockerfile COPY)")
+    if not (root / "sys/asm").is_dir():
+        sys.exit(f"FAIL small_mem: {root}/sys/asm is missing")
+    mk = (root / "Makefile").read_text()
+    if "AS_FILES = $(wildcard sys/asm/*.s)" not in mk:
+        sys.exit("FAIL small_mem: the Makefile no longer takes every sys/asm/*.s")
+    if dst.exists() and dst.read_text() == src.read_text():
+        print(f"[skip] {dst}: already there")
+        return
+    dst.write_text(src.read_text())
+    print(f"[ok]   {dst}: memcpy, memmove, memset, memcmp, strchr in 280 bytes")
+
+
+def patch_poly_arm(root: Path) -> None:
+    """Poly1305's block function in ARM state (2026-12-15).
+
+    poly_block is 25 products of 32 x 32 -> 64 bits. Thumb has no long
+    multiply: each one was a call to __aeabi_lmul with its arguments
+    shuffled into place, 754 bytes. In ARM state each is one UMULL or
+    UMLAL: 544 bytes, less the 8 of a veneer, and every record of the
+    session is authenticated faster. The C is the same (nab_bn_mul does the
+    same for the same reason); of the 220 functions of the crypto files it
+    is the only one smaller in ARM state by more than 16 bytes. Tests:
+    `make chachapoly` on the host, tests/arm-poly.sh on qemu-arm with the
+    firmware's flags. After tls_certs. Idempotent.
+    """
+    p = root / "src/net/chachapoly.c"
+    if not p.exists():
+        sys.exit("FAIL poly_arm: tls_certs must run first")
+    t = p.read_text()
+    if "/* poly_arm */" in t:
+        print(f"[skip] {p}: poly_block already in ARM state")
+        return
+    old = "static void poly_block(poly *p, const uint8_t m[16], uint32_t hibit)\n{\n"
+    if t.count(old) != 1:
+        sys.exit(f"FAIL {p}: poly_block is not the shape poly_arm expects")
+    t = t.replace(old, "/* poly_arm */\n#if defined(__thumb__) && defined(__ARM_ARCH)\n"
+                       "__attribute__((target(\"arm\")))\n#endif\n" + old, 1)
+    p.write_text(t)
+    print(f"[ok]   {p}: poly_block in ARM state (UMULL/UMLAL)")
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -11434,7 +11565,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8", "naboot-1.2.1.8-space", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -11601,6 +11732,10 @@ def main() -> int:
         "naboot-1.2.1.6": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,linker_keep,gc_sections",
         "naboot-1.2.1.7-slh": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,linker_keep,gc_sections",
         "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,linker_keep,gc_sections",
+        # 1.2.1.8 with the flash it gives back (2026-12-15, not a release):
+        # TweetNaCl's constants at their width, newlib's memcpy family by
+        # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
+        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12000,6 +12135,9 @@ def main() -> int:
         "boot_strip_wav": patch_boot_strip_wav,
         "boot_strip_login": patch_boot_strip_login,
         "opt_size_crypto": patch_opt_size_crypto,
+        "tweetnacl_small_consts": patch_tweetnacl_small_consts,
+        "small_mem": patch_small_mem,
+        "poly_arm": patch_poly_arm,
         "tls_chacha_only": patch_tls_chacha_only,
         "psk_dhe": patch_psk_dhe,
         "no_rsa": patch_no_rsa,
