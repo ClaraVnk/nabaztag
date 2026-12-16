@@ -329,7 +329,7 @@ compiler makes larger than it need be.
 | Step | What | Before | After | Saved |
 |---|---|---|---|---|
 | `tweetnacl_small_consts` | D, D2, X, Y, I as 16-bit limbs; 0, 1 and 121665 written, not stored; L as bytes | 1 280 of constants | 192 + two helpers | 972 (tweetnacl.o 6 259 → 5 287) |
-| `small_mem` | memcpy, memmove, memset, memcmp, strchr by hand, ARM state (`crypto/nab_mem.s`) | 1 372 (newlib) | 280 | 1 092 |
+| `small_mem` | memcpy, memmove, memset, memcmp, strchr by hand, ARM state (`firmware-arm/crypto/nab_mem.s`) | 1 372 (newlib) | 280 | 1 092 |
 | `poly_arm` | Poly1305's block in ARM state: 25 UMULL/UMLAL where Thumb called `__aeabi_lmul` 25 times | 754 | 564 + 20 of veneers | 170 |
 | *Image after these three* | | *126 080* | *123 872* | *2 208* |
 | `shared_zero32` | one `nab_zero32[32]` and one `nine[32]` for nab_tls.c's four and two, and ieee80211.c's run of zeros | 224 | 64 | 168 |
@@ -347,7 +347,7 @@ both images; every C file but tweetnacl.c, chachapoly.c, nab_tls.c,
 aes128.c, cmac.c and ieee80211.c is compiled from the same source with the
 same flags. ieee80211.c is the radio's file: what `rate_tables` changes
 there is how four functions find the values they return, and
-`tests/test_rate_tables.c` runs the old ones and the new ones on every
+`firmware-arm/tests/test_rate_tables.c` runs the old ones and the new ones on every
 input there is, 65 536 masks and 256 rates, the oddity included (12 and
 18 Mb/s have no RT2501 rate in `ieee80211_mask_to_rt2501rate` and fall to
 RT2501_RATE_1, before and after). The step refuses an ieee80211.c whose
@@ -356,7 +356,7 @@ change does.
 
 Why these three and not -Os again: none changes what the radio, the USB
 host or the VM execute, except the five library functions, and those are
-not slower than newlib's on any workload counted (`tests/arm-mem.sh`,
+not slower than newlib's on any workload counted (`firmware-arm/tests/arm-mem.sh`,
 instructions for 100 calls, ours / newlib's):
 
 | Workload | nab_mem.s | newlib |
@@ -401,7 +401,7 @@ image of the six steps:
   PSK on the second boot, 1 challenge and 1 answer, the spoken clip played
   from the session (5 504 bytes in both);
 - the same proof with `--ota` (the published naboot-1.2.1.7-slh.signed.sim,
-  `scenarios/vm/xmpp-ota.txt`, `--speak-at 110`; emulators built with the
+  `firmware-arm/emulator/scenarios/vm/xmpp-ota.txt`, `--speak-at 110`; emulators built with the
   release's SLH key), 1.2.1.8 first: 126 964 bytes announced and received
   in the session, `verifySig gate: signature OK`, the install started, in
   both.
@@ -409,7 +409,7 @@ image of the six steps:
 - the emulator built as an ARMv4T program and run under qemu-arm
   (`Containerfile.arm`: Thumb with interworking, the crypto from the
   patched tree, `nab_mem.s` linked in front of the C library, `poly_block`
-  in ARM state; `tools/arm-check.sh` reads all three off the binary):
+  in ARM state; `firmware-arm/emulator/tools/arm-check.sh` reads all three off the binary):
   the same proof and the same update, 1.2.1.8 first, the same lines as on
   the host; and with one instruction of `nab_mem.s` wrong the emulator
   crashes on both boots (exit 139, no challenge answered).

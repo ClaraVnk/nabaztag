@@ -2213,11 +2213,11 @@ switches change that, both off unless asked for:
   `arm-none-eabi-gcc` for the ARM7TDMI, Thumb with interworking as the
   image, on a static musl 1.2.5 built in the image for ARMv4T, the tree's
   `nab_mem.s` on the link line, run under `qemu-arm`. `NAB_EMU_RUN` puts
-  `tools/arm-run.sh` (qemu-arm, no core file) in front of the binary in
+  `firmware-arm/emulator/tools/arm-run.sh` (qemu-arm, no core file) in front of the binary in
   `xmpp-tls-proof.sh`.
 
 Not the release's compiler (Alpine's gcc 16.2, the image is built by
-12.2.1: `tests/arm-crypto.sh` runs the image's own objects by that one),
+12.2.1: `firmware-arm/tests/arm-crypto.sh` runs the image's own objects by that one),
 and musl where the image has newlib; `nab_mem.s` replaces the five
 functions in both, for the C library's own callers too.
 
