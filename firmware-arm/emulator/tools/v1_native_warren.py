@@ -7,6 +7,13 @@ holds, two bytes) and GET /vl/v1/fw serves --image, as DESIGN.md section 8
 asks of the Terrier.
 
     python3 tools/v1_native_warren.py 28160 [--offer 31 --image app-31.img]
+
+With --queue, the Terrier's queue of sounds (v1store): from the second poll
+on every answer offers the first one waiting (frame 13, its length) and
+each GET /vl/v1/snd takes one out. --asleep-polls FROM TO: frame 14 in the
+answers to those polls, as the Terrier says the night at each poll.
+--ears-from POLL LEFT RIGHT: frame 11 says these places from that poll on
+(an ear order in the same answer as a sound).
 """
 import argparse
 import socket
@@ -22,6 +29,12 @@ p.add_argument("--config", nargs=2, metavar=("SERVER", "SSID"), help="frame 15 i
 p.add_argument("--rest", type=int, help="frame 16 with every answer: the base's breathing colour (bits R1 G2 B4)")
 p.add_argument("--ears", type=int, nargs=2, metavar=("LEFT", "RIGHT"),
                help="frame 11: the ears' places, 0-16 holes from the top, with every answer")
+p.add_argument("--queue", nargs="+", default=[], metavar="AUDI",
+               help="a queue of sounds: offered from the second poll on, one taken out by each GET /vl/v1/snd")
+p.add_argument("--asleep-polls", type=int, nargs=2, metavar=("FROM", "TO"),
+               help="frame 14 (one minute) in the answers to polls FROM..TO")
+p.add_argument("--ears-from", type=int, nargs=3, metavar=("POLL", "LEFT", "RIGHT"),
+               help="frame 11 with these places from poll POLL on")
 a = p.parse_args()
 
 BODY = bytes([0x7F, 0x03, 0, 0, 1, 1])
@@ -49,6 +62,7 @@ if a.config:
     for t, v in ((1, a.config[0]), (2, a.config[1])):
         tlv += bytes([t, len(v)]) + v.encode()
     THIRD += bytes([0x15]) + len(tlv).to_bytes(3, "big") + tlv
+QUEUE = [open(f, "rb").read() for f in a.queue]
 polls = 0
 
 s = socket.socket()
@@ -72,11 +86,24 @@ while True:
     if "/vl/v1/fw" in first and a.image:
         body = open(a.image, "rb").read()
         ctype = b"application/octet-stream"
+    elif "/vl/v1/snd" in first and QUEUE:
+        body, ctype = QUEUE.pop(0), b"application/octet-stream"
+        print("SOUND taken,", len(QUEUE), "left", flush=True)
     elif "/vl/v1/snd" in first and SOUND:
         body, ctype = SOUND, b"application/octet-stream"
     else:
-        polls += 1
-        body = BODY[:-2] + (ONCE if polls == 2 else THIRD if polls == 3 else b"") + BODY[-2:]
+        # Counted from each start (st=00): the once-frames come to every run
+        # of a proof that starts the rabbit several times (the sound switch
+        # on silent, 2026-11-26), not to the first run alone.
+        polls = 1 if "st=00" in first else polls + 1
+        more = ONCE if polls == 2 else THIRD if polls == 3 else b""
+        if a.asleep_polls and a.asleep_polls[0] <= polls <= a.asleep_polls[1]:
+            more += bytes([0x14, 0, 0, 2, 0, 1])
+        if QUEUE and polls >= 2:
+            more += bytes([0x13, 0, 0, 4, 1]) + len(QUEUE[0]).to_bytes(3, "big")
+        if a.ears_from and polls >= a.ears_from[0]:
+            more += bytes([0x11, 0, 0, 2, a.ears_from[1], a.ears_from[2]])
+        body = BODY[:-2] + more + BODY[-2:]
         ctype = b"text/html;charset=ISO-8859-1"
     head = (b"HTTP/1.0 200 OK\r\nContent-Type: " + ctype + b"\r\n"
             b"Content-Length: %d\r\n\r\n" % len(body))

@@ -130,8 +130,13 @@ void leds_rest(uint8_t c)
 
 void leds_order(__data const uint8_t *five, uint8_t seconds)
 {
-  uint16_t on = 0;
+  uint16_t on;
   uint8_t i;
+  /* seconds x 92 ticks, in shifts: the 16-bit multiply is a library
+   * routine of 314 bytes. */
+  on = seconds ? seconds : 10;
+  order_until = ticks() + (on << 6) + (on << 4) + (on << 3) + (on << 2);
+  on = 0;
   for(i = 0; i < 5; i++) {
     uint8_t sh = 15 - 3 * i;
     if(five[i] & 1) on |= (uint16_t)1 << sh;
@@ -139,7 +144,6 @@ void leds_order(__data const uint8_t *five, uint8_t seconds)
     if(five[i] & 2) on |= (uint16_t)1 << (sh - 2);
   }
   ordered = 1;
-  order_until = ticks() + (uint16_t)(seconds ? seconds : 10) * TICKS_PER_S;
   leds = on; leds_set(on);
   log_s("leds: ordered "); log_hex8((uint8_t)(on >> 8)); log_hex8((uint8_t)on); log_nl();
 }
@@ -163,7 +167,7 @@ static void boot_mark(void)
 
 void main(void)
 {
-  uint8_t r, ear_demo = 0, last_net = 0xFF, join_r = 0xFF, reported = 0;
+  uint8_t r, last_net = 0xFF, join_r = 0xFF, reported = 0;
   uint16_t t0, last_report;
   uint16_t last_polls = 0;
 
@@ -173,6 +177,14 @@ void main(void)
   timer_init();
   uart_init();
   spi_init();
+  /* The bus at Fosc/4 = 6 MHz, where Violet's 1.4b runs its three chips
+   * (0x638A-0x6396: SSPCON1 = 0x20); ours ran them at Fosc/16, the one
+   * thing v1-oki-timing.sh found different on the wire while Lazare played
+   * every sound as noise (2026-11-30). The loader keeps its own Fosc/16
+   * (common/flash.c), proven on the rabbit. The MSSP is disabled to change
+   * its mode (DS39612 15.3.2). */
+  SSPCON1 = 0x00;
+  SSPCON1 = 0x20;
   ears_init();
   input_init();
   log_nl(); log_line("nabv1 native " FW_VERSION);
@@ -216,6 +228,9 @@ void main(void)
     prism_poll();
     net_poll();
     ears_poll();
+    /* A fetched sound, once the ears are still; then the next poll at
+     * once: it says what the sound did and brings the next one. */
+    if(sound_poll()) net_poll_now();
     input_poll();
     input_volume_poll();
     if(ordered && (int16_t)(ticks() - order_until) >= 0) {
@@ -251,16 +266,9 @@ void main(void)
       last_polls = polls_answered;
       show(LED_REST);
       update_confirm();
-      /* Once the Terrier has answered: each ear two holes, one motor at a
-       * time (two at once restarted Lazare, 2026-11-24). */
-#ifndef NO_EAR_DEMO
-      if(ear_demo == 0) { ear_demo = 1; ear_move(0, 2); }
-#else
-      /* NO_EAR_DEMO: a rabbit whose motor restarts it (Lazare's right ear,
-       * a hardware fault, 2026-11-24) is never sent turning on its own. */
-      ear_demo = 2;
-#endif
+      ears_go();
     }
-    if(ear_demo == 1 && !ears_busy()) { ear_demo = 2; ear_move(1, 2); }
+    /* No Terrier: the ears look for their homes all the same. */
+    if(!(reported & 2) && (uint16_t)(ticks() - t0) > 20 * TICKS_PER_S) { reported |= 2; ears_go(); }
   }
 }
