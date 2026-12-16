@@ -153,7 +153,7 @@ main: clrwdt; timer_poll; prism_poll; net_poll; ears_poll; LEDs by state
 | `src/prism.c` | the card: bus, commands, BAPs, RIDs, init, join, events, TX, a byte-wise RX reader | |
 | `src/net.c` | ARP, IPv4, ICMP echo, UDP, DHCP client, DNS resolver, one TCP client, the HTTP poll and the answer's frame parser | |
 | `src/ears.c` | motors and hole counters, non-blocking, a stall timeout | |
-| `src/main.c` | boot order, the configuration page, the LED diagnostic, the ear demonstration | |
+| `src/main.c` | boot order, the configuration page, the LED diagnostic, the main loop | |
 
 Design choices:
 
@@ -180,7 +180,9 @@ Design choices:
   from Violet's (12, 14, 20): `nabv1.py` stores `v=` as `v1_version`, as an
   integer compare (`fw_at_least`).
 - **One motor at a time**, always (two at once restarted Lazare); a hole
-  that does not come within 3 s stops the motor and logs "stalled".
+  that does not come within 3 s stops the motor and logs "stalled". No
+  motor under a sound and no sound under a motor (2026-12-16): the play
+  holds the loop, and a turning ear would run on uncounted.
 
 ## 4. Memory map
 
@@ -196,6 +198,16 @@ Left for the application today: 13.7 KB (40 960 − 27 278), against 8.7 KB
 before the loader shrank and the base moved: WPA2 and the Prism flashing
 path fit without the other size levers (the 16-bit TCP, the jump table);
 on the 2.0b board's 96 KB none of this is tight.
+
+**Measured again, 2026-12-16: that margin is gone.** The application with
+everything of 2026-11-25 to 11-30 (frames 11 to 16, the reports, the
+sound's checks) is 40 430 B of the 40 960: 530 left. Everyday use
+(section 6) fits only because it took as much out as it put in: 40 432 B
+now. WPA2 does not fit the 6525 as the application stands (`build-rabbit.sh`
+on the WPA2 branch says so before building); the levers left are the two
+not done above (16-bit TCP, the loader's drivers through a jump table) and
+the EEPROM reports (`net_report` 1.1 KB, `prism_report` 0.9 KB), or the
+6627.
 
 ### 4.2 PIC RAM, 3 968 bytes
 
@@ -312,6 +324,35 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   TBLPTR as the datasheet says, a RESET instruction that resets, the data
   EEPROM read path and its content from the hex, the PIC's flash kept
   across runs (`--pic-flash`) so that a run cut short is a power cut.
+
+Done on 2026-12-16, **everyday use** (ROADMAP.md section 2;
+`../emulator/tools/v1-everyday-proof.sh`, each point against the firmware
+before it):
+
+- **The ears' home** (`src/app/ears.c`): once a poll is answered, or after
+  20 s, each ear turns forward until a hole comes more than a second after
+  the one before (or after the start): the hole after the gap, place 15.
+  It then goes where frame 11 says, upright without one. The places were
+  counted from wherever the ears stood at power-on. `eh=` says what each
+  ear found. No hole in 3 s while looking: left alone until the next
+  start; on a later order: the place is lost and it looks again.
+- **Three strikes**: an ear driven at a restart was never driven again;
+  with a motor on at every start that would have cost an ear to any rabbit
+  unplugged at the wrong second. Three such restarts in a row now
+  (EEPROM 0x77, 0x78), forgotten when a move ends; the firmware's own
+  restart for an update stops the motors first.
+- **Sounds** (`src/app/sound.c`): played from the main loop when the ears
+  are still and no connection is open; left with the Terrier while asleep
+  (frame 14 in the same answer); the poll after a played sound sent at
+  once, so the Terrier's queue is said in one go.
+- **`st=00` once per start**: the count of answered polls no longer
+  returns to 0 after 65 535.
+- **Room for it**: the first cut was 1 544 B over the 40 960. The moving
+  ear in plain statics instead of `ear[e].field` (the file 4 522 B -> 3 250),
+  and no library routine for arithmetic any more: `% 17` on an int linked
+  the signed and the unsigned 16-bit modulo (406 B), `delay_ms()`'s `/ 11`
+  the divide (170 B), `* 4` on a header length and `seconds * 92` the
+  multiply (314 B); a compare, a macro, shifts.
 
 Left, in the order the Terrier's users would feel it:
 
@@ -495,10 +536,10 @@ meaning; ours start at 0x10:
 | Frame | Body | What the rabbit does |
 |---|---|---|
 | 10 update | version (2, big-endian) | fetches `/vl/v1/fw` when newer than its own and not refused before (7.4). **Implemented.** The Terrier must serve `GET /vl/v1/fw?sn=&v=&b=` with the `app-N.img` made by `mkimage.py image --key <this rabbit's key>` for the board `b=` asks (0x25 or 0x27), `Content-Length` set, and keep one key per rabbit (32 bytes, generated at ICSP time with the owner, entered on the rabbit's page). The Terrier side is the private repository and is not changed here |
-| 11 ears | left, right (2 x 1 byte, 0-16 holes from the top) | moves one ear then the other, as `ears.c` does; reports the position with the next poll in `sd=` as Violet's program did (`parse_sd`) |
+| 11 ears | left, right (2 x 1 byte, 0-16 holes from the top) | moves one ear then the other, as `ears.c` does; a hand's turn is reported with the next poll in `sd=` as Violet's program did (`parse_sd`). **Since 2026-12-16 the places are the wheel's**: at each start, once a poll is answered (or after 20 s without: the first poll says why the rabbit started, so a restart an ear causes is seen), an ear turns forward until its gap goes by (a hole more than a second after the last; the hole after the gap is place 15, two before upright, Violet's `EARS_OFFZERO` and the Terrier's `nabv1.HOME`), then goes where frame 11 says, upright without one. An ear with no hole for 3 s while looking is left alone until the next start; a stall on a later order sends it looking again. An ear driven at three restarts in a row is never driven again (one restart until then: an unplugged rabbit would have lost an ear); `FE` for an ear forgets that and tries it again (the Terrier does not send it yet) |
 | 12 leds | 5 LEDs x 1 byte (bits: R, G, B), a duration (1) | sets the TLC5922; the diagnostic LEDs (section 3) resume after the duration |
-| 13 sound | index (1), length (3) | `GET /vl/v1/snd?sn=&i=` into the sound region (pages 976+), then plays it through the OKI (section 6, left); the directory page at the region's start |
-| 14 sleep | until (2: minutes) | stops polling for that long, LEDs off, the night |
+| 13 sound | index (1), length (3) | `GET /vl/v1/snd?sn=&i=` into the sound region (page 1000 on), then plays it through the OKI. Since 2026-12-16: played from the main loop once the ears are still and no connection is open (the play holds the loop: an ear started before it turned on, uncounted); not fetched when the same answer carries frame 14 (asleep: the Terrier keeps it and offers it again); and the poll after a played sound goes at once, so the Terrier's queue comes out one sound after the other |
+| 14 sleep | until (2: minutes) | the LEDs off for that long (4 minutes at most; the Terrier says it again at each poll of the night), and the sound offered in the same answer left with the Terrier. The polls go on |
 | 15 config | server name, SSID, key, language, flags (TLV) | written to the configuration page (both copies); takes effect at the next boot |
 | 16 confirm | none | the Terrier saw this version: the application confirms the loader's state now instead of at the first answered poll (optional; the first poll already does it) |
 
@@ -514,6 +555,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 |---|---|---|
 | `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
 | `va=` | 2 | the sound switch's raw reading |
+| `eh=` | 12 (since 2026-12-16) | the ears' homes, once both have looked for theirs and until a poll that carried it is answered: for ear 0 then ear 1, the state (2: 00 unknown, 02 home found, 03 no hole in 3 s, left alone, 04 it restarted the rabbit, never driven), the ticks of 10.92 ms from the last hole to the one after the gap (2; about 0x92 for Newbaztag's 1.59 s, FF for 2.8 s or more), the holes counted before the gap (2). What Lazare's wheels really are was never measured: this says it |
 | `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
 
 ## 9. Risks, and what the emulator could not establish

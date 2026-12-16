@@ -53,7 +53,11 @@ static uint16_t timer;                   /* ticks at the last attempt of the cur
 static uint8_t  tries;
 static uint32_t xid;
 static uint16_t dns_id, dns_port;
-uint16_t polls_answered;
+/* POLLS_START: a proof's build, to start the count next to its wrap. */
+#ifndef POLLS_START
+#define POLLS_START 0
+#endif
+uint16_t polls_answered = POLLS_START;
 /* for net_report: frames net_rx refused (not SNAP), the last one's first
  * bytes, and the DHCP replies seen */
 static uint16_t not_snap, dhcp_replies, ip_frames, arp_frames, dns_replies;
@@ -360,6 +364,8 @@ static struct {
   uint8_t  ok;                                      /* the status line said 2xx */
   uint16_t word;                                    /* frame 10's two bytes */
   uint16_t sd;                                      /* the sd= this poll carried */
+  uint8_t  asleep;                                  /* this answer carried frame 14 */
+  uint8_t  eh;                                      /* this poll carried eh= */
 } t;
 
 static void tcp_send(uint8_t flags, uint8_t with_request)
@@ -389,6 +395,10 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       /* Telemetry (2026-11-26): why the last start (RCON: 1x TO clear =
        * watchdog, POR/BOR clear = power), and what the last sound did. */
       if(!polls_answered) { puts_code("&rc="); put_hex_upper(boot_rcon); }
+      /* the ears' homes, once they have looked for them (ears.c), until
+       * a poll that carried them is answered */
+      t.eh = ears_home_report(t.line);
+      if(t.eh) { puts_code("&eh="); for(i = 0; i < 6; i++) put_hex_upper(t.line[i]); }
       if(oki_last) {
         puts_code("&sp="); put_hex_upper(oki_last);
         put_hex_upper((uint8_t)(oki_bursts >> 8)); put_hex_upper((uint8_t)oki_bursts);
@@ -436,7 +446,7 @@ static void http_open(uint8_t kind)
   if(kind == REQ_SOUND) sound_begin();
   t.lport = 0x1000 | (ticks() & 0x0FFF);
   t.snd_nxt = ((uint32_t)ticks() << 16) | (uint16_t)(our_mac[5] << 8) | our_mac[4];
-  t.unacked = 0; t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0;
+  t.unacked = 0; t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0; t.asleep = 0;
   t.st = T_SYN_SENT;
   tcp_send(TCP_SYN, 0);
   t.snd_nxt++;
@@ -498,9 +508,12 @@ static void http_byte(uint8_t c)
         if(t.flen == 1) {
           uint16_t mins = ((uint16_t)t.line[0] << 8) | c;
           uint8_t dark[5] = { 0, 0, 0, 0, 0 };
+          t.asleep = mins != 0;
           /* the LEDs off for that long, at most 4 minutes; the Terrier
            * says it again at each poll of the night */
-          leds_order(dark, mins ? (mins > 4 ? 240 : (uint8_t)(mins * 60)) : 1);
+          /* minutes x 60, in shifts (no 16-bit multiply routine) */
+          c = (uint8_t)mins;
+          leds_order(dark, mins ? (mins > 4 ? 240 : (uint8_t)((c << 6) - (c << 2))) : 1);
         }
       }
       if(t.ftype == 0x15) config_frame_byte(c, t.flen == 1);   /* ours: settings, TLV */
@@ -527,7 +540,7 @@ static void tcp_rx(uint16_t len)
   sport = rx_be16(); dport = rx_be16();
   seq = (uint32_t)rx_be16() << 16; seq |= rx_be16();
   ack = (uint32_t)rx_be16() << 16; ack |= rx_be16();
-  hl = (rx_byte() >> 4) * 4; flags = rx_byte();
+  hl = (uint16_t)(rx_byte() >> 4) << 2; flags = rx_byte();   /* << 2: "* 4" called the 314-byte multiply */
   rx_skip(6);                                       /* window, checksum, urgent */
   if(hl > 20) rx_skip(hl - 20);
   if(dport != t.lport || sport != 80 || t.st == T_CLOSED || len < hl) return;
@@ -558,8 +571,15 @@ static void tcp_rx(uint16_t len)
     if(t.kind == REQ_IMAGE) update_end(1);
     else if(t.kind == REQ_SOUND) sound_end(1);
     else {
-      polls_answered++;
+      /* Never 0 again: 0 is "no poll answered since the start", and the
+       * next poll would say st=00 and rc= once more -- a start the
+       * Terrier counts, with its jingle, every 65 536 polls (7.6 days). */
+      if(++polls_answered == 0) polls_answered = 1;
       if(t.sd) input_sent(t.sd);
+      if(t.eh) ears_home_sent();
+      /* Asleep (frame 14 in this answer): a sound offered with it is not
+       * fetched; the Terrier keeps it and offers it again (sound.c). */
+      if(t.asleep) sound_hold();
       log_s("poll "); log_dec(polls_answered); log_s(" done, "); log_dec(t.body); log_line(" B");
     }
   } else if(len > hl) tcp_send(TCP_ACK, 0);
@@ -575,7 +595,7 @@ static void ip_rx(uint16_t len)
   vhl = rx_byte(); rx_byte(); total = rx_be16();
   rx_skip(5); proto = rx_byte(); rx_be16();
   rx_bytes(src, 4); rx_bytes(dst, 4);
-  hl = (vhl & 15) * 4;
+  hl = (uint16_t)(vhl & 15) << 2;
   if((vhl >> 4) != 4 || hl < 20 || total < hl || total > len) return;
   if(hl > 20) rx_skip(hl - 20);
   total -= hl;
@@ -617,6 +637,8 @@ void net_init(void)
 }
 
 uint8_t net_state(void) { return state; }
+uint8_t net_idle(void) { return t.st == T_CLOSED || t.st == T_FIN_WAIT; }
+void net_poll_now(void) { if(state == NET_READY) timer = ticks() - POLL_INTERVAL; }
 
 /* Every step of the way, 2 minutes after the start, whatever happened
  * (Lazare associated and went no further, 2026-11-25; Clara: "all the

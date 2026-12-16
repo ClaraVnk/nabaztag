@@ -94,7 +94,7 @@ need "$L" 'uart: ear 1 done at 3' "frame 11 did not take the left ear (1) to 3"
 need "$L" 'uart: leds: ordered 855e' "frame 12 did not light the LEDs as ordered"
 # Frame 13: the sound fetched over HTTP into the flash, then played.
 need "$OUT/warren.log" 'GET /vl/v1/snd?sn=0019DB00BEEF&i=01 HTTP/1.0' "frame 13 did not fetch the sound"
-need "$L" 'uart: sound: in, playing' "the fetched sound was not played"
+need "$L" 'uart: sound: playing' "the fetched sound was not played"
 need "$L" 'uart: oki: done' "the OKI did not finish the fetched sound"
 # Telemetry (2026-11-26, Lazare silent with no serial line): the sound's
 # outcome on the next poll (sp=01: played to the end; the emulator's FIFO

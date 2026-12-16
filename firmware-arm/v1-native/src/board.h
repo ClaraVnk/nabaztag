@@ -174,7 +174,8 @@ void     timer_poll(void);
 uint16_t ticks(void);
 #define  TICKS_PER_S    92
 #define  MS_TO_TICKS(ms) ((uint16_t)((ms) / 11))
-void     delay_ms(uint16_t ms);          /* busy, feeds the watchdog */
+void     delay_ticks(uint16_t n);        /* busy, feeds the watchdog */
+#define  delay_ms(ms)   delay_ticks(MS_TO_TICKS(ms) + 1)
 void     log_dec(uint16_t v);
 void     log_ip(__data const uint8_t *ip);
 void     log_mac(__data const uint8_t *mac);
@@ -203,8 +204,11 @@ void    leds_set(uint16_t onoff);        /* bit 15 top R, 14 top B, 13 top G ...
 /* --- app/ears.c */
 void    ears_init(void);
 void    ears_poll(void);
-void    ear_move(uint8_t ear, int8_t holes);
 void    ears_goto(uint8_t left, uint8_t right);  /* frame 11: each ear to a place, 0-16 holes */
+uint8_t ears_home_report(__data uint8_t *six);   /* 1 once the ears looked for their homes: eh= */
+void    ears_go(void);                           /* the motors may run: a poll was answered, or 20 s */
+void    ears_halt(void);                         /* motors off before a restart of our own */
+void    ears_home_sent(void);                    /* a poll that carried eh= was answered */
 /* EEPROM 0x7A: the ear being driven (bit 0 ear 0, bit 1 ear 1), set before
  * the motor starts and cleared when it stops; 0x7B: the ears found to have
  * restarted the rabbit (a set bit at the start), never driven again until
@@ -212,6 +216,9 @@ void    ears_goto(uint8_t left, uint8_t right);  /* frame 11: each ear to a plac
  * (2026-11-24): with frame 11 in every answer it would have looped. */
 #define EE_EAR_MOVING   0x7A
 #define EE_EAR_DEAD     0x7B
+/* 0x77, 0x78: the restarts in a row while ear 0, ear 1 was driven; three
+ * of them mark the ear (2026-12-16). */
+#define EE_EAR_STRIKES  0x77
 /* frame 12 (main.c): the five LEDs (bit 0 R, 1 G, 2 B; top first) for
  * `seconds`, then the network's LEDs again */
 void    leds_order(__data const uint8_t *five, uint8_t seconds);
@@ -227,6 +234,9 @@ uint8_t sound_index(void);
 void    sound_begin(void);
 void    sound_byte(uint8_t c);
 void    sound_end(uint8_t complete);
+void    sound_hold(void);                /* asleep: the sound offered is left with the Terrier */
+uint8_t sound_ready(void);               /* fetched, waiting for the ears to be still */
+uint8_t sound_poll(void);                /* plays it then; 1 when a sound was just played */
 /* input.c: the head button and the ears by hand into sd=, the volume wheel */
 void     input_init(void);
 void     input_poll(void);
@@ -274,6 +284,8 @@ void net_init(void);
 void net_poll(void);
 void net_rx(uint16_t len);               /* the card has a frame of len bytes at offset 60 */
 uint8_t net_state(void);
+uint8_t net_idle(void);                  /* no connection open */
+void    net_poll_now(void);              /* the next poll at once (after a sound: the next one) */
 #define NET_DOWN      0
 #define NET_DHCP      1
 #define NET_DNS       2
