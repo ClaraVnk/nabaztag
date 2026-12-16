@@ -154,6 +154,74 @@ static int oki_on, oki_n;
 static uint8_t oki_reg, oki_first;
 static unsigned long oki_bytes;
 static char oki_hex[2 * 64 + 1];       /* the burst's bytes, for --trace-oki */
+static uint8_t oki_regs[256], oki_set[256];   /* the last value written to each register, and whether one was */
+
+/* --trace-oki-time: when each data burst starts, how long its chip select
+ * lasts and how long after the last one, in microseconds of the PIC's
+ * cycle count; and the bus the chip is spoken to on (SCK rate, SMP, CKE,
+ * CKP) with the clock it gets on RC2, each time one changes. The register
+ * log alone said Violet's 1.4b and the native firmware were equal while
+ * Lazare played noise with ours (2026-11-30). */
+static uint64_t oki_sel_at, oki_last_burst, oki_last_release;
+static unsigned oki_burst_no, oki_bus_sig = ~0u;
+
+/* --oki-fifo DEPTH: the ADPCM FIFO as far as the two firmwares show it,
+ * the chip having no public datasheet. A MODEL, not the chip: DEPTH bytes;
+ * it empties at the rate register 35 names (3: 8 kHz, 6: 16 kHz, 7: 32 kHz,
+ * two samples a byte) while register 33 bit 0 plays; the IRQ line on RB2 is
+ * high when register 29 bit 0 enables it and the FIFO is at most half full
+ * (Violet's 1.4b sends bursts while that pin is high, 0x0776 -> 0x2292);
+ * register 06 bit 0 says "empty" (Violet stops on it once all is sent,
+ * 0x07A6); a byte written to a full FIFO is lost. Without the option RB2
+ * stays high and 06 reads 1, as before: the firmware then sets the pace
+ * alone and nothing of it can be read. */
+static unsigned fifo_depth, fifo_level;
+static uint64_t fifo_at, fifo_start;
+static unsigned long fifo_in, fifo_lost, fifo_dry;
+static int fifo_fed;
+static unsigned fifo_low;                /* the least it held when a refill came, once it had been half full */
+static int fifo_primed;
+
+void spi_oki_fifo(unsigned depth) { fifo_depth = depth; }
+
+static unsigned fifo_cycles_per_byte(void)
+{
+  switch(oki_regs[0x35]) {
+    case 3: return CYCLES_HZ / 4000;
+    case 7: return CYCLES_HZ / 16000;
+    default: return CYCLES_HZ / 8000;
+  }
+}
+
+static void fifo_irq(void)
+{
+  int high = (oki_regs[0x29] & 2) || ((oki_regs[0x29] & 1) && fifo_level <= fifo_depth / 2);
+  if(high) B.in[PB] |= 0x04; else B.in[PB] &= (uint8_t)~0x04;
+}
+
+void spi_oki_tick(void)
+{
+  unsigned per;
+  if(!fifo_depth) return;
+  /* Not playing, or nothing to play: the sample clock has nothing to take,
+   * and a byte that arrives lasts its whole period. */
+  if(!(oki_regs[0x33] & 1) || !fifo_level) { fifo_at = B.pic.cycles; fifo_irq(); return; }
+  per = fifo_cycles_per_byte();
+  while(B.pic.cycles - fifo_at >= per) {
+    fifo_at += per;
+    if(fifo_level && --fifo_level == 0 && fifo_fed) {
+      fifo_dry++;
+      if(B.trace_oki_time) board_log("oki: fifo empty (%lu bytes in so far)", fifo_in);
+    }
+  }
+  fifo_irq();
+}
+
+void spi_oki_report(void)
+{
+  if(fifo_depth && fifo_in)
+    board_log("oki: fifo of %u: %lu bytes in, %lu lost on a full fifo, empty %lu time(s)", fifo_depth, fifo_in, fifo_lost, fifo_dry);
+}
 
 /* One chip select = one register, then its bytes: a register write is two
  * bytes, the ADPCM data (register 01, the FIFO) and the MIDI score (03) are a
@@ -165,16 +233,79 @@ static uint8_t oki_byte(uint8_t in)
   if(oki_n++ == 0) { oki_reg = in; return 0; }
   /* Register 06, the FIFO's status: bit 0 set, room (Violet's 1.4b refills
    * when it is, 0x07A6). It read 0 here, which hid a firmware that waited
-   * for the opposite (2026-11-26). */
-  if(oki_n == 2 && oki_reg == 0x06) { oki_first = in; return 0x01; }
+   * for the opposite (2026-11-26). With --oki-fifo: bit 0 set, empty. */
+  if(oki_n == 2 && oki_reg == 0x06) { oki_first = in; return fifo_depth ? (fifo_level == 0) : 0x01; }
   if(oki_n == 2) oki_first = in;
   if(oki_n <= 65) snprintf(oki_hex + 2 * (oki_n - 2), 3, "%02X", in);
   oki_bytes++;
+  if(fifo_depth && oki_reg == 0x01) {
+    if(fifo_level > fifo_depth / 2) fifo_primed = 1;
+    if(oki_n == 2 && fifo_primed && fifo_level < fifo_low) fifo_low = fifo_level;
+    fifo_in++; fifo_fed = 1;
+    if(fifo_level >= fifo_depth) fifo_lost++; else fifo_level++;
+  }
   return 0;
 }
 
+static void oki_selected(void)
+{
+  unsigned duty, mclk = board_mclk_hz(&duty), sck = CYCLES_HZ / 1000 / board_sck_cycles();
+  unsigned stat = B.pic.ram[SFR_SSPSTAT], con = B.pic.ram[SFR_SSPCON1];
+  unsigned sig = (sck << 16) ^ (mclk / 1000 << 4) ^ ((stat >> 6) & 3) << 2 ^ ((con >> 4) & 1) ^ (duty << 24);
+  oki_n = 0;
+  oki_sel_at = B.pic.cycles;
+  if(B.trace_oki_time && sig != oki_bus_sig) {
+    oki_bus_sig = sig;
+    board_log("oki: bus SCK %u kHz, SMP %u CKE %u CKP %u; clock on RC2 %u kHz, duty %u %%",
+              sck, (stat >> 7) & 1, (stat >> 6) & 1, (con >> 4) & 1, mclk / 1000, duty);
+  }
+}
+
+static unsigned long us(uint64_t cycles) { return (unsigned long)(cycles * 1000000ull / CYCLES_HZ); }
+
 static void oki_release(void)
 {
+  /* Register 31 powers the sound side, and with it the sound switch's
+   * divider on AN0 (main.c): Violet's 1.4b reads the switch only after
+   * writing 31 <- 1 (0x1FE4). */
+  if(oki_n == 2 && oki_reg == 0x31) B.oki_power = oki_first & 1;
+  /* A pause of half a millisecond or more before a register write: the
+   * chip's power-up and its table have some (Violet's 0x1F48: 2 ms after
+   * 41, 40 ms after 45), and ours had none (2026-11-30). */
+  if(B.trace_oki_time && oki_n == 2 && oki_last_release && oki_sel_at - oki_last_release >= CYCLES_HZ / 2000)
+    board_log("oki: pause %lu us before reg %02X", us(oki_sel_at - oki_last_release), oki_reg);
+  if(oki_n >= 2) oki_last_release = B.pic.cycles;
+  /* Odd registers are written, even ones read (06, 2C): only the written
+   * ones are kept. */
+  if(oki_n == 2 && (oki_reg & 1)) {
+    if(fifo_depth && oki_reg == 0x33) {
+      if((oki_first & 1) && !(oki_regs[0x33] & 1)) {
+        fifo_level = 0; fifo_fed = 0; fifo_at = fifo_start = B.pic.cycles;
+        fifo_in = fifo_lost = fifo_dry = 0; fifo_low = fifo_depth; fifo_primed = 0;
+      }
+      if(!(oki_first & 1) && (oki_regs[0x33] & 1))
+        board_log("oki: fifo of %u: %lu bytes in, %lu lost on a full fifo, empty %lu time(s), %lu ms from start to stop, %u bytes left at the leanest refill",
+                  fifo_depth, fifo_in, fifo_lost, fifo_dry, us(B.pic.cycles - fifo_start) / 1000, fifo_low);
+    }
+    oki_regs[oki_reg] = oki_first;
+    oki_set[oki_reg] = 1;
+    if(oki_reg == 0x33 && (oki_first & 1)) {
+      oki_burst_no = 0; oki_last_burst = 0;
+      /* What the chip holds when a sound starts: every register written
+       * since the reset, with its last value. */
+      if(B.trace_oki_time) {
+        char st[128 * 6 + 1], *q = st;
+        for(int r = 1; r < 256; r += 2) if(oki_set[r]) q += sprintf(q, " %02X=%02X", r, oki_regs[r]);
+        board_log("oki: registers at the start:%s", st);
+      }
+    }
+  }
+  if(B.trace_oki_time && oki_n > 2 && oki_reg == 0x01) {
+    board_log("oki: burst %u: %d bytes at %lu us, %lu us long, %lu us after the last",
+              ++oki_burst_no, oki_n - 1, us(oki_sel_at), us(B.pic.cycles - oki_sel_at),
+              oki_last_burst ? us(oki_sel_at - oki_last_burst) : 0);
+    oki_last_burst = oki_sel_at;
+  }
   if(!(B.trace_bus || B.trace_oki) || oki_n < 2) return;
   if(oki_n == 2) board_log("oki: reg %02X <- %02X", oki_reg, oki_first);
   else if(B.trace_oki) board_log("oki: reg %02X <- %d bytes %s", oki_reg, oki_n - 1, oki_hex);
@@ -245,7 +376,7 @@ void spi_select(void)
 
   if(f && !sel_flash) flash_begin();
   if(!f && sel_flash) flash_end();
-  if(o && !sel_oki) oki_n = 0;
+  if(o && !sel_oki) oki_selected();
   if(!o && sel_oki) oki_release();
   sel_flash = f;
   sel_oki = o;

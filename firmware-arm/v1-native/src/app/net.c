@@ -393,6 +393,19 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
         puts_code("&sp="); put_hex_upper(oki_last);
         put_hex_upper((uint8_t)(oki_bursts >> 8)); put_hex_upper((uint8_t)oki_bursts);
         put_hex_upper((uint8_t)(oki_stalls >> 8)); put_hex_upper((uint8_t)oki_stalls);
+        /* and the pace (oki.c): bursts that waited, the play's ticks */
+        put_hex_upper((uint8_t)(oki_waits >> 8)); put_hex_upper((uint8_t)oki_waits);
+        put_hex_upper((uint8_t)(oki_ticks >> 8)); put_hex_upper((uint8_t)oki_ticks);
+        /* the switch's raw reading at that sound (input.c), to check the
+         * three levels on the rabbit */
+        puts_code("&va="); put_hex_upper(input_volume_adc);
+        /* the data's CRC-16/CCITT-FALSE three times, 12 hex digits: from
+         * the network, read for the OKI (E8), read again with 52
+         * (board.h); a new parameter, sp= keeps its 18 digits */
+        puts_code("&sc=");
+        put_hex_upper((uint8_t)(snd_crc_net >> 8)); put_hex_upper((uint8_t)snd_crc_net);
+        put_hex_upper((uint8_t)(snd_crc_oki >> 8)); put_hex_upper((uint8_t)snd_crc_oki);
+        put_hex_upper((uint8_t)(snd_crc_52 >> 8)); put_hex_upper((uint8_t)snd_crc_52);
         oki_last = 0;
       }
     }
