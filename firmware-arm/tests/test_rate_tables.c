@@ -35,7 +35,7 @@ static unsigned unknown_old, unknown_new, *unknown;
 
 int main(void)
 {
-  unsigned m, r, bad = 0, known = 0;
+  unsigned m, r, bad = 0, known = 0, fixed = 0;
 
   for (m = 0; m < 65536; m++) {
     uint8_t a, b;
@@ -43,6 +43,15 @@ int main(void)
     unknown = &unknown_new; b = new_mask_to_rate((uint16_t)m);
     if (a != b) bad++;
     if (a) known++;
+#ifdef RATE_12_18
+    /* rate_12_18: those two masks get their own rate, all else as before. */
+    if (m == IEEE80211_RATEMASK_12 || m == IEEE80211_RATEMASK_18) {
+      uint8_t want = m == IEEE80211_RATEMASK_12 ? RT2501_RATE_12 : RT2501_RATE_18;
+      if (old_mask_to_rt2501rate((uint16_t)m) != RT2501_RATE_1) bad++;   /* the bug, witnessed */
+      if (new_mask_to_rt2501rate((uint16_t)m) != want) bad++;
+      fixed++;
+    } else
+#endif
     if (old_mask_to_rt2501rate((uint16_t)m) != new_mask_to_rt2501rate((uint16_t)m)) bad++;
     if (old_mask_to_rt2501mask((uint16_t)m) != new_mask_to_rt2501mask((uint16_t)m)) bad++;
   }
@@ -55,7 +64,15 @@ int main(void)
       new_mask_to_rt2501rate(IEEE80211_RATEMASK_11) != RT2501_RATE_11 ||
       new_mask_to_rt2501mask(IEEE80211_RATEMASK_11) != RT2501_RATEMASK_11) bad++;
 
+#ifdef RATE_12_18
+  if (fixed != 2) bad++;
+#endif
+  (void)fixed;
   if (bad) { printf("  FAIL  %u differences\n", bad); return 1; }
+#ifdef RATE_12_18
+  printf("  ok    12 and 18 Mb/s now RT2501_RATE_12/18 (were RATE_1); 65534 other masks, 256 rates, %u unknown-mask reports alike\n", unknown_new);
+#else
   printf("  ok    65536 masks x 3 functions, 256 rates, %u unknown-mask reports: old and new alike\n", unknown_new);
+#endif
   return 0;
 }

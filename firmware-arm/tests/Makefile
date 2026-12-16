@@ -35,7 +35,7 @@ comma := ,
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open tn-consts space-crypto aes-one rate-tables kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open tn-consts space-crypto aes-one rate-tables rate-12-18 kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -157,6 +157,21 @@ rate-tables:
 	@test -s /tmp/nab-rate/old.inc && test -s /tmp/nab-rate/new.inc && test $$(wc -l < /tmp/nab-rate/defs.h) -eq 36
 	@$(CC) $(CFLAGS) $(SAN) -I/tmp/nab-rate -o /tmp/t_rate_tables test_rate_tables.c && /tmp/t_rate_tables
 
+# rate_12_18 (2026-12-16): 12 and 18 Mb/s get their own RT2501 rate, on
+# the switch (rate_12_18 alone) and on rate_tables' table; every other mask,
+# rate and function must stay as before (test_rate_tables.c -DRATE_12_18).
+rate-12-18:
+	@for steps in rate_12_18 rate_tables,rate_12_18; do \
+	  echo "== $$steps against the switch statements"; \
+	  rm -rf /tmp/nab-r1218 && mkdir -p /tmp/nab-r1218/src/net /tmp/nab-r1218/inc/usb && touch /tmp/nab-r1218/Makefile; \
+	  cp ../vendor/nabgcc/src/net/ieee80211.c /tmp/nab-r1218/src/net/ && cp ../vendor/nabgcc/inc/usb/rt2501usb.h /tmp/nab-r1218/inc/usb/; \
+	  tr -d '\r' < /tmp/nab-r1218/src/net/ieee80211.c | sed -n '/^static uint16_t ieee80211_rate_to_mask/,/^static uint8_t ieee80211_crypt_to_rt2501cipher/p' | sed '$$d' > /tmp/nab-r1218/old.inc; \
+	  python3 ../apply-mods.py --steps $$steps /tmp/nab-r1218 >/dev/null || exit 1; \
+	  tr -d '\r' < /tmp/nab-r1218/src/net/ieee80211.c | sed -n '/^\(\/\* rate_tables (apply-mods.py\|static uint16_t ieee80211_rate_to_mask\)/,/^static uint8_t ieee80211_crypt_to_rt2501cipher/p' | sed '$$d' > /tmp/nab-r1218/new.inc; \
+	  cat ../vendor/nabgcc/inc/usb/rt2501usb.h ../vendor/nabgcc/inc/usb/rt2501usb_hw.h | tr -d '\r' | grep -E '^#define[[:space:]]+(IEEE80211_RATEMASK|RT2501_RATEMASK|RT2501_RATE)_[0-9_]+[[:space:]]' > /tmp/nab-r1218/defs.h; \
+	  $(CC) $(CFLAGS) $(SAN) -DRATE_12_18 -I/tmp/nab-r1218 -o /tmp/t_r1218 test_rate_tables.c && /tmp/t_r1218 || exit 1; \
+	done; rm -rf /tmp/nab-r1218 /tmp/t_r1218
+
 # The adoption key exchange: TweetNaCl's X25519 patched as the firmware
 # builds it (sign_open_alias, verify_wdt, x25519_wdt -- the last two call
 # nab_verify_tick, which test_kx.c counts) under nab_kx.c, against OpenSSL
@@ -276,7 +291,7 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 		$(CRYPTO)/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
-all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp aes-one rate-tables
+all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp aes-one rate-tables rate-12-18
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c $(CRYPTO)/aes128.c && /tmp/t_aes
 	@echo

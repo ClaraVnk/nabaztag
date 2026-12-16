@@ -60,6 +60,9 @@ emu += ["tweetnacl_small_consts"]
 # nab_tls.c, cmac.c and aes128.c come from ../crypto here (tests/Makefile's
 # space-crypto runs the suites on those).
 emu += ["rate_tables"]
+# rate_12_18 (2026-12-16): which rate the radio is handed; the emulator
+# counts them (vap_stats.tx_at_rate, expect-tx-rate).
+emu += ["rate_12_18"]
 # --tree (2026-12-15): for an emulator built with NAB_EMU_TREE, which takes
 # our crypto from the patched tree: the steps that rewrite those files, and
 # the two only an ARM build sees (Containerfile.arm). Without the flag the

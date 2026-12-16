@@ -807,6 +807,46 @@ def patch_rate_tables(root: Path) -> None:
 _RATE_TABLES_OLD_SHA = "52ff3d5cdc8d7adb"
 
 
+def patch_rate_12_18(root: Path) -> None:
+    """12 and 18 Mb/s sent at 12 and 18 Mb/s (2026-12-16).
+
+    Violet's ieee80211_mask_to_rt2501rate has no case for 12 and 18 Mb/s:
+    they fall to RT2501_RATE_1. The rate follows the signal
+    (ieee80211_new_rssi_sample): between -74 and -79 dBm, a rabbit a room
+    away from its access point, it asks for 18 or 12, gets it from any
+    802.11g AP, and every data frame leaves at 1 Mb/s -- 12 to 18 times the
+    air time -- while the Duration field is still computed for 12 or 18
+    (ieee80211_mask_to_rate has both). The driver has both rates
+    (RT2501_RATE_12 = 6, RT2501_RATE_18 = 7, RateIdToPlcpSignal). Found by
+    rate_tables' exhaustive comparison, kept there unchanged on purpose.
+    Works on the switch and on rate_tables' table; tests/test_rate_tables.c
+    (`make rate-12-18`) checks that only those two masks change. Idempotent.
+    """
+    p = root / "src/net/ieee80211.c"
+    t, nl = read_flat(p)
+    if "RT2501_RATE_12" in t and "RT2501_RATE_18" in t:
+        print(f"[skip] {p}: 12 and 18 Mb/s already mapped")
+        return
+    old_tab = "\tRT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_1, RT2501_RATE_1,\n"
+    old_sw = ("\t\tcase IEEE80211_RATEMASK_9:\n\t\t\treturn RT2501_RATE_9;\n"
+              "\t\tcase IEEE80211_RATEMASK_24:\n\t\t\treturn RT2501_RATE_24;\n")
+    if t.count(old_tab) == 1:
+        t = t.replace(old_tab, "\tRT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_12, RT2501_RATE_18,\n")
+        t = t.replace("   bit. Same values for every input, the oddities included: 12 and 18 Mb/s\n"
+                      "   have no RT2501 rate here and fall to RT2501_RATE_1, as they did\n",
+                      "   bit. Same values for every input, except 12 and 18 Mb/s, which fell\n"
+                      "   to RT2501_RATE_1 before rate_12_18\n")
+    elif t.count(old_sw) == 1:
+        t = t.replace(old_sw, "\t\tcase IEEE80211_RATEMASK_9:\n\t\t\treturn RT2501_RATE_9;\n"
+                      "\t\tcase IEEE80211_RATEMASK_12:\n\t\t\treturn RT2501_RATE_12;\n"
+                      "\t\tcase IEEE80211_RATEMASK_18:\n\t\t\treturn RT2501_RATE_18;\n"
+                      "\t\tcase IEEE80211_RATEMASK_24:\n\t\t\treturn RT2501_RATE_24;\n")
+    else:
+        sys.exit(f"FAIL {p}: neither the switch nor rate_tables' table where rate_12_18 expects them")
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: 12 and 18 Mb/s sent at 12 and 18 Mb/s")
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -11787,7 +11827,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8", "naboot-1.2.1.8-space", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8", "naboot-1.2.1.8-space", "naboot-1.2.1.8-space-rates", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -11958,6 +11998,7 @@ def main() -> int:
         # TweetNaCl's constants at their width, newlib's memcpy family by
         # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
         "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,linker_keep,gc_sections",
+        "naboot-1.2.1.8-space-rates": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12363,6 +12404,7 @@ def main() -> int:
         "shared_zero32": patch_shared_zero32,
         "aes_one_schedule": patch_aes_one_schedule,
         "rate_tables": patch_rate_tables,
+        "rate_12_18": patch_rate_12_18,
         "tls_chacha_only": patch_tls_chacha_only,
         "psk_dhe": patch_psk_dhe,
         "no_rsa": patch_no_rsa,
