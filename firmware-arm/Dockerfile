@@ -63,7 +63,7 @@ COPY crypto/p256.c crypto/p256.h crypto/sha256.c crypto/sha256.h \
      crypto/nab_pki.h crypto/nab_bn.c crypto/nab_rsa.c crypto/nab_ecdsa.c \
      crypto/nab_x509.c crypto/nab_sha384.c crypto/chachapoly.c crypto/chachapoly.h \
      crypto/nab_https_vm.c crypto/nab_mlkem.c crypto/nab_mlkem.h \
-     crypto/nab_slh.c crypto/nab_slh.h \
+     crypto/nab_slh.c crypto/nab_slh.h crypto/nab_mem.s \
      /build/sae-crypto/
 # adoption_pq (2026-12-04): mlkem-native v2.1.0, beside the tree as
 # apply-mods.py looks for it; only the modes with adoption_pq compile it.

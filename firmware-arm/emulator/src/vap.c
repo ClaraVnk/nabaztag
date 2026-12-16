@@ -1734,7 +1734,10 @@ void rt2501_make_tx_descriptor(PTXD_STRUC txd, uint8_t CipherAlg,
   txd->ACK       = Ack;
   txd->DataByteCnt = Length;
   (void)Fragment; (void)InsTimestamp; (void)RetryMode; (void)Ifs;
-  (void)Rate; (void)QueIdx; (void)PacketId;
+  (void)QueIdx; (void)PacketId;
+  /* The rate the radio would send at: Violet's mask_to_rt2501rate sent
+   * 12 and 18 Mb/s at 1 (rate_12_18, 2026-12-16); expect-tx-rate reads it. */
+  if(Rate < 12) vap_stats.tx_at_rate[Rate]++;
 }
 
 int8_t rt2501_tx(void *buffer, uint32_t length)

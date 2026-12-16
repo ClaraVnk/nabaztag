@@ -247,7 +247,7 @@ boot() {  # boot <label> <eeprom-name> [scenario]
       # bytes at 208 (main.mtl GetXmppPassword).
       python3 -c \"p='/host/$2.eeprom'; b=bytearray(open(p,'rb').read()); b[208:221]=b'd'+b'emulatorpass'; open(p,'wb').write(b)\"
     fi
-    /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1" > "$OUT/vm-$1.log" 2>&1
+    \$NAB_EMU_RUN /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1" > "$OUT/vm-$1.log" 2>&1
   echo "== boot $1: vm exit $?  $(grep -a 'final state' "$OUT/vm-$1.log" | head -1)"
   grep -a "gw: the rabbit opened" "$OUT/vm-$1.log" | grep -v ":$HTTP$\|:$MITM$" | sed 's/^/   /' | head -6
   grep -a "rfid:" "$OUT/vm-$1.log" | sed 's/^/   /' | head -4

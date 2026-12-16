@@ -10,6 +10,7 @@
 struct vap_stats {
   uint32_t tx_frames;
   uint32_t tx_unheard;
+  uint32_t tx_at_rate[12];     /* descriptors made, by RT2501_RATE_* (rate_12_18, 2026-12-16) */
   uint32_t rx_frames;
   uint32_t rx_overruns;
   uint32_t beacons_sent;

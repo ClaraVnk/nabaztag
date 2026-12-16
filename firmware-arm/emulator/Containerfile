@@ -66,6 +66,7 @@ COPY firmware-arm/crypto/p256.c firmware-arm/crypto/p256.h \
      firmware-arm/crypto/chachapoly.c firmware-arm/crypto/chachapoly.h firmware-arm/crypto/nab_https_vm.c \
      firmware-arm/crypto/nab_mlkem.c firmware-arm/crypto/nab_mlkem.h \
      firmware-arm/crypto/nab_slh.c firmware-arm/crypto/nab_slh.h firmware-arm/crypto/nab_sig.c \
+     firmware-arm/crypto/nab_mem.s \
      /build/sae-crypto/
 # adoption_pq (2026-12-04): mlkem-native, where apply-mods.py and the
 # emulator's Makefile (../vendor/mlkem-native) both look for it.
@@ -108,6 +109,11 @@ COPY firmware-arm/tests/vectors_h2e.h /build/tests/vectors_h2e.h
 COPY nabaztag-violet/bootcode.hybrid /build/bootcode.hybrid
 
 WORKDIR /build/emulator
+# EMU_TREE=1 (2026-12-15): our crypto from the patched tree, not from
+# ../crypto (the Makefile's NAB_EMU_TREE; MOD_STEPS from emu-steps.py --tree).
+# In the environment, so the proof tools' own `make ... vm` builds the same.
+ARG EMU_TREE=
+ENV NAB_EMU_TREE=$EMU_TREE
 RUN make NABGCC=/build/nabgcc BYTECODE=/build/bootcode.hybrid all vm
 
 # Every Wi-Fi scenario, with the exit status that says whether they all held.

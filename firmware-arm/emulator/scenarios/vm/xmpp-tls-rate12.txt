@@ -1,0 +1,18 @@
+# bytecode: bootloader
+#
+# rate_12_18 (2026-12-16), end to end: boot 2 of xmpp-tls.txt with the
+# access point at -78 dBm, where the firmware wants 12 Mb/s
+# (ieee80211_new_rssi_sample). Violet's mask_to_rt2501rate had no case for
+# 12 or 18 Mb/s: the descriptor said 1 Mb/s. With the step the session's
+# data frames leave at RT2501 rate 6; without it (naboot-1.2.1.8-space,
+# the witness) none does and the last line fails. The session must bind
+# either way: read the Terrier's log as for xmpp-tls.txt.
+#
+#   tools/xmpp-tls-proof.sh ... --scenario scenarios/vm/xmpp-tls-rate12.txt
+ap 02:00:5e:10:00:01 Terrier 6 open -78
+tick 50
+stop 160000
+
+at 20000  expect RUN
+at 150000 expect RUN
+at 155000 expect-tx-rate 6 1

@@ -212,6 +212,7 @@ void sim_run_events(void)
       case SIM_EV_EXPECT_EAPOL_BADLEN:
       case SIM_EV_EXPECT_TKIP_REFUSED:
       case SIM_EV_EXPECT_SAE_REFUSED:
+      case SIM_EV_EXPECT_TX_RATE:
       case SIM_EV_AP_DATA:
       case SIM_EV_AP_REPLAY:
       case SIM_EV_EXPECT_REPLAY:
@@ -509,6 +510,10 @@ int main(int argc, char **argv)
   printf("final state         %s (radio %d)\n",
          sim_state_name(ieee80211_state), rt2501_state());
   printf("frames tx / rx      %u / %u\n", vap_stats.tx_frames, vap_stats.rx_frames);
+  printf("sent at Mb/s        1:%u 2:%u 5.5:%u 11:%u 6:%u 9:%u 12:%u 18:%u 24:%u 36:%u 48:%u 54:%u\n",
+         vap_stats.tx_at_rate[0], vap_stats.tx_at_rate[1], vap_stats.tx_at_rate[2], vap_stats.tx_at_rate[3],
+         vap_stats.tx_at_rate[4], vap_stats.tx_at_rate[5], vap_stats.tx_at_rate[6], vap_stats.tx_at_rate[7],
+         vap_stats.tx_at_rate[8], vap_stats.tx_at_rate[9], vap_stats.tx_at_rate[10], vap_stats.tx_at_rate[11]);
   printf("data rabbit / AP    %u / %u\n", vap_stats.data_from_sta,
          vap_stats.data_to_sta);
   printf("arp / dhcp / dns    %u / %u / %u\n", gw_stats.arp_requests,

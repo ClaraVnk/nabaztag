@@ -118,6 +118,7 @@ make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
 make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
+make -C firmware-arm/tests SAN= tls-interop-dhe # psk_dhe_ke with an X25519 share; the Python half needs Python 3.13 (python:3.13-alpine with gcc musl-dev make openssl binutils)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
 FIRSTCUT=1 make -C firmware-arm/tests vm_strcmp # S-4's first cut: bounded, and "md5-sess\0" no longer equals "md5-sess" (the 2026-11-18 bind loop)
@@ -2131,9 +2132,184 @@ the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
 
+### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
+
+`naboot-1.2.1.8-space` = 1.2.1.8 + tweetnacl_small_consts + small_mem +
+poly_arm + shared_zero32 + aes_one_schedule + rate_tables: TweetNaCl's
+constants at the width of their values, newlib's memcpy family by hand
+(`firmware-arm/crypto/nab_mem.s`, ARM state, not slower than newlib's),
+Poly1305's block in ARM state, one table of zeros, one AES key schedule,
+ieee80211.c's rate conversions as tables. 122688 of 126976 bytes, 4288
+spare against 896. What was measured and what was left alone:
+`firmware-arm/docs/FLASH-MAP.md`, last section. A mode to test, not a
+release: it says 1.2.1.8 and has seen no rabbit.
+
+Where the flash could still come from, on any built image (newlib and
+libgcc in the link, functions smaller in ARM state, -Os file by file):
+
+```sh
+podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8-psk sh -s < firmware-arm/tools/size-levers.sh
+```
+
+The proofs, on the dev VM. The emulator compiles C for the host: it runs
+the rewritten TweetNaCl, and neither the assembly nor the ARM-state
+function, which is what the two qemu-arm scripts are for
+(`localhost/nab-qemu`, `firmware-arm/tools/cost/Containerfile`).
+
+```sh
+cd firmware-arm/tests
+make tn-consts                                   # the step's TweetNaCl against the one it rewrites
+make aes-one                                     # aes_one_schedule: FIPS-197 both ways, then against the files it rewrites
+make rate-tables                                 # rate_tables: every mask and every rate, tables against switches
+make space-crypto                                # crypto/ as the mode compiles it, in /tmp/nab-space-crypto
+make CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts   # every suite on those (Rocky container, section 3)
+make SAN= CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts tls-interop-dhe
+cd ../..
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-space --remote <dev-vm> --runtime podman
+# on an ARM7TDMI model: the five functions (73,800 checks, instructions against newlib's), then a control that must fail
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+podman run --rm -e CONTROL=1 -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+# the image's own tweetnacl.c, chachapoly.c, aes128.c, cmac.c and rate functions, by the release's compiler, run on the model
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=build -e TREE=/build/nabgcc \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-firmware-build:naboot-1.2.1.8-space sh arm-crypto.sh
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=run \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-qemu sh arm-crypto.sh
+# the built image boots on an ARM7 model, is written by 1.2.1.8 and writes it back
+podman build -t nabaztag-flashsim firmware-arm/emulator/flashsim
+fs() { podman run --rm -v "$PWD/firmware-arm/bin:/img:z" nabaztag-flashsim "$@"; }
+fs boot /img/naboot-1.2.1.8-space/Nab.elf
+fs flash --resident /img/naboot-1.2.1.8-psk/Nab.elf --image /img/naboot-1.2.1.8-space/Nab.elf --expect BOOTS-NEW
+fs flash --resident /img/naboot-1.2.1.8-space/Nab.elf --image /img/naboot-1.2.1.8-psk/Nab.elf --expect BOOTS-NEW
+# the emulator proof, 1.2.1.8 first as the control
+bash bytecode/reproduce-served.sh https /tmp/served-https.hybrid
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/proof-space --speak-at 110 --speak Bonjour
+# an update taken in the session: emulators built with the release's SLH key, the published 1.2.1.7 as the image;
+# --speak-at 110, not section 3's 40: this runtime is bound at about 90 s, and at 40 the Terrier answers 503
+cd ../..
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/ota-space --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
+```
+
+#### The emulator as an ARM program (`Containerfile.arm`, 2026-12-15)
+
+The host emulator compiles the firmware's C for x86-64: it sees neither
+`nab_mem.s` nor `poly_block` in ARM state, and it took our crypto from
+`firmware-arm/crypto/`, not from the tree apply-mods.py patched. Two
+switches change that, both off unless asked for:
+
+- `NAB_EMU_TREE` (the Makefile; `--build-arg EMU_TREE=1` on the host
+  Containerfile; `emu-steps.py --tree <mode>` for the step list): the
+  crypto comes from the patched tree, so `shared_zero32`,
+  `aes_one_schedule` and `poly_arm` are what runs;
+- `Containerfile.arm` (Alpine): the same sources built by
+  `arm-none-eabi-gcc` for the ARM7TDMI, Thumb with interworking as the
+  image, on a static musl 1.2.5 built in the image for ARMv4T, the tree's
+  `nab_mem.s` on the link line, run under `qemu-arm`. `NAB_EMU_RUN` puts
+  `firmware-arm/emulator/tools/arm-run.sh` (qemu-arm, no core file) in front of the binary in
+  `xmpp-tls-proof.sh`.
+
+Not the release's compiler (Alpine's gcc 16.2, the image is built by
+12.2.1: `firmware-arm/tests/arm-crypto.sh` runs the image's own objects by that one),
+and musl where the image has newlib; `nab_mem.s` replaces the five
+functions in both, for the C library's own callers too.
+
+```sh
+T() { python3 firmware-arm/emulator/tools/emu-steps.py --tree $1; }
+# the witness on the host, crypto from the tree
+podman build -f firmware-arm/emulator/Containerfile -t emu-tree-1218-space \
+  --build-arg EMU_TREE=1 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# the ARM builds: 1.2.1.8 (the witness), the mode, the mode with nab_mem.s broken on purpose
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-psk) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-broken --build-arg BREAK_MEM=1 \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# for the update proof: the release's SLH key
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# what is in the binary, read off the binary
+podman run --rm emu-arm-1218-space tools/arm-check.sh rabbit-vm
+#   ok    rabbit-vm: ARMv4T
+#   ok    memcpy, memmove, memset, memcmp, strchr: nab_mem.s (280 bytes, ARM state)
+#   ok    poly_block: 568 bytes, ARM state
+podman run --rm -e EXPECT_MEM=libc -e EXPECT_POLY=Thumb emu-arm-1218 tools/arm-check.sh rabbit-vm
+# the proofs, as on the host: 1.2.1.8 first, then the mode, then the broken one, which must not pass
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-space --speak-at 110 --speak Bonjour
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-ota --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
+```
+
+What it gave on 2026-12-15, one run at a time under the heavy lock:
+
+| Run | Emulator | Result |
+|---|---|---|
+| witness, host, crypto from the tree | `emu-tree-1218-space` | kx hybrid, TLS 1.3 PSK, 1 challenge / 1 answer / 1 success, 1 clip |
+| witness, ARM, 1.2.1.8 (C library's memcpy, poly_block Thumb) | `emu-arm-1218` | the same lines |
+| ARM, the mode (nab_mem.s, poly_block ARM, tree crypto) | `emu-arm-1218-space` | the same lines |
+| update in the session, ARM, 1.2.1.8 then the mode | `emu-arm-1218-rel`, `-space-rel` | 126964 bytes received, `verifySig gate: signature OK`, install started, in both |
+| control, nab_mem.s broken | `emu-arm-1218-space-broken` | `vm exit 139` on both boots, 0 challenge, 0 answer: the emulator's own AES and key-wrap self-tests fail first, then it crashes |
+
+A proof takes about five and a half minutes on either build: qemu-arm
+keeps up with `--realtime`. The host emulator's scenarios still pass with
+the tree's crypto (`podman run --rm emu-tree-1218-space`: 39 PASS).
+
+Left out: the Wi-Fi-only `./rabbit` and `make check` are not built for
+ARM (only `rabbit-vm`), and the sanitizers do not exist there.
+
+#### 12 and 18 Mb/s (`rate_12_18`, mode `naboot-1.2.1.8`, 2026-12-16)
+
+Violet's `ieee80211_mask_to_rt2501rate` had no case for 12 or 18 Mb/s: a
+frame the firmware meant for either left with RT2501_RATE_1 in its
+descriptor. `rate_12_18` gives the two entries of the table their rates.
+The image is the same size (122688 bytes): against
+`naboot-1.2.1.8-space` it differs by those two bytes and the build mark
+(`cmp -l` on the two `Nab.bin`).
+
+What it changes on the air is narrow, and the proof shows it: the
+bytecode chooses per frame (`netSend`'s last argument), and Violet's sends
+ARP and every TCP segment at the lowest rate; only its UDP goes at the
+rate the signal allows. In a whole session that is one frame, the DNS
+query.
+
+```sh
+cd firmware-arm/tests && make rate-12-18        # every mask and rate: only those two change
+cd ../..
+E() { python3 firmware-arm/emulator/tools/emu-steps.py $1; }
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rates --build-arg MOD_STEPS=$(E naboot-1.2.1.8) .
+cd firmware-arm/emulator
+# boot 2 with the access point at -76 dBm (18 Mb/s wanted; xmpp-tls-rate12.txt: -78, 12 Mb/s)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/r18-witness \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 1 ...   FAIL expected at least 1 frame(s) at RT2501 rate 7, 0 sent (rate 0, 1 Mb/s: 195)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space-rates --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/r18 \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 0 ...   sent at Mb/s  1:195 ... 18:1   (vm-2-confirmed.log)
+```
+
+| Run (boot 2) | sent at Mb/s | Session |
+|---|---|---|
+| -76 dBm, witness | 1:196, 18:0 | 1 challenge / 1 answer / 1 success, 1 clip |
+| -76 dBm, `rate_12_18` | 1:195, 18:1 | the same |
+| -78 dBm, witness | 1:196, 12:0 | the same |
+| -78 dBm, `rate_12_18` | 1:195, 12:1 | the same |
+| -76 dBm, `rate_12_18`, ARM build | 1:198, 18:1 | the same |
+
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
 
-`naboot-1.2.1.8` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
+`naboot-1.2.1.8-psk` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
 session offered psk_ke alone: the adoption key keyed every session, so a key
 taken later from the Terrier's base would open every recorded one. psk_dhe
 offers psk_dhe_ke alone with an X25519 key share (the code tls_certs already
@@ -2144,12 +2320,12 @@ was 588 bytes. 126080 of 126976 bytes, 884 fewer than 1.2.1.7 with psk_dhe in.
 
 ```sh
 cd firmware-arm/tests && make SAN= tls-interop-dhe     # OpenSSL and Python ssl, psk_ke not allowed
-REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8 --remote <dev-vm> --runtime podman
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-psk --remote <dev-vm> --runtime podman
 podman build -f firmware-arm/emulator/Containerfile -t emu-1218 \
-  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8) .
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-psk) .
 cd firmware-arm/emulator
 tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode <served runtime> \
-  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
+  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8-psk/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
 ```
 
 Cost: two X25519 per connection, 63.6 M instructions each
