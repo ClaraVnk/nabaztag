@@ -421,6 +421,17 @@ newlib (`arm-crypto.sh` runs the image's crypto objects by 12.2.1);
 neither emulator has a radio or a USB host; flashsim stops at `main()`.
 Nabazprout is the next step, by OTA, one click.
 
+### `naboot-1.2.1.8-space-rates`: the same size (2026-12-16)
+
+`rate_12_18` gives 12 and 18 Mb/s their RT2501 rates, where Violet's code
+(and `rate_tables`, which kept it to the bit) sent them at 1 Mb/s. 122 688
+bytes, 4 288 spare: two bytes of `ieee80211_rt2501rate_tab` and the build
+mark are all that differ from `naboot-1.2.1.8-space`. On the emulator,
+access point at -76 and -78 dBm, the session binds and plays in both and
+one frame leaves at 18 (resp. 12) Mb/s where none did: the DNS query.
+Violet's bytecode sends ARP and TCP at the lowest rate whatever the
+signal; only its UDP follows it. The RUNBOOK has the runs.
+
 ### What else was measured, largest first
 
 | Candidate | Bytes now | Would save | Risk |

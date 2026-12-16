@@ -2266,6 +2266,47 @@ the tree's crypto (`podman run --rm emu-tree-1218-space`: 39 PASS).
 Left out: the Wi-Fi-only `./rabbit` and `make check` are not built for
 ARM (only `rabbit-vm`), and the sanitizers do not exist there.
 
+#### 12 and 18 Mb/s (`rate_12_18`, mode `naboot-1.2.1.8-space-rates`, 2026-12-16)
+
+Violet's `ieee80211_mask_to_rt2501rate` had no case for 12 or 18 Mb/s: a
+frame the firmware meant for either left with RT2501_RATE_1 in its
+descriptor. `rate_12_18` gives the two entries of the table their rates.
+The image is the same size (122688 bytes): against
+`naboot-1.2.1.8-space` it differs by those two bytes and the build mark
+(`cmp -l` on the two `Nab.bin`).
+
+What it changes on the air is narrow, and the proof shows it: the
+bytecode chooses per frame (`netSend`'s last argument), and Violet's sends
+ARP and every TCP segment at the lowest rate; only its UDP goes at the
+rate the signal allows. In a whole session that is one frame, the DNS
+query.
+
+```sh
+cd firmware-arm/tests && make rate-12-18        # every mask and rate: only those two change
+cd ../..
+E() { python3 firmware-arm/emulator/tools/emu-steps.py $1; }
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rates --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space-rates) .
+cd firmware-arm/emulator
+# boot 2 with the access point at -76 dBm (18 Mb/s wanted; xmpp-tls-rate12.txt: -78, 12 Mb/s)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/r18-witness \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 1 ...   FAIL expected at least 1 frame(s) at RT2501 rate 7, 0 sent (rate 0, 1 Mb/s: 195)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space-rates --elf ../bin/naboot-1.2.1.8-space-rates/Nab.elf --out /tmp/r18 \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 0 ...   sent at Mb/s  1:195 ... 18:1   (vm-2-confirmed.log)
+```
+
+| Run (boot 2) | sent at Mb/s | Session |
+|---|---|---|
+| -76 dBm, witness | 1:196, 18:0 | 1 challenge / 1 answer / 1 success, 1 clip |
+| -76 dBm, `rate_12_18` | 1:195, 18:1 | the same |
+| -78 dBm, witness | 1:196, 12:0 | the same |
+| -78 dBm, `rate_12_18` | 1:195, 12:1 | the same |
+| -76 dBm, `rate_12_18`, ARM build | 1:198, 18:1 | the same |
+
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
 
 `naboot-1.2.1.8` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
