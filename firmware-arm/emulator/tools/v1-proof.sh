@@ -37,8 +37,11 @@ if [ -z "$TERRIER" ]; then
   cat "$OUT/emu.log"; cat "$OUT/capture.log"
   grep -q 'gw: DHCP acknowledge' "$OUT/emu.log" || fail "no DHCP"
   grep -q 'gw: DNS p.nabaztag.com' "$OUT/emu.log" || fail "no DNS for p.nabaztag.com"
-  grep -q "GET /vl/FR/p3.jsp?sn=0019DB00BEEF&ex=000000000000&v=20&st=00&tc=00000000 HTTP/1.0" \
-    "$OUT/capture.log" || fail "not the poll"
+  # 1.4b's poll has no ex= and says v=14: with V1_FW=1.4b this step looked
+  # for 2.0b's and always failed (2026-12-16).
+  POLL="GET /vl/FR/p3.jsp?sn=0019DB00BEEF&ex=000000000000&v=20&st=00&tc=00000000 HTTP/1.0"
+  [ "${V1_FW:-}" != 1.4b ] || POLL="GET /vl/FR/p3.jsp?sn=0019DB00BEEF&v=14&st=00&tc=00000000 HTTP/1.0"
+  grep -q "$POLL" "$OUT/capture.log" || fail "not the poll"
   echo "PROOF boot: Violet's firmware joins, gets an address, polls p3.jsp ($OUT)"
   exit 0
 fi

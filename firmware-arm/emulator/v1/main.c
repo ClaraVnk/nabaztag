@@ -11,10 +11,14 @@
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
  *         [--mssp-strict] [--slider-live] [--realtime] [--ears-at SLOT0 SLOT1]
+ *         [--ear-sag EAR] [--power-cut AT_SECONDS]...
  *
  * --ears-at: the slot each ear's wheel is at on power-on (default 3 3), to
  * show that homing on the gap ends at the same place from anywhere
- * (2026-12-15).
+ * (2026-12-15). --ear-sag: that ear's motor restarts the rabbit 30 ms after
+ * each start, as Lazare's right one did (2026-11-24). --power-cut: a
+ * restart at that time (the data EEPROM and the flashes keep their
+ * content, as within any run), up to eight.
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -66,6 +70,11 @@ static void soft_reset(void)
   for(uint16_t a = SFR_TRISA; a <= SFR_TRISG; a++) B.pic.ram[a] = 0xFF;
   for(int p = 0; p < NPORTS; p++) B.tris[p] = 0xFF;
 }
+
+static double cut_at[8];
+static int cuts;
+void ears_sag(int ear);
+int ears_restart_wanted(void);
 
 static void pic_flash_load(void)
 {
@@ -202,6 +211,8 @@ int main(int argc, char **argv)
       i += 2;
     }
     else if(!strcmp(argv[i], "--stall") && i + 1 < argc) ears_stall(atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--ear-sag") && i + 1 < argc) ears_sag(atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--power-cut") && i + 1 < argc && cuts < 8) cut_at[cuts++] = atof(argv[++i]);
     else if(!strcmp(argv[i], "--mac") && i + 1 < argc) {
       unsigned v[6];
       if(sscanf(argv[++i], "%2x%2x%2x%2x%2x%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
@@ -282,6 +293,9 @@ int main(int argc, char **argv)
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }
       if(close_at >= 0 && now >= close_at) { close_at = -1; gw_server_close(0); }
+      for(int k = 0; k < cuts; k++)
+        if(cut_at[k] >= 0 && now >= cut_at[k]) { cut_at[k] = -1; board_log("power: cut, the rabbit restarts"); soft_reset(); }
+      if(ears_restart_wanted()) soft_reset();
       if(dns_muted && dns_mute_until > 0 && now >= dns_mute_until) { dns_muted = 0; gw_set_dns_mute(0); board_log("gw: DNS answers again"); }
     }
   }
