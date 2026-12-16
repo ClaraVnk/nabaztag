@@ -2148,7 +2148,7 @@ Where the flash could still come from, on any built image (newlib and
 libgcc in the link, functions smaller in ARM state, -Os file by file):
 
 ```sh
-podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8 sh -s < firmware-arm/tools/size-levers.sh
+podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8-psk sh -s < firmware-arm/tools/size-levers.sh
 ```
 
 The proofs, on the dev VM. The emulator compiles C for the host: it runs
@@ -2178,8 +2178,8 @@ podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=run \
 podman build -t nabaztag-flashsim firmware-arm/emulator/flashsim
 fs() { podman run --rm -v "$PWD/firmware-arm/bin:/img:z" nabaztag-flashsim "$@"; }
 fs boot /img/naboot-1.2.1.8-space/Nab.elf
-fs flash --resident /img/naboot-1.2.1.8/Nab.elf --image /img/naboot-1.2.1.8-space/Nab.elf --expect BOOTS-NEW
-fs flash --resident /img/naboot-1.2.1.8-space/Nab.elf --image /img/naboot-1.2.1.8/Nab.elf --expect BOOTS-NEW
+fs flash --resident /img/naboot-1.2.1.8-psk/Nab.elf --image /img/naboot-1.2.1.8-space/Nab.elf --expect BOOTS-NEW
+fs flash --resident /img/naboot-1.2.1.8-space/Nab.elf --image /img/naboot-1.2.1.8-psk/Nab.elf --expect BOOTS-NEW
 # the emulator proof, 1.2.1.8 first as the control
 bash bytecode/reproduce-served.sh https /tmp/served-https.hybrid
 podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space \
@@ -2227,7 +2227,7 @@ T() { python3 firmware-arm/emulator/tools/emu-steps.py --tree $1; }
 podman build -f firmware-arm/emulator/Containerfile -t emu-tree-1218-space \
   --build-arg EMU_TREE=1 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
 # the ARM builds: 1.2.1.8 (the witness), the mode, the mode with nab_mem.s broken on purpose
-podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218 --build-arg MOD_STEPS=$(T naboot-1.2.1.8) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-psk) .
 podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
 podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-broken --build-arg BREAK_MEM=1 \
   --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
@@ -2266,7 +2266,7 @@ the tree's crypto (`podman run --rm emu-tree-1218-space`: 39 PASS).
 Left out: the Wi-Fi-only `./rabbit` and `make check` are not built for
 ARM (only `rabbit-vm`), and the sanitizers do not exist there.
 
-#### 12 and 18 Mb/s (`rate_12_18`, mode `naboot-1.2.1.8-space-rates`, 2026-12-16)
+#### 12 and 18 Mb/s (`rate_12_18`, mode `naboot-1.2.1.8`, 2026-12-16)
 
 Violet's `ieee80211_mask_to_rt2501rate` had no case for 12 or 18 Mb/s: a
 frame the firmware meant for either left with RT2501_RATE_1 in its
@@ -2286,7 +2286,7 @@ cd firmware-arm/tests && make rate-12-18        # every mask and rate: only thos
 cd ../..
 E() { python3 firmware-arm/emulator/tools/emu-steps.py $1; }
 podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space) .
-podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rates --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space-rates) .
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rates --build-arg MOD_STEPS=$(E naboot-1.2.1.8) .
 cd firmware-arm/emulator
 # boot 2 with the access point at -76 dBm (18 Mb/s wanted; xmpp-tls-rate12.txt: -78, 12 Mb/s)
 tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
@@ -2294,7 +2294,7 @@ tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.h
   --scenario scenarios/vm/xmpp-tls-rate18.txt
 #   == boot 2-confirmed: vm exit 1 ...   FAIL expected at least 1 frame(s) at RT2501 rate 7, 0 sent (rate 0, 1 Mb/s: 195)
 tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
-  --emulator emu-1218-space-rates --elf ../bin/naboot-1.2.1.8-space-rates/Nab.elf --out /tmp/r18 \
+  --emulator emu-1218-space-rates --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/r18 \
   --scenario scenarios/vm/xmpp-tls-rate18.txt
 #   == boot 2-confirmed: vm exit 0 ...   sent at Mb/s  1:195 ... 18:1   (vm-2-confirmed.log)
 ```
@@ -2309,7 +2309,7 @@ tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.h
 
 ### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
 
-`naboot-1.2.1.8` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
+`naboot-1.2.1.8-psk` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
 session offered psk_ke alone: the adoption key keyed every session, so a key
 taken later from the Terrier's base would open every recorded one. psk_dhe
 offers psk_dhe_ke alone with an X25519 key share (the code tls_certs already
@@ -2320,12 +2320,12 @@ was 588 bytes. 126080 of 126976 bytes, 884 fewer than 1.2.1.7 with psk_dhe in.
 
 ```sh
 cd firmware-arm/tests && make SAN= tls-interop-dhe     # OpenSSL and Python ssl, psk_ke not allowed
-REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8 --remote <dev-vm> --runtime podman
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-psk --remote <dev-vm> --runtime podman
 podman build -f firmware-arm/emulator/Containerfile -t emu-1218 \
-  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8) .
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-psk) .
 cd firmware-arm/emulator
 tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode <served runtime> \
-  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
+  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8-psk/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
 ```
 
 Cost: two X25519 per connection, 63.6 M instructions each

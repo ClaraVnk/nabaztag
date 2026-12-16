@@ -1,7 +1,7 @@
 /* memcpy, memmove, memset, memcmp, strchr for the ARM7TDMI, by hand.
  *
  * The image linked newlib's (ARM state, written for speed): 1,372 bytes for
- * the five in naboot-1.2.1.8 (2026-12-15: memcpy 276, memmove 340, memset
+ * the five in naboot-1.2.1.8-psk (2026-12-15: memcpy 276, memmove 340, memset
  * 252, memcmp 188, strchr 316). These are 280. Same contracts, C99 7.21.
  *
  * ARM state, ARMv4T instructions only, leaf functions that return with

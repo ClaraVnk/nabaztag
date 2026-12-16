@@ -11,7 +11,7 @@
 #      text, before --gc-sections). A measurement, not a recommendation:
 #      -Os outside the crypto failed on hardware (docs/FLASH-MAP.md).
 #
-#   ssh <dev-vm> 'podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8 sh -s' < firmware-arm/tools/size-levers.sh
+#   ssh <dev-vm> 'podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8-psk sh -s' < firmware-arm/tools/size-levers.sh
 set -e
 cd /build/nabgcc
 arm-none-eabi-gcc --version | head -1

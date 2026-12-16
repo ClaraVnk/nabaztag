@@ -8,7 +8,7 @@
 # are nab_mem.s's (280 bytes together, ARM state: even addresses); and
 # poly_block is in ARM state. Exit 1 on the first that is not so.
 # EXPECT_MEM=libc and EXPECT_POLY=Thumb describe a mode without small_mem
-# or poly_arm (naboot-1.2.1.8, the witness): the five are then the C
+# or poly_arm (naboot-1.2.1.8-psk, the witness): the five are then the C
 # library's and poly_block is Thumb, and the script says so instead.
 f=${1:?usage: arm-check.sh <rabbit-vm>}
 bad=0

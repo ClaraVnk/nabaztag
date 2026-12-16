@@ -421,7 +421,7 @@ newlib (`arm-crypto.sh` runs the image's crypto objects by 12.2.1);
 neither emulator has a radio or a USB host; flashsim stops at `main()`.
 Nabazprout is the next step, by OTA, one click.
 
-### `naboot-1.2.1.8-space-rates`: the same size (2026-12-16)
+### `naboot-1.2.1.8`: the same size (2026-12-16)
 
 `rate_12_18` gives 12 and 18 Mb/s their RT2501 rates, where Violet's code
 (and `rate_tables`, which kept it to the bit) sent them at 1 Mb/s. 122 688
