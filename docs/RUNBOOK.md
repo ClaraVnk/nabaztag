@@ -123,6 +123,10 @@ make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedant
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
 FIRSTCUT=1 make -C firmware-arm/tests vm_strcmp # S-4's first cut: bounded, and "md5-sess\0" no longer equals "md5-sess" (the 2026-11-18 bind loop)
 make -C firmware-arm/tests arm        # the same code built for ARM (gcc-arm-none-eabi)
+firmware-arm/tools/cmp-builds.sh <a/Nab.elf> <b/Nab.elf>   # two builds compared by code: bytes, symbols, functions (veneer order aside)
+# 2026-12-20, Debian -> Rocky 9 + Arm 12.2.Rel1 (Dockerfile): main's naboot-1.2.1.8, BUILD_MARK=2612200000
+# BOOT_FLOOR=202612200000, both images: 123,244 bytes each, 829 differ; no symbol moved, no function differs,
+# 22 veneers in another order. Without the _muldi3 rename: 1,643 differ; Alpine 3.18's gcc 12.2.0: 1,709.
 firmware-arm/tools/run-tests.sh       # the Metal toolchain against the reference compiler
 python3 -m unittest discover -s firmware-arm/tests/apply_mods   # apply-mods' own steps and its mode table
 ```
