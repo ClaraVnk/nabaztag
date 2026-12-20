@@ -186,7 +186,7 @@ native firmware built `LINK=esp`) speaks it from this machine.
    open network `Nabaztag-xxxx`; the page opens (or
    http://192.168.4.1). First the update, while the access point is open
    (with a network known it opens only at the rabbit's head button): send
-   `out-bench/v1-bridge.bin` from the page; the board restarts, the
+   out-bench/v1-bridge.bin (the bench build's output, not in git) from the page; the board restarts, the
    access point comes back, the page still answers 30 s later (the image
    kept, not rolled back).
 4. Then the house's network, its passphrase, any serial number. The bridge
