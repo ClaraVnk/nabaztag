@@ -4669,7 +4669,7 @@ def patch_flash_verify(root: Path) -> None:
   {
     uint32_t spin=0;
     while((get_value(FLACON) & (0x04|0x8|0x2))!= 0x2)
-      if(++spin > 0x100000) return 1;   /* erase never completed */
+      if(++spin > 0x100000) FLASH_FAIL(1);   /* erase never completed */
   }
 
   //----------------------------------------------------------------
@@ -4677,7 +4677,7 @@ def patch_flash_verify(root: Path) -> None:
   // nothing to be gained by programming on top of it.
   //----------------------------------------------------------------
   for(cmpt_int=0; cmpt_int<4096; cmpt_int++)
-    if(read_char[cmpt_int] != 0xFF) return 2;   /* sector did not erase */
+    if(read_char[cmpt_int] != 0xFF) FLASH_FAIL(2);   /* sector did not erase */
 //-----------------------------""", 1)
 
     a = """\t  //Wait for the completion of the command
@@ -4689,7 +4689,7 @@ def patch_flash_verify(root: Path) -> None:
     {
       uint32_t spin=0;
       while((get_value(FLACON) & (0x04|0x8|0x2))!= 0x2)
-        if(++spin > 0x100000) return 3;   /* word never programmed */
+        if(++spin > 0x100000) FLASH_FAIL(3);   /* word never programmed */
     }
 
     //--------------------------------------------------------------
@@ -4700,7 +4700,7 @@ def patch_flash_verify(root: Path) -> None:
     if(read_char[cmpt_int]   != temp[cmpt_int]   ||
        read_char[cmpt_int+1] != temp[cmpt_int+1] ||
        read_char[cmpt_int+2] != temp[cmpt_int+2] ||
-       read_char[cmpt_int+3] != temp[cmpt_int+3]) return 4;
+       read_char[cmpt_int+3] != temp[cmpt_int+3]) FLASH_FAIL(4);
   }""", 1)
 
     a = """  //Start watchdog clock
@@ -4712,6 +4712,20 @@ def patch_flash_verify(root: Path) -> None:
   clr_bit(TBGCON,0x80);
   return 0;
 }""", 1)
+    # Every way out restarts the watchdog clock and leaves programming mode:
+    # the early returns above skipped both, and a failed write left the
+    # rabbit with no watchdog until the mains (review, 2026-12-20).
+    a = "__attribute__ ((section(\".ramfunc\")))\nint32_t write_uc_flash_sec("
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: write_uc_flash_sec's head is not where it was")
+    t = t.replace(a, "#define FLASH_FAIL(n) do { put_value(FLACON,0x02); clr_bit(TBGCON,0x80); return (n); } while(0)\n" + a, 1)
+    # The config sector (Wi-Fi, key, its flag) is written again on a
+    # failure, as flash_uc's caller does: one bad erase left it blank.
+    a = "  write_uc_flash_sec(0x1F000,NULL,0,temp);\n}"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: write_uc_flash's sector write is not where it was")
+    t = t.replace(a, "  for(int tries=0; tries<3; tries++)\n"
+                     "    if(write_uc_flash_sec(0x1F000,NULL,0,temp) == 0) break;   /* flash_verify: retried */\n}", 1)
 
     a = """__attribute__ ((section(".ramfunc"))) void flash_uc(uint8_t *data, int32_t nb_byte, uint8_t *temp)
 {
@@ -5161,6 +5175,42 @@ def patch_rx_recovery(root: Path) -> None:
         "    rt2501_submit_rx();\n"
         "  }"), 1)
 
+    # An overrun reset the cursor in the middle of a frame, and the rest of
+    # that frame was then read as a new descriptor and frame: a frame of
+    # about 2 KB from anyone in range could carry a forged descriptor
+    # (CipherAlg AES, no error) and pass plaintext as if CCMP had checked
+    # it (review, 2026-12-20). Now an overrun drops everything up to the
+    # transfer's short packet (its end), DataByteCnt must fit in what was
+    # received, and the radio's own limit (MAC_CSR6, 4095) is brought under
+    # the buffer so an overrun is not reachable at all.
+    for old, new, what in (
+        ("static uint8_t rt2501_rx_down;\n",
+         "static uint8_t rt2501_rx_down;\n"
+         "/* After an overrun: drop packets until the transfer's short one. */\n"
+         "static uint8_t rt2501_rx_discard;\n", "rt2501_rx_down"),
+        ("      DBG_WIFI(\"RX Buffer overrun\"EOL);\n      rt2501_frame_position = 0;\n",
+         "      DBG_WIFI(\"RX Buffer overrun\"EOL);\n      rt2501_frame_position = 0;\n"
+         "      rt2501_rx_discard = 1;\n", "the overrun branch"),
+        ("    rxd = (PRXD_STRUC)rt2501_frame;\n",
+         "    rxd = (PRXD_STRUC)rt2501_frame;\n"
+         "    /* rx_recovery: the tail of an overrun frame, or a descriptor that\n"
+         "       counts more bytes than arrived, is dropped whole. */\n"
+         "    if(rt2501_rx_discard\n"
+         "       || rxd->DataByteCnt + sizeof(RXD_STRUC) > rt2501_frame_position + (uint32_t)urb->status) {\n"
+         "      rt2501_frame_position = 0;\n"
+         "      rt2501_rx_discard = 0;\n"
+         "      hcd_free(urb);\n"
+         "      rt2501_submit_rx();\n"
+         "      return;\n"
+         "    }\n",
+         "the frame hand-off"),
+        ("  {RT2501_MAC_CSR6,  0x00000fff}, /* 0x3018, MAX frame length */\n",
+         "  {RT2501_MAC_CSR6,  RT2501_MAX_FRAME_SIZE - 128}, /* 0x3018, MAX frame length: under rt2501_frame (rx_recovery) */\n",
+         "MAC_CSR6"),
+    ):
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {f}: {what} is not the shape rx_recovery expects ({t.count(old)})")
+        t = t.replace(old, new, 1)
     write_flat(f, t, nl)
     print(f"[ok]   {f}: a receive-error burst no longer costs the radio until the mains")
 
@@ -6939,7 +6989,7 @@ static int32_t eapol_install_msg3_gtk(struct eapol_frame *fr_in,
     /* Slot 0 carries the pairwise key; overwriting it would break unicast,
      * which is the one thing that currently works. */
     DBG_WIFI("GTK: refusing key id 0"EOL);
-    return 0;
+    return 2;   /* skipped, as before: not a broken message 3 */
   }
   /* CCMP uses no MIC keys; pass the union\'s own fields. */
   rt2501_set_key(key_id, gtk.s.ek, gtk.s.mick.tx, gtk.s.mick.rx,
@@ -6979,8 +7029,14 @@ static int32_t eapol_install_msg3_gtk(struct eapol_frame *fr_in,
   /* WPA2 sends the GTK here, inside AES-Key-Wrapped Key Data, not in a
      separate group-key message. A supplicant that ignores it never installs
      one at all. */
-  if((ieee80211_encryption&0x0F) == IEEE80211_CIPHER_CCMP)
-    eapol_install_msg3_gtk(fr_in, length);
+  if((ieee80211_encryption&0x0F) == IEEE80211_CIPHER_CCMP
+     && eapol_install_msg3_gtk(fr_in, length) == 0) {
+    /* A GTK that does not unwrap left the rabbit in RUN and deaf to every
+       broadcast (ARP, DHCP): it looked connected and never was (review,
+       2026-12-20). Back to idle, and the bytecode associates again. */
+    DBG_WIFI("GTK: message 3 unusable, starting over"EOL);
+    ieee80211_state = IEEE80211_S_IDLE;
+  }
 }""", 1)
 
     # --- the group rekey: replace the stub call ---------------------------
@@ -10890,6 +10946,12 @@ def patch_ie_walk_bounds(root: Path) -> None:
         if t.count(old) != 1:
             sys.exit(f"FAIL {p}: {what} is not the shape ie_walk_bounds expects ({t.count(old)})")
         t = t.replace(old, new, 1)
+    # A DS parameter set of length 0 read the channel from the byte after
+    # it, one past frame_end at the end of a frame (review, 2026-12-20).
+    old = "\t\t\t\t\t\t\tcase IEEE80211_ELEMID_DSPARMS:\n\t\t\t\t\t\t\t\tscan_result.channel = frame_current[2];\n"
+    if t.count(old) != 1:
+        sys.exit(f"FAIL {p}: the scan's DSPARMS read is not where it was")
+    t = t.replace(old, "\t\t\t\t\t\t\tcase IEEE80211_ELEMID_DSPARMS:\n\t\t\t\t\t\t\t\tif(frame_current[1] >= 1) scan_result.channel = frame_current[2];\t/* ie_walk_bounds */\n", 1)
     write_flat(p, t, nl)
     print(f"[ok]   {p}: the beacon, probe-request and association-response reads stop at frame_end")
 
@@ -11066,6 +11128,10 @@ def patch_config_presence(root: Path) -> None:
     unchanged (tools/config-presence.sh, scenarios/vm/config-server-*.txt):
 
     - arguments are applied on the save (`/b.htm`, page 1) only;
+    - the pages are told apart by their exact path, and the upload (`/c`),
+      the reboot (`/d`) and the reset (`/r`) need the same press, within a
+      minute (five for an upload, answered once its last byte is in) (2026-12-20: Windows opens /redirect by itself on joining, and
+      any path starting with `r` wiped the Wi-Fi and the key);
     - a save that CHANGES the server URL (field `a`, compared to the one the
       page offered: Violet's or an empty one reads as the factory server)
       is accepted only within HEAD_ARM seconds (60) of a press of the head
@@ -11116,6 +11182,11 @@ def patch_config_presence(root: Path) -> None:
         "const HEAD_ARM=60;;\n"
         "var headarm;;\n"
         "fun headarmed= headarm!=nil && time-headarm<=HEAD_ARM;;\n"
+        # An upload is answered when its last byte is in, a minute or more
+        # after the press at 800 bytes a segment (config-upload.txt, 2026-12-20):
+        # five minutes for it.
+        "const HEAD_ARM_UPLOAD=300;;\n"
+        "fun headarmed_upload= headarm!=nil && time-headarm<=HEAD_ARM_UPLOAD;;\n"
         "fun newserver args=\n"
         "\tif args==nil then 0\n"
         "\telse let hd args->[n v] in\n"
@@ -11126,6 +11197,36 @@ def patch_config_presence(root: Path) -> None:
         "\telse newserver tl args;;\n"
         "fun needhead args= if newserver args then (if headarmed then 0 else 1) else 0;;\n"
         + at), 1)
+    # The pages by their exact path, and a press of the head for what no
+    # page links to or what writes the flash (review, 2026-12-20). The first
+    # letter was enough: Windows, joining the access point, opens
+    # /redirect by itself (the captive DNS answers every name), and any
+    # path starting with `r` wiped the Wi-Fi, the key and its flag; `d`
+    # rebooted; `c` flashed any signed image, an old release among them.
+    m = re.search(r"\nfun extractpage uri=\n(.*?);;\n", t, re.S)
+    if not m or m.group(1).count("x=='") != 7:
+        sys.exit("FAIL config_presence: extractpage is not the seven-letter shape this step expects")
+    t = t[:m.start()] + (
+        "\nfun extractpage uri=\n"
+        "\tif !strcmp uri \"/b.htm\" then 1\n"
+        "\telse if !strcmp uri \"/c\" then 2\n"
+        "\telse if !strcmp uri \"/d\" then 3\n"
+        "\telse if !strcmp uri \"/u.htm\" then 4\n"
+        "\telse if !strcmp uri \"/r\" then 5\n"
+        "\telse if !strcmp uri \"/s.css\" then 6\n"
+        "\telse if !strcmp uri \"/v.js\" then 7\n"
+        "\telse 0;;\n") + t[m.end():]
+    for old, new, what in (
+        ("\t\telse if page==2 then httpflash req\n",
+         "\t\telse if page==2 then (if headarmed_upload then httpflash req else page_error)\n", "upload"),
+        ("\t\telse if page==3 then (reboot 0x0407FE58 0x13fb6754;nil)\n",
+         "\t\telse if page==3 then (if headarmed then (reboot 0x0407FE58 0x13fb6754;nil) else page_error)\n", "reboot"),
+        ("\t\telse if page==5 then confReset\n",
+         "\t\telse if page==5 then (if headarmed then confReset else page_error)\n", "reset"),
+    ):
+        if t.count(old) != 1:
+            sys.exit(f"FAIL config_presence: cbhttp's {what} is not the shape this step expects")
+        t = t.replace(old, new, 1)
     # The config-mode branch of `loop`, as strip_factory_test leaves it: the
     # only place the button is read while the setup page is served.
     old = "\telse wifiRun;\n\t0;;\n"
