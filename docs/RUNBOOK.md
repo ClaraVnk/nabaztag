@@ -1376,7 +1376,7 @@ rabbit's system before the update.
     #   OTA_STAGE: the install runs beside the client and the controller (LIVE-PS).
 
 The kernel goes without BFQ: Alpine 3.25's arm-none-eabi-gcc 16.2 dies on
-`block/bfq-iosched.c` (internal compiler error, 2026-12-20).
+the BFQ scheduler (internal compiler error, 2026-12-20).
 
 ### Linux 6.1 for the Karotz: the size
 
