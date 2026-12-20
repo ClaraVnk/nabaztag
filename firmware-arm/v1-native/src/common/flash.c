@@ -45,9 +45,19 @@ static uint8_t flash_status(void)
   return s;
 }
 
+/* A page written takes the AT45DB up to 20 ms (datasheet tEP): the tick
+ * (10.92 ms, counted on TMR1's overflow flag) is kept on meanwhile, and the
+ * ears watched, or a push (app/ears.c) runs on through a sound's download,
+ * a page written at a time (the emulator's --flash-busy, 2026-12-20). */
 static void flash_wait(void)
 {
-  while(!(flash_status() & 0x80)) clrwdt();
+  while(!(flash_status() & 0x80)) {
+    clrwdt();
+#ifndef LOADER
+    timer_poll();
+    ears_poll();
+#endif
+  }
 }
 
 /* The 24 address bits: page on the top bits, byte on the low 9 or 10. */
