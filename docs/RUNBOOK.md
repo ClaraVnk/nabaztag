@@ -115,6 +115,7 @@ By hand, as before:
 
 ```sh
 make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
+make -C firmware-arm/tests verify-inplace   # verify_inplace: Ed25519 over the image in place == crypto_sign_open (lengths 0-300, 123244, bad bits)
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
 make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
@@ -315,6 +316,10 @@ NO_BUILD=1 tools/config-presence.sh ../bin/naboot-1.2.1.0/Nab.elf   # S-6: who m
 # naboot-1.2.1.8),owner_unlock, EMU_TREE=1):
 #   SCENARIO=scenarios/vm/config-upload-nohead.txt tools/config-upload.sh ... # verifySig 0 calls, no flash
 #   SCENARIO=scenarios/vm/config-upload.txt tools/config-upload.sh ...        # press first: verifySig reached
+# verify_inplace (2026-12-20): the gate allocates no copy of the image. With SLH_PUBKEY=slh_pubkey.h
+# (#336) and the released 1.2.1.7-slh: verifySig 1 call, 1 ok, flash writes 1 on both; main's
+# run collects (#GC hp=108514) then allocates 31,761 words at the gate (hp=140275); this one
+# has no collection at the gate (its hp there is garbage not yet collected).
 #   SCENARIO=scenarios/vm/owner-unlock.txt / owner-unlock-nopress.txt        # unsigned: 1 write / 0
 NO_BUILD=1 tools/noserver-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # boot_noserver: the belly with the Wi-Fi up and no warren
 STEPS=$(python3 tools/emu-steps.py naboot-1.2.1.0) tools/diag-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # wifi_diag + boot_diag: the line in flash at 1024, &dg= on the next boot, cleared after

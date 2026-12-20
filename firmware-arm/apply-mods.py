@@ -11912,6 +11912,127 @@ def patch_verify_slh(root: Path) -> None:
     print(f"[ok]   {p}: verifySig requires Ed25519 + SLH-DSA-SHAKE-128s (64+7856 bytes)")
 
 
+def patch_verify_inplace(root: Path) -> None:
+    """verifySig checks Ed25519 over the image where it lies, no copy.
+
+    From the 2026-12-20 review. nab_sig.c built [sig || image] in a scratch
+    string the size of the image plus 64 and handed it to crypto_sign_open,
+    which copies it once more onto itself: 123 KB of VM heap allocated
+    inside the opcode, on top of the HTTP body and the image, at the moment
+    the heap is fullest (the upload and the OTA keep the hex body and the
+    image). A failed allocation reads as a bad signature (nab_verify_nomem).
+
+    Ed25519's only pass over the message is SHA-512(R || A || M), and
+    SHA-512 runs in 128-byte blocks: the first block is R, A and the
+    image's first 64 bytes, the rest is crypto_hashblocks straight over the
+    image, then the padding. nab_sign_verify_inplace does that and the same
+    point arithmetic as crypto_sign_open; SLH-DSA already absorbed the image
+    in place. The flash fingerprint OPflashFirmware compares is unchanged.
+
+    Why not while it arrives: both signatures sit at the end of the .sim,
+    and both hashes start with something from the signature (R for Ed25519,
+    R for SLH-DSA's H_msg), so not a byte can be hashed before the last
+    segment is in; and nothing may be flashed before the check, so the
+    image has to be whole in RAM anyway. What can go is the copy.
+    Tests: firmware-arm/tests `make verify-inplace` (every length 0-300 and
+    the image's, against crypto_sign_open, flipped bits refused). After
+    vinterp, sign_open_alias, verify_wdt and verify_slh. Idempotent.
+    """
+    tn = root / "src/crypto/tweetnacl.c"
+    t = tn.read_text()
+    if "/* verify_inplace */" in t:
+        print(f"[skip] {tn}: verify_inplace already there")
+    else:
+        for need in ("static const u8 iv[64]", "static int unpackneg(", "sv reduce(",
+                     "int crypto_hashblocks(", "sv ts64("):
+            if need not in t:
+                sys.exit(f"FAIL {tn}: verify_inplace needs {need!r}")
+        t += ("\n/* verify_inplace: crypto_sign_open for a signature and a message held\n"
+              "   apart, with SHA-512(R || A || M) taken over M where it lies. */\n"
+              "int nab_sign_verify_inplace(const u8 *sig,const u8 *m,u64 n,const u8 *pk)\n"
+              "{\n"
+              "  u8 t[32],h[64],x[256];\n"
+              "  gf p[4],q[4];\n"
+              "  u64 i,k,b = n + 64;\n"
+              "\n"
+              "  if (unpackneg(q,pk)) return -1;\n"
+              "  FOR(i,64) h[i] = iv[i];\n"
+              "  FOR(i,256) x[i] = 0;\n"
+              "  FOR(i,32) x[i] = sig[i];\n"
+              "  FOR(i,32) x[i+32] = pk[i];\n"
+              "  k = n < 64 ? n : 64;\n"
+              "  FOR(i,k) x[64+i] = m[i];\n"
+              "  m += k;\n"
+              "  n -= k;\n"
+              "  k += 64;\n"
+              "  if (k == 128) {\n"
+              "    crypto_hashblocks(h,x,128);\n"
+              "    crypto_hashblocks(h,m,n);\n"
+              "    m += n - (n & 127);\n"
+              "    k = n & 127;\n"
+              "    FOR(i,256) x[i] = 0;\n"
+              "    FOR(i,k) x[i] = m[i];\n"
+              "  }\n"
+              "  x[k] = 128;\n"
+              "  k = 256-128*(k<112);\n"
+              "  x[k-9] = b >> 61;\n"
+              "  ts64(x+k-8,b<<3);\n"
+              "  crypto_hashblocks(h,x,k);\n"
+              "  reduce(h);\n"
+              "  scalarmult(p,q,h);\n"
+              "  scalarbase(q,sig + 32);\n"
+              "  add(p,q);\n"
+              "  pack(t,p);\n"
+              "  return crypto_verify_32(sig, t);\n"
+              "}\n")
+        tn.write_text(t)
+        print(f"[ok]   {tn}: nab_sign_verify_inplace")
+
+    p = root / "src/crypto/nab_sig.c"
+    if not p.exists():
+        # The emulator's tree: it compiles ../crypto's copy unless a step
+        # leaves one here (verify_slh does; this one too, for a list without it).
+        p.write_text((_staged_crypto(root) / "nab_sig.c").read_text())
+    s = p.read_text()
+    if "nab_sign_verify_inplace" in s:
+        print(f"[skip] {p}: already in place")
+    else:
+        old = ("    if (!payload || !sig || !scratch) return 0;\n\n"
+               "    unsigned char *buf = (unsigned char *)scratch;\n"
+               "    memcpy(buf, sig, 64);\n"
+               "    memcpy(buf + 64, payload, payload_len);\n\n"
+               "    unsigned long long mlen = 0;\n"
+               "    int rc = crypto_sign_open(buf, &mlen, buf, payload_len + 64,\n"
+               "                              nab_signing_pubkey);\n")
+        new = ("    /* verify_inplace: no scratch, the image is hashed where it lies. */\n"
+               "    (void)scratch;\n"
+               "    if (!payload || !sig) return 0;\n"
+               "    int rc = nab_sign_verify_inplace(sig, payload, payload_len,\n"
+               "                                     nab_signing_pubkey);\n")
+        if s.count(old) != 1:
+            sys.exit(f"FAIL {p}: nab_verify_sig is not the shape verify_inplace expects")
+        s = s.replace(old, new, 1)
+        decl = '#include "nab_sig.h"\n'
+        s = s.replace(decl, decl + "int nab_sign_verify_inplace(const unsigned char *sig, const unsigned char *m,\n"
+                                   "                            unsigned long long n, const unsigned char *pk);\n", 1)
+        p.write_text(s)
+        print(f"[ok]   {p}: nab_verify_sig without its scratch")
+
+    q = root / "src/vm/vinterp.c"
+    v, nl = read_flat(q)
+    old = ("            int32_t scratch=VMALLOCBIN(VSIZEBIN(payload)+64);\n"
+           "            if (scratch>=0)\n")
+    if "/* verify_inplace */" in v:
+        print(f"[skip] {q}: no scratch already")
+    else:
+        if v.count(old) != 1 or v.count("(void*)VSTARTBIN(scratch));") != 1:
+            sys.exit(f"FAIL {q}: OPverifySig's scratch is not the shape verify_inplace expects")
+        v = v.replace(old, "            /* verify_inplace */\n            if (1)\n", 1)
+        v = v.replace("(void*)VSTARTBIN(scratch));", "NULL);", 1)
+        write_flat(q, v, nl)
+        print(f"[ok]   {q}: OPverifySig allocates no scratch")
+
+
 def patch_tls_chacha_only(root: Path) -> None:
     """ChaCha20-Poly1305 only, AES-GCM compiled out of nab_tls.c (O-2).
 
@@ -12124,7 +12245,7 @@ def main() -> int:
         "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,linker_keep,gc_sections",
         # The release (Clara, 2026-12-16): -space and rate_12_18 in one. The PSK
         # forward secrecy alone, drafted 12-13 and never published, is -psk.
-        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
+        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,verify_inplace,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12409,6 +12530,7 @@ def main() -> int:
         "adoption_kx": patch_adoption_kx,
         "adoption_pq": patch_adoption_pq,
         "verify_slh": patch_verify_slh,
+        "verify_inplace": patch_verify_inplace,
         "crash_report": patch_crash_report,
         "tls_psk": patch_tls_psk,
         "adoption_boot": patch_adoption_boot,
