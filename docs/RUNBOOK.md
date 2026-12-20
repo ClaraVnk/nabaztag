@@ -2035,6 +2035,13 @@ proofs, all without a rabbit:
     # 2026-12-20: test-patches "11 patches apply to 1a643b9"; the four PASS; without
     # 0008, 0010 or 0011 their test FAILs. (Behind a git config that rewrites https to ssh:
     # GIT_CONFIG_GLOBAL=/dev/null in front.)
+    karotz/lapinlibre/test-boot-install.sh      # patch 0012, the key's boot-install.sh
+    # 2026-12-20: "PASS: staged -> installed once, init's line out, the table kept; a stop at
+    # the checks is not retried; a stop after the flash is retried once by linuxrc; a stick or
+    # nothing staged installs nothing"; without 0012 "FAIL: the key has no boot-install.sh"
+    karotz/lapinlibre/test-flash-order.sh       # what a power cut leaves, in both write orders
+    # 2026-12-20: 6 of 8 cuts dead in both orders (1.0.x->1.0.y); 7 against 6 for 0.x->1.0;
+    # 0011's stop leaves old+old only in the shipped order: the order stays (patches/README.md)
 
 The second is the measure behind patch 0001: BusyBox inetd refuses the
 connection past its count and pauses the service for ten minutes, and the
