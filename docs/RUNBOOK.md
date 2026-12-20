@@ -2261,7 +2261,7 @@ leaves that ear alone for that start only (the old mark kept it for good;
 the gears can be put back). `--flash-busy MS` holds the emulated serial
 flash busy after each page program (the AT45DB's tEP, 20 ms), as the real
 chip does while a sound is written. `v1_terrier_snd.py` runs the Terrier's
-`tools/v1_warren.py` with the site's `GET /vl/v1/snd` added (the warren
+the Terrier checkout's tools/v1_warren.py with the site's `GET /vl/v1/snd` added (the warren
 answered it 404). `tools/v1-native-blocked-ear-proof.sh --terrier
 <checkout>`: three sounds and the ears (right 5, left 3) queued, `--stall 0
 --brownout 200 --flash-busy 20`; the image as `build-rabbit.sh` builds
