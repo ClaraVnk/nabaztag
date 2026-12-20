@@ -22,6 +22,7 @@ struct board {
   uint8_t lat[NPORTS], tris[NPORTS], in[NPORTS];
   int     trace_pins;
   int     trace_bus;
+  unsigned card_settle;                /* cycles from a strobe's fall to the card's answer (--card-latency) */
   /* the card's strobes: when a read (0), /WE (2), /IOWR (3) fell, and the
    * read data not yet valid */
   uint64_t strobe_at[4];
@@ -83,5 +84,11 @@ unsigned board_mclk_hz(unsigned *duty_pct); /* the CCP1 PWM on RC2: the OKI's cl
 int     flash_load(const char *path);
 int     flash_save(void);
 int     flash_ready(void);
+
+/* --bus-log FILE (buslog.c): every card cycle with its timing */
+int     buslog_open(const char *path);
+void    buslog_port(int p);
+void    buslog_portd_read(uint8_t v);
+void    buslog_close(void);
 
 #endif /* _BOARD_H_ */

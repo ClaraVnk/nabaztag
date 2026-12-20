@@ -1,0 +1,19 @@
+# The v1 emulator twice: nabv1 with its Prism model (the witness) and
+# nabv1-card with the replacement card's logic (../card) in the slot.
+#
+#   podman build -t nabaztag-v1-card -f firmware-arm/v1-wifi/emu/Containerfile firmware-arm
+#   podman run --rm --network host nabaztag-v1-card nabv1-card --hex /fw/emulator/v1/nabaztag.hex ...
+#
+# Rocky, like the emulator's own Containerfile. Violet's 2.0b comes from
+# vendor/newbaztag (checked by make hex), the 1.4b from v1-icsp/dumps.
+FROM quay.io/rockylinux/rockylinux:10
+RUN dnf -y install gcc make && dnf clean all
+WORKDIR /fw
+COPY vendor/newbaztag/firmware/original/nabaztag.hex vendor/newbaztag/firmware/original/
+COPY v1-icsp/dumps/violet-v1-1.4b.hex v1-icsp/dumps/
+COPY emulator/src/gw.c emulator/src/gw.h emulator/src/
+COPY emulator/v1/ emulator/v1/
+COPY v1-wifi/card/ v1-wifi/card/
+COPY v1-wifi/emu/ v1-wifi/emu/
+RUN cd emulator/v1 && make clean && make nabv1 hex && cd ../../v1-wifi/emu && make clean && make \
+ && ln -s /fw/emulator/v1/nabv1 /usr/local/bin/nabv1 && ln -s /fw/v1-wifi/emu/nabv1-card /usr/local/bin/nabv1-card

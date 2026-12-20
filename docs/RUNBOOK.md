@@ -1192,6 +1192,31 @@ forever. To see it fail, build the image with run.sh's STEPS minus
 `scan_prefers_rsn`. `naboot-1.2.1.2` is 1.2.1.1 plus this step; until a
 rabbit runs it, the AP set to WPA2 only is the workaround.
 
+### A modern Wi-Fi card for the v1, nothing flashed in the rabbit (2026-12-20)
+
+`firmware-arm/v1-wifi/` (README there): what Violet's 2.0b and 1.4b ask of
+their Prism card, measured on the emulator, and a Raspberry Pi Pico 2 W
+firmware that answers it in the card slot (WPA2/WPA3 on the air). An
+ESP32-C3 cannot (21 bus lines, a read answered within 1.33 us, /WAIT not
+wired). On the dev VM:
+
+```sh
+firmware-arm/v1-wifi/tools/bus-measure.sh /tmp/v1-bus   # every card cycle timed (--bus-log),
+                                                        # summed by bus-summary.py; V1_PORT 28280
+firmware-arm/v1-wifi/tools/card-proof.sh /tmp/v1-card   # card/card.c in the emulator's slot:
+# witness, design, edge (1333 ns), relink, reinit, boot PASS on both
+# firmwares; no card, a late card, a wrong port status, swapped DATA0
+# bytes FAIL. "PROOF card: ..." at the end. V1_PORT 28300.
+podman build -t v1-card-pico-sdk -f firmware-arm/v1-wifi/pico/Containerfile.sdk firmware-arm/v1-wifi/pico
+podman run --rm -v "$PWD/firmware-arm/v1-wifi":/src:Z v1-card-pico-sdk sh /src/pico/build.sh
+# pico/build/v1card.uf2; fails if a core-1 function sits in flash
+```
+
+The emulator's own options from this work: `--bus-log FILE` (one CSV line
+per card cycle: strobe, address, data, when PORTD was read, setups, gaps;
+RESET's changes) and `--card-latency NS` (a read's data reach PORTD only NS
+after the strobe falls).
+
 ### Setting up a Nabaztag v1's Wi-Fi from a Raspberry Pi
 
 `firmware-arm/v1-setup/v1-setup.sh` (README there): a Pi on Ethernet with a

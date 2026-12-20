@@ -1,0 +1,17 @@
+# The Raspberry Pi Pico SDK for the Pico 2 W (RP2350 + CYW43439), to build
+# the v1 card's firmware (../pico). Alpine; the SDK and picotool pinned.
+#
+#   podman build -t v1-card-pico-sdk -f firmware-arm/v1-wifi/pico/Containerfile.sdk firmware-arm/v1-wifi/pico
+#   podman run --rm -v firmware-arm/v1-wifi:/src:Z v1-card-pico-sdk /src/pico/build.sh
+FROM docker.io/library/alpine:3.21
+RUN apk add --no-cache cmake make samurai gcc-arm-none-eabi g++-arm-none-eabi newlib-arm-none-eabi g++ python3 git \
+    libusb-dev pkgconf linux-headers
+ARG SDK=2.2.0
+ARG PICOTOOL=2.2.0
+RUN git clone --depth 1 -b $SDK https://github.com/raspberrypi/pico-sdk /opt/pico-sdk \
+ && cd /opt/pico-sdk && git submodule update --init --depth 1 lib/cyw43-driver lib/lwip lib/tinyusb lib/btstack lib/mbedtls
+RUN git clone --depth 1 -b $PICOTOOL https://github.com/raspberrypi/picotool /opt/picotool-src \
+ && cmake -S /opt/picotool-src -B /opt/picotool-build -G Ninja -DPICO_SDK_PATH=/opt/pico-sdk \
+      -DCMAKE_INSTALL_PREFIX=/opt/picotool -DPICOTOOL_FLAT_INSTALL=1 \
+ && cmake --build /opt/picotool-build && cmake --install /opt/picotool-build
+ENV PICO_SDK_PATH=/opt/pico-sdk picotool_DIR=/opt/picotool/picotool

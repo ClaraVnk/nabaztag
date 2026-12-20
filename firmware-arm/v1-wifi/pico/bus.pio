@@ -1,0 +1,50 @@
+; The v1's card bus, as the PIC drives it (measured, ../README.md):
+; 8 data lines, 8 address lines, four strobes, no /WAIT. One state machine
+; per strobe, the strobe given as the SM's JMP pin (RP2350: WAIT JMPPIN).
+;
+; GP0-GP7 D0-D7, GP8-GP15 A0-A7, GP16 /IORD, GP17 /IOWR, GP18 /OE, GP19 /WE.
+;
+; The PIC samples D0-D7 1.33 us after /IORD falls and drives them again
+; 0.5 us after it rises; a write's data are valid 0.17 us before /IOWR falls
+; and until 0.17 us after it rises.
+
+; A read (/IORD or /OE): push the address, drive the byte core 1 answers,
+; let go of the bus as soon as the strobe rises. IN base GP8 (A0-A7),
+; OUT base GP0 (D0-D7), autopush off, STATUS = "TX FIFO empty". An answer
+; that comes after the strobe rose is taken and never driven: the PIC
+; drives D0-D7 itself 0.5 us later, and two drivers would fight.
+.program v1_read
+.wrap_target
+top:
+    wait 1 jmppin          ; idle first: a strobe already low at start is not ours
+    wait 0 jmppin          ; the PIC lowered the strobe
+    in pins, 8             ; A0-A7, set at least 0.17 us before
+    push block
+answer:
+    jmp pin, late          ; the strobe is up again: too late to drive
+    mov x, status          ; all ones while core 1 has not answered
+    jmp !x, drive
+    jmp answer
+drive:
+    pull block             ; the byte (card_io_read)
+    out pins, 8
+    mov osr, ~null
+    out pindirs, 8         ; drive D0-D7
+    wait 1 jmppin          ; the PIC raised the strobe
+    mov osr, null
+    out pindirs, 8         ; and the bus is the PIC's again
+    jmp top
+late:
+    pull block             ; the late answer, dropped
+    irq set 0              ; counted by core 1
+.wrap
+
+; A write (/IOWR or /WE): at the rising edge, D0-D7 and A0-A7 in one word
+; (bits 0-7 data, 8-15 address), as a PCMCIA card latches them. IN base GP0.
+.program v1_write
+.wrap_target
+    wait 0 jmppin
+    wait 1 jmppin
+    in pins, 16
+    push block
+.wrap

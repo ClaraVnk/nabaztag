@@ -10,7 +10,8 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS] [--link-back N]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
- *         [--mssp-strict] [--slider-live] [--realtime]
+ *         [--mssp-strict] [--slider-live] [--realtime] [--bus-log FILE]
+ *         [--card-latency NS]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -63,6 +64,7 @@ static double vanish_at = -1, close_at = -1, dns_mute_until = -1;
 static int dns_muted;
 static uint64_t brownout_ms;
 static const char *pic_flash_path;
+static const char *bus_log;     /* --bus-log FILE: every card cycle, buslog.c */
 
 /* A reset that is not a power-on: the watchdog's or the RESET instruction's.
  * RAM keeps its content (the firmware may read why it restarted), the ports
@@ -189,6 +191,14 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if(!strcmp(argv[i], "--trace-pins")) B.trace_pins = 1;
     else if(!strcmp(argv[i], "--trace-bus")) B.trace_bus = 1;
+    else if(!strcmp(argv[i], "--bus-log") && i + 1 < argc) bus_log = argv[++i];
+    else if(!strcmp(argv[i], "--card-latency") && i + 1 < argc) {
+      /* the card's data on D0-D7 NS after a read strobe falls: visible to
+       * an instruction that starts at least that long after the fall */
+      double ns = atof(argv[++i]), tcy = 1e9 / CYCLES_HZ;
+      B.card_settle = 1u + (unsigned)((ns + tcy - 1e-6) / tcy);
+      board_log("card: answers %.0f ns after a strobe falls: from the %u-th instruction after it", ns, B.card_settle);
+    }
     else if(!strcmp(argv[i], "--hot")) want_hot = 1;
     else if(!strcmp(argv[i], "--flash-chip") && i + 1 < argc) spi_flash_chip(!strcmp(argv[++i], "081"));
     else if(!strcmp(argv[i], "--warren") && i + 1 < argc) warren = argv[++i];
@@ -245,6 +255,7 @@ int main(int argc, char **argv)
   }
 
   board_reset();
+  if(bus_log && buslog_open(bus_log)) { fprintf(stderr, "cannot write %s\n", bus_log); return 2; }
   int n = pic18_load_hex(&B.pic, hex);
   if(n <= 0) { fprintf(stderr, "cannot read %s\n", hex); return 2; }
   board_log("firmware: %d bytes from %s, CONFIG4L %02X", n, hex, B.pic.config[6]);
@@ -311,6 +322,7 @@ int main(int argc, char **argv)
               B.mssp_strict ? ", strict BF" : "");
   if(B.flash_erases || B.flash_writes)
     board_log("pic flash: %u rows erased, %u blocks of %u written", B.flash_erases, B.flash_writes, B.pic.write_block);
+  buslog_close();
   pic_flash_save();
   flash_save();
   gw_close();

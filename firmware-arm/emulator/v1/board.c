@@ -195,7 +195,7 @@ static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
   int kind, p = port_of(a, &kind);
 
   if(p >= 0 && p < NPORTS) {
-    if(kind == 0) return pins(p);
+    if(kind == 0) { if(p == PD) buslog_portd_read(pins(p)); return pins(p); }
     if(kind == 1) return B.lat[p];
     return B.tris[p];
   }
@@ -241,6 +241,7 @@ static void sfr_write(struct pic18 *pic, uint16_t a, uint8_t v)
     if(kind == 2) B.tris[p] = v; else B.lat[p] = v;
     pic->ram[SFR_PORTA + p] = pins(p);
     pins_changed(p, before, pins(p));
+    buslog_port(p);
     return;
   }
   if(B.trace_clocks) clocks_trace(a, v);
@@ -346,6 +347,7 @@ void board_init(void)
   memset(&B, 0, sizeof(B));
   memset(B.eeprom, 0xFF, sizeof(B.eeprom));
   B.pic.board = &board_ops;
+  B.card_settle = CARD_SETTLE;
   for(int i = 0; i < 16; i++) B.adc[i] = 512;
   /* Inputs at rest: button released (pulled up), flash ready, OKI IRQ idle,
    * ear sensors high between slots. */
@@ -378,6 +380,8 @@ void board_step(void)
   }
   spi_oki_tick();
   if(B.read_pending) {
-    if(B.pic.cycles - B.strobe_at[0] >= CARD_SETTLE) { B.in[PD] = B.read_value; B.read_pending = 0; }
+    /* B.card_settle: CARD_SETTLE, or --card-latency (2026-12-20, the card
+     * study: the PIC reads PORTD 9 cycles after /IORD falls) */
+    if(B.pic.cycles - B.strobe_at[0] >= B.card_settle) { B.in[PD] = B.read_value; B.read_pending = 0; }
   }
 }
