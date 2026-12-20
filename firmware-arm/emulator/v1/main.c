@@ -5,9 +5,9 @@
  *   nabv1 [--hex nabaztag.hex] [--flash v1.flash] [--seconds N]
  *         [--mac 0019db00beef] [--warren host] [--port80 port] [--ssid name] [--trace-pins] [--trace-bus]
  *         [--trace-net] [--hot] [--hand EAR SLOTS AT_SECONDS]...
- *         [--press AT_SECONDS HOLD_SECONDS]... [--stall EAR]
+ *         [--press AT_SECONDS HOLD_SECONDS]... [--stall EAR] [--brownout MS]
  *         [--slider 0|1|2] [--slider-at SECONDS 0|1|2]...
- *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS]
+ *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS] [--link-back N]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
  *         [--mssp-strict] [--slider-live] [--realtime]
@@ -22,7 +22,15 @@
  * code does when the server or the access point goes away (2026-11-24):
  * --server-vanish, the server dies without a FIN; --server-close, it closes
  * cleanly; --link-down, the access point is gone for SECONDS (0: for good);
+ * --link-back N, the LinkStatus reported when it comes back (1, or 5 as
+ * Lazare's card did, 2026-12-20);
  * --dns-mute, no DNS answer until that second (0: never).
+ *
+ * --brownout MS: a --stall ear's motor driven for MS milliseconds pulls the
+ * supply down, and a firmware with brown-out reset on (CONFIG2L BOREN, the
+ * 1.4b's 0A; the 2.0b has it off) restarts. Lazare, 2026-12-20: its dead
+ * right ear did not move, and the rabbit restarted at every homing the
+ * Terrier sent, every ten seconds; the emulator, without this, polled on.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +50,8 @@ void ears_init(int pos0, int pos1);
 void ears_poll(void);
 void ears_hand(int ear, int n, uint64_t at_ms);
 void ears_stall(int ear);
+uint64_t ears_stalled_ms(void);
+void ears_reset(void);
 
 static uint32_t hot[PIC_FLASH_SIZE / 2];
 
@@ -51,6 +61,7 @@ static int presses;
 
 static double vanish_at = -1, close_at = -1, dns_mute_until = -1;
 static int dns_muted;
+static uint64_t brownout_ms;
 static const char *pic_flash_path;
 
 /* A reset that is not a power-on: the watchdog's or the RESET instruction's.
@@ -196,6 +207,7 @@ int main(int argc, char **argv)
       i += 2;
     }
     else if(!strcmp(argv[i], "--stall") && i + 1 < argc) ears_stall(atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--brownout") && i + 1 < argc) brownout_ms = strtoull(argv[++i], NULL, 10);
     else if(!strcmp(argv[i], "--mac") && i + 1 < argc) {
       unsigned v[6];
       if(sscanf(argv[++i], "%2x%2x%2x%2x%2x%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
@@ -221,6 +233,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--server-vanish") && i + 1 < argc) vanish_at = atof(argv[++i]);
     else if(!strcmp(argv[i], "--server-close") && i + 1 < argc) close_at = atof(argv[++i]);
     else if(!strcmp(argv[i], "--link-down") && i + 2 < argc) { prism_link_down((uint64_t)(atof(argv[i+1]) * 1000), (uint64_t)atof(argv[i+2])); i += 2; }
+    else if(!strcmp(argv[i], "--link-back") && i + 1 < argc) prism_link_back_status((uint16_t)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--dns-mute") && i + 1 < argc) { dns_mute_until = atof(argv[++i]); dns_muted = 1; gw_set_dns_mute(1); }
     else if(!strcmp(argv[i], "--vm-audit") && i + 2 < argc) {
       B.pic.audit_on = 1;
@@ -259,6 +272,12 @@ int main(int argc, char **argv)
       board_log("watchdog: no CLRWDT for %llu ms, at pc %05X: reset #%u",
                 (unsigned long long)(wdt_period * 1000 / CYCLES_HZ), B.pic.pc, ++wdt_resets);
       soft_reset();
+    }
+    if(brownout_ms && (B.pic.config[2] & 2) && ears_stalled_ms() >= brownout_ms) {
+      board_log("brown-out: a stalled ear's motor on for %llu ms, at pc %05X: reset #%u",
+                (unsigned long long)ears_stalled_ms(), B.pic.pc, ++B.pic.resets);
+      soft_reset();
+      ears_reset();         /* the ports are inputs again: the motors stop */
     }
     if(B.pic.reset_req) {
       board_log("reset: RESET instruction at pc %05X: reset #%u", B.pic.pc - 2, ++B.pic.resets);

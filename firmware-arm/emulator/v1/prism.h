@@ -12,6 +12,7 @@ extern char prism_ssid[33];
 
 int  prism_link_up(void);
 void prism_link_down(uint64_t at_ms, uint64_t seconds);
+void prism_link_back_status(uint16_t st);
 int  prism_link_is_down(void);
 void prism_receive(const uint8_t *dst, const uint8_t *src, const uint8_t *llc, unsigned len);
 void prism_rx_queue(uint16_t fid);

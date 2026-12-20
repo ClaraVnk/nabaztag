@@ -2016,6 +2016,24 @@ tx_control 0000, INTEN 0000 after INITIALIZE, no WEPFLAGS write, no FD20
 read; and `st=00` on the first poll of a start only (the Terrier counts a
 start at each one).
 
+
+**Lazare stuck at blue after re-associating (2026-12-20).** The Prism card
+re-associates by itself and reports LinkStatus 5 (access point back in
+range) or 3 (another access point); the native firmware took only 1 as up
+and stayed blue for good while UniFi showed it associated. 1, 3 and 5 are
+up now. `--link-back N` makes the emulator report N when its access point
+comes back; `tools/v1-native-reassoc-proof.sh` drops the link at 30 s and
+needs polls after (main's control FAILs; `FW=<hex>` runs a given image, as
+Lazare's chip dump: FAIL, its fixed image: PASS).
+
+**A dead ear restarts a 1.4b at every homing (2026-12-20).** Lazare's right
+ear motor stalls; the stall current trips the 1.4b's brown-out reset
+(CONFIG2L 0A). The Terrier's homing turn at every start (2026-12-15) drove
+it at each boot: a restart every ten seconds. `--brownout MS` restarts the
+emulated PIC when a `--stall` ear's motor has run MS ms with BOREN set;
+`tools/v1-home-brownout-proof.sh --terrier <checkout>` serves the Terrier's
+real answer: before terrier #745, 17 starts in 120 s (FAIL); with it, 2
+(PASS). `V1_EMU_ARGS` passes such options to `v1-violet20-terrier.sh`.
 **Everything a v1 does, on the native firmware (2026-11-25).** Frames 11
 (ears), 12 (the five LEDs, for some seconds), 13 (a sound: GET
 `/vl/v1/snd?sn=&i=` into the serial flash, then played), 14 (asleep for some
