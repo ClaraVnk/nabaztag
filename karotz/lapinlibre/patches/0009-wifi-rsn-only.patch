@@ -1,0 +1,26 @@
+diff --git a/image/core/rootfs/karotz/scripts/hotspot.sh b/image/core/rootfs/karotz/scripts/hotspot.sh
+index b310ced..c500ed0 100755
+--- a/image/core/rootfs/karotz/scripts/hotspot.sh
++++ b/image/core/rootfs/karotz/scripts/hotspot.sh
+@@ -131,7 +131,7 @@ take() {
+         { log "settings refused: name ${#ssid} bytes, password ${#psk} (1-32, 8-63)"; return 1; }
+     case "$ssid$psk" in *[\"\\]* | *[![:print:]]*) log "settings refused: a quote, a backslash or a character it can't take"; return 1 ;; esac
+     # Terrier OS: PMF as a global default, as applysettings.sh writes it (nabaztag #301).
+-    (umask 077 && printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=WPA RSN\n}\n' \
++    (umask 077 && printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=RSN\n}\n' \
+         "$ssid" "$psk" > /usr/etc/conf/wpa.conf.new) && mv -f /usr/etc/conf/wpa.conf.new /usr/etc/conf/wpa.conf || return 1
+     printf 'IP=""\nNETMASK=""\nGATEWAY=""\nDNS=""\n' > /usr/etc/conf/network.conf
+     log "Wi-Fi network $ssid saved"
+diff --git a/image/usbkey/applysettings.sh b/image/usbkey/applysettings.sh
+index 4fb1f20..662bdb9 100644
+--- a/image/usbkey/applysettings.sh
++++ b/image/usbkey/applysettings.sh
+@@ -128,7 +128,7 @@ if [ -n "${WIFI_SSID}" ]; then
+     # ieee80211w=1 in the block, so wpa_supplicant drops it, and SAE with it (sae_check_mfp),
+     # when the kernel's driver cannot do it, and joins in WPA2 instead of looping cyan/red
+     # (nabaztag #301, 2026-12-03).
+-    printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=WPA RSN\n}\n' \
++    printf 'pmf=1\nsae_check_mfp=1\nnetwork={\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK SAE\nscan_ssid=1\nproto=RSN\n}\n' \
+         "${WIFI_SSID}" "${WIFI_PASSWORD}" > "${CONF}/wpa.conf"
+     chmod 600 "${CONF}/wpa.conf"
+     # The address settings, read by /usr/scripts/waitfornetwork.sh: empty IP means DHCP.
