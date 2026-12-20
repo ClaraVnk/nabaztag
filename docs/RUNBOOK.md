@@ -2022,8 +2022,9 @@ proofs, all without a rabbit:
     karotz/lapinlibre/test-keep-web-password.sh # patch 0007, LapinLibre's own applysettings.sh
     karotz/lapinlibre/test-web-host.sh          # patch 0008, web.sh's host_ok (DNS rebinding)
     karotz/lapinlibre/test-mpd-password.sh      # patch 0010, S40lapinlibre's mpd_network
-    # 2026-12-20: test-patches "10 patches apply to 1a643b9"; the three PASS; without
-    # 0008 or 0010 their test FAILs. (Behind a git config that rewrites https to ssh:
+    karotz/lapinlibre/test-mtd1-restore.sh      # patch 0011, install-lib.sh's write_partition keep
+    # 2026-12-20: test-patches "11 patches apply to 1a643b9"; the four PASS; without
+    # 0008, 0010 or 0011 their test FAILs. (Behind a git config that rewrites https to ssh:
     # GIT_CONFIG_GLOBAL=/dev/null in front.)
 
 The second is the measure behind patch 0001: BusyBox inetd refuses the
