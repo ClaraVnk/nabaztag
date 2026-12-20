@@ -35,6 +35,10 @@ if [ ! -f $T/installed ]; then
         tail -20 /var/log/messages /tmp/*.log /var/log/*.log 2>/dev/null | grep -iE "terrier|S50|==>" | sed 's/^/LIVE-DIAG /'
     fi
     check "the controller runs" "running controller"
+    # The package arrives while everything runs, as the client downloads it:
+    # in place at boot, a client from 0.1.19 on removes it at its start (a
+    # package left by an install that rebooted).
+    mkdir -p /usr/etc/conf/os-update && cp -a $T/pkg/. /usr/etc/conf/os-update/ && sync
     touch $T/installed
     # What to expect after: the package goes once the client starts again.
     cp /usr/etc/conf/os-update/install.conf /usr/etc/conf/os-update/build_id $T/

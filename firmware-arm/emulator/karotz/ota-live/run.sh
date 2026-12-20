@@ -13,7 +13,7 @@ U=$W/usr
 mkdir -p $U
 gunzip -c $K/usr.tar.gz | tar -xf - -C $U
 C=$U/etc/conf
-mkdir -p $C/terrier $C/ota-test $C/os-update
+mkdir -p $C/terrier $C/ota-test/pkg
 echo "[karotz]" > $C/karotz.conf
 echo "lang=fr" > $C/voice.conf
 printf 'network={\n\tssid="Terrier"\n\tpsk="nabaztag"\n}\n' > $C/wpa.conf
@@ -26,15 +26,16 @@ printf "SERVER=10.0.2.2\nIFACE=eth0\nEXTRA='--ok http://127.0.0.1'\n" > $C/terri
 cp $C/terrier/key $C/ota-test/key.before
 cp $C/terrier/settings $C/ota-test/settings.before
 cp $C/terrier/terrier-karotz $C/ota-test/client.before
-# The package where client 0.1.18 puts it: make-ota.py's files -- of the
+# The package, which phase.sh puts where the client does (/usr/etc/conf/os-update)
+# once everything runs: make-ota.py's files -- of the
 # released build, or of a key mounted on /key (a build to update to).
 if [ -f /key/build_id ]; then
     python3 /mk/karotz/lapinlibre/make-ota.py /key $W/newpkg > /dev/null
-    cp -a $W/newpkg/*.ota/. $C/os-update/
-    rm -f $C/os-update/manifest $C/os-update/manifest.sig
+    cp -a $W/newpkg/*.ota/. $C/ota-test/pkg/
+    rm -f $C/ota-test/pkg/manifest $C/ota-test/pkg/manifest.sig
     echo "== the update: $(sed -n 's/^BUILD_VERSION=//p' /key/install.conf), from $(sed -n 's/^BUILD_VERSION=//p' $K/install.conf)"
 else
-    cp -a /ota/pkg/. $C/os-update/
+    cp -a /ota/pkg/. $C/ota-test/pkg/
 fi
 cp /ota/phase.sh $C/ota-test/phase.sh
 chmod 755 $C/ota-test/phase.sh
