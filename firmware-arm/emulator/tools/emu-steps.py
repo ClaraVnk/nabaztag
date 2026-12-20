@@ -41,6 +41,38 @@ emu += ["usb_watch"]
 # reset (reason 6); without it the triple-press proof of naboot-1.2.1.3 saw a
 # station where the rabbit should be its own access point.
 emu += ["config_boot"]
+# adoption_pq (2026-12-04): kxEncap, after config_boot as in the image.
+emu += ["adoption_pq"]
+# verify_slh (2026-12-10): the VM's verifySig takes Ed25519 + SLH-DSA, as
+# the image's does (the Makefile compiles the tree's nab_sig.c and nab_slh.c).
+emu += ["verify_slh"]
+# psk_dhe, no_rsa (2026-12-13): defines in the tree's nab_tls.h and
+# nab_pki.h, which the emulator includes before ../crypto's, so its XMPP
+# session offers psk_dhe_ke as the image's does.
+emu += ["psk_dhe", "no_rsa"]
+# tweetnacl_small_consts (2026-12-15): the emulator compiles the tree's
+# tweetnacl.c, so its key exchange and its verifySig run the rewritten
+# constants. Not small_mem nor poly_arm: ARM assembly and an ARM-state
+# attribute, which a host build cannot see (tests/arm-mem.sh, arm-crypto.sh).
+emu += ["tweetnacl_small_consts"]
+# rate_tables (2026-12-15): the emulator compiles the tree's ieee80211.c, so
+# its association runs the tables. Not shared_zero32 nor aes_one_schedule:
+# nab_tls.c, cmac.c and aes128.c come from ../crypto here (tests/Makefile's
+# space-crypto runs the suites on those).
+emu += ["rate_tables"]
+# rate_12_18 (2026-12-16): which rate the radio is handed; the emulator
+# counts them (vap_stats.tx_at_rate, expect-tx-rate).
+emu += ["rate_12_18"]
+# kx_commit (2026-12-20): kxEncap and kxFinish take the commitment and its
+# reveal in the VM, as in the image.
+emu += ["kx_commit"]
+# --tree (2026-12-15): for an emulator built with NAB_EMU_TREE, which takes
+# our crypto from the patched tree: the steps that rewrite those files, and
+# the two only an ARM build sees (Containerfile.arm). Without the flag the
+# list is the one every image before was built from.
+if "--tree" in sys.argv:
+    sys.argv.remove("--tree")
+    emu += ["small_mem", "poly_arm", "shared_zero32", "aes_one_schedule"]
 mode = sys.argv[1] if len(sys.argv) > 1 else sys.exit(__doc__)
 m = re.search(r'"%s":\s*"([^"]+)"' % re.escape(mode), mods)
 if not m:

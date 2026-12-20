@@ -1,0 +1,61 @@
+--- a/Nabaztag_asleep_v1.0.vasm
++++ b/Nabaztag_asleep_v1.0.vasm
+@@ -62,8 +62,9 @@
+ 	motorget	r2,r0
+ 	motorget	r3,r1
+ 	motor	r0,r1
+-	inc	r0
+-	motor	r0,r1
++	ld	r11,0	; Terrier 2026-12-08: the right motor starts once the left
++;	inc	r0	; one has stopped: one motor at a time, as the wait program
++;	motor	r0,r1	; (patches/p2-acquisition-one-motor.patch)
+ 	
+ 	ld	r4,100
+ 	ld	r6,100
+@@ -71,7 +72,7 @@
+ 	ld	r7,100
+ 	ld	r8,0
+         sec     r0,r10
+-        add     r10,30
++	add	r10,40	; Terrier 2026-12-08: 30 s was for both ears at once
+ @reset0	wait	1
+         sec     r0,r1
+         cmp     r1,r10
+@@ -113,6 +114,17 @@
+ 	motor	r0,r0
+ 	or	r8,4
+ @reset3
++	tst	r11	; Terrier 2026-12-08: the right motor, once the left
++	bne	@reset3a	; one has stopped (r8 bit 2)
++	ld	r0,r8
++	and	r0,4
++	beq	@reset6
++	ld	r0,1
++	motor	r0,r0
++	motorget	r3,r0
++	ld	r11,1
++	bra	@reset6
++@reset3a
+ 	ld	r0,r8
+ 	and	r0,2
+ 	bne	@reset5b
+@@ -132,8 +144,8 @@
+ 	ld	r7,r5
+ 	clr	r5
+ 	bra	@reset6
+-@reset5 ld      r10,r3
+-        add     r10,12
++@reset5 ld      r13,r3	; Terrier 2026-12-08: was r10, the deadline second
++        add     r13,12
+         or      r8,2
+ @reset5b
+         ld      r0,r8
+@@ -141,7 +153,7 @@
+         bne     @reset6
+         ld      r0,1
+         motorget        r0,r0
+-        cmp     r10,r0
++        cmp     r13,r0
+         bne     @reset6
+         ld      r0,1
+ 	clr	r1

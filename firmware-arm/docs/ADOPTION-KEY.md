@@ -330,3 +330,176 @@ Terrier ever serves them.
 | bytecode HMAC | `kxCheck`, `adoption.mtl`; Terrier `sign_bytecode` | done, emulator |
 | TLS 1.3 PSK | `../crypto/nab_tls.c`, step `tls_psk`, `bytecode/patch_tls.py`; Terrier xmpp.py | done, OpenSSL and Python ssl; emulator against a real Terrier |
 | RFID report inside the session | `bytecode/patch_rfid_xmpp.py`; Terrier xmpp.py, protocol.py | done, emulator against a real Terrier |
+
+## Adoption v2: X25519 + ML-KEM-768 (adoption_pq, 2026-12-04)
+
+Clara, 2026-12-04: "travaille sur le chiffrement post quantique de naboot".
+Whoever records an adoption today and breaks X25519 later holds the
+rabbit's key, and with it every TLS session and bytecode HMAC after. The
+answer is the hybrid exchange the Karotz runs since client 0.1.25 (terrier
+#639): both secrets into one HKDF, so the key falls only if both do.
+
+The flash decides who does what. A key pair plus a decapsulation does not
+fit in what Naboot 1.2.1.4 leaves; an encapsulation does. So on a v2 the
+warren makes a fresh ML-KEM-768 key pair per adoption and the rabbit
+encapsulates to it -- the reverse of the Karotz, the same key derivation
+(the Terrier's `kx.derive_hybrid`, `nab_kx_derive_hybrid` here):
+
+    GET  kx.jsp?m=<mac>&p=<X25519, 64 hex>&v=2
+         <- the warren's X25519 key (64 hex), then its ML-KEM-768
+            encapsulation key, 1184 raw bytes
+    rabbit: kxEncap ek -> ciphertext; kxFinish -> key + colours
+    POST kx.jsp?m=<mac>&c=1, body: the ciphertext (1088 bytes)
+         <- "ok": the warren holds the same key (pending, as before)
+
+    ikm  = X25519 secret || ML-KEM secret
+    info = "nabkx2" || rabbit pub || warren pub || SHA-256(ek) || SHA-256(ct)
+    salt = "nabaztag adoption v2"
+
+- The colours commit to everything both sides saw, the ML-KEM key and
+  ciphertext included: a party in the middle still shows the owner two
+  different sets.
+- The rabbit keeps the key and lights the colours only on "ok". Anything
+  else ends the attempt (`&k=6`); no answer is the usual second try.
+- An answer that offers ML-KEM is never finished with X25519 alone: a key
+  kxEncap refuses (FIPS 203 7.2) makes kxFinish refuse too (`&k=4`).
+- A warren before v2 (the Home Assistant add-on) answers 64 hex digits to
+  `&v=2` and gets the X25519 exchange it always had.
+- Rabbits adopted before keep their key. Renewing it in session, as the
+  Karotz does, is the next step.
+
+What it costs, measured (tools/cost `naboot_encaps`, the file the image
+links): 4,814 bytes of code, 4.2 M instructions (an X25519 is 50.6 M),
+1.6 KB of stack, 45 watchdog ticks with at most 0.65 M instructions
+between two. Its 13.4 KB of buffers are a VM string for the call
+(`NAB_MLKEM_SCRATCH`), wiped after: 15 KB of stack would not fit the 4 KB
+user stack. Keccak is a loop (`nab_keccakf1600`, 476 bytes) instead of
+mlkem-native's unrolled 3,596: with it the first image was 532 bytes over
+the flash. naboot-1.2.1.4-pq: 125,684 of 126,976 bytes, 1,292 spare (renewal included).
+
+Proofs:
+
+    make -C firmware-arm/tests kx-pq     # nab_mlkem.c + nab_kx_derive_hybrid against OpenSSL
+    firmware-arm/emulator/tools/adoption-pq-proof.sh <out> --emulator emu-pq \
+        --elf firmware-arm/bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>]
+
+### Adoption v3: the warren commits first (kx_commit, 2026-12-20)
+
+The 2026-12-20 review: "A party in the middle ... holds a different secret
+with each side, so the colours differ unless it guessed 1 in 32 768 on its
+single try" was not true. In v2 the party in the middle answers the
+rabbit with its own X25519 and ML-KEM keys and reads the rabbit's
+ciphertext: the rabbit's colours are then fixed, and it knows them. It then
+asks the warren in the rabbit's name and grinds the ciphertext it sends
+until the warren's colours are the same: 32,768 encapsulations on average,
+a few seconds (`../tools/kx-grind.py`: three attacks, three matches, after
+24,722, 48,502 and 1,658 tries). v1 is the same with its X25519 key. The
+owner then confirms two keys that are both the attacker's.
+
+The answer is the commit-then-reveal of the pairing protocols (Bluetooth's
+numeric comparison, ZRTP): a nonce from each side in the colours, and the
+side that reveals last commits first.
+
+    GET  kx.jsp?m=<mac>&p=<X25519, 64 hex>&v=3
+         <- the warren's X25519 key (64 hex), its ML-KEM-768 key (1184),
+            C = SHA-256("nabkx3 commit" || Nw), 32 raw bytes
+    rabbit: kxEncap ek || C -> ct || Nr; Nr from the entropy pool
+    POST kx.jsp?m=<mac>&c=3, body: ct || Nr (1120 bytes)
+         <- "ok" || Nw (34 bytes)
+    rabbit: kxFinish w || Nw: Nw against C, then the key
+
+    ikm  = X25519 secret || ML-KEM secret
+    info = "nabkx3" || rabbit pub || warren pub || SHA-256(ek) || SHA-256(ct) || Nr || Nw
+    salt = "nabaztag adoption v3"
+
+Facing the rabbit, the attacker commits to its nonce before it sees Nr;
+facing the warren, it sends its ciphertext and nonce before it sees Nw. On
+each side its last choice comes before what fixes that side's colours, in
+whichever order it plays them: one try in 32,768 (`kx-grind.py`: no match
+in 500 attempts each way). A failed try costs it the rabbit's attempt, and
+the warren keeps one pending key per rabbit.
+
+- **No downgrade on the rabbit.** An image with kx_commit sends `&v=3` and
+  takes only an answer with a commitment: a v2 or v1 answer ends the
+  attempt (`&k=4`), a reveal that is not the committed nonce too (`&k=6`),
+  and kxFinish derives nothing for a commitment without its reveal
+  (`nab_kx_vm.c`, `NAB_KX_COMMIT`). Otherwise the attacker would answer v2
+  and grind as before.
+- **The warrens first.** Such a rabbit adopts only with a warren that
+  speaks v3: the Terrier (`core/kx-commit`) and the add-on 0.21.0. Before
+  them it boots without a key, as with a warren that has no kx.jsp. The
+  Terrier must be deployed before an image with kx_commit is released, or
+  the rabbit's `&v=3` is read as v1 and leaves a pending key behind.
+- **Rabbits on an older Naboot** keep adopting with v1/v2, which the
+  warrens keep: the released images cannot be changed. Whoever is in the
+  middle can still speak v2 to the warren in a v3 rabbit's name and grind
+  there; the rabbit then refuses, but the warren holds a pending key the
+  owner may confirm. `TERRIER_KX_REQUIRE_COMMIT=1` closes that once every
+  Nabaztag:tag can run v3. The Karotz's exchange (it encapsulates to the
+  rabbit's key, `e=`) has the same weakness and is not changed here.
+- Renewal (kxRenew) is unchanged: authenticated by the old key, no colours.
+
+Cost: naboot-1.2.1.8 with kx_commit is 123,884 bytes (+640; 3,092 left of 126,976). Proofs:
+
+    make -C firmware-arm/tests kx-commit        # nab_kx_derive_commit and the VM flow, against OpenSSL
+    python3 firmware-arm/tools/kx-grind.py      # the attack on v2, and on v3
+    firmware-arm/emulator/tools/adoption-pq-proof.sh <out> --emulator <emu> --elf <Nab.elf> \
+        --modes "commit badreveal v2only on" --v3 [--terrier <image>] [--addon]
+
+### Renewing a key agreed with X25519 alone (kxRenew, 2026-12-05)
+
+A rabbit adopted before v2 keeps a key whose only secret is X25519's:
+whoever recorded that exchange and one day breaks X25519 has it. The same
+image renews it once, as the Karotz does in its session (karotz.rekey), on
+the first boot that finds a confirmed key ('C' at byte 256):
+
+1. `GET kx.jsp?m=<mac>&r=1`: the warren answers a fresh ML-KEM-768 key
+   (1184 raw bytes), only for a confirmed key.
+2. The rabbit encapsulates, derives the renewed key with the Terrier's
+   `kx.derive_rekey` (HKDF, salt "nabaztag rekey v2", the old key and the
+   ML-KEM secret in, "nabrekey" with sha256(ek) and sha256(ct) as info),
+   and `POST kx.jsp?m=<mac>&c=2` the ciphertext followed by its
+   HMAC-SHA-256 under the old key: that HMAC is what says it is this
+   rabbit, since the request is in the clear.
+3. The warren keeps the renewed key beside the old one (`next_key`) and
+   answers HMAC(renewed key, "nabrekey ok"). On that tag, and only then,
+   the rabbit writes the renewed key and the flag 'Q' (81).
+4. From then on its TLS identity is `<mac>.pq`. The first handshake on it
+   proves the renewed key and the Terrier drops the old one.
+
+A lost answer leaves the rabbit on its old key, which the Terrier still
+holds; the next boot tries again. A rabbit holding a renewed key says so in
+a plain `bc.jsp` with `&k=7`, so that a boot whose TLS failed before the
+promotion still gets a bytecode sealed with the key it holds (the first
+emulator run looped on a bytecode sealed with the old one). Someone on the path cannot pass a key of
+theirs: the renewed key also hashes the old one in, and the tag needs it.
+Pending ('K') keys are not renewed: the owner has not confirmed them yet.
+Proof: `../tests/test_kx_pq.c` (the Karotz's vector and a whole round
+against OpenSSL), the Terrier's test_naboot_hybrid_kx.py (the same
+bytes), and the two `renew` boots of `adoption-pq-proof.sh --terrier`.
+
+## Post-quantum: what ML-KEM-768 costs on the rabbit (measured 2026-12-04)
+
+Before any design, the cost on the rabbit's CPU, with the cost harness
+(`tools/cost`, cases `mlkem_keygen`, `mlkem_enc`, `mlkem_dec`, each built
+with only its side of mlkem-native v2.1.0, `vendor/mlkem-native`, and
+checked against terrier/tests/test_mlkem.py's values):
+
+    podman run --rm -v $PWD:/m:Z -w /m -e MLKDEF=-DMLK_CONFIG_SERIAL_FIPS202_ONLY \
+      -e OPT=-Os localhost/nab-qemu bash -c "NOSIZES=1 bash run.sh nop x25519 mlkem_enc naboot_encaps"
+
+Code is the linked text less the key/ciphertext blobs that case reads.
+The first version of this table subtracted all three blobs, including one
+the linker had already dropped, and showed every case 1,088 to 2,400 bytes
+smaller than it is; the first image said otherwise (532 bytes over). These
+are the corrected numbers.
+
+| Case (serial Keccak) | -O1 code | -O1 instructions | -Os code | -Os instructions |
+|---|---|---|---|---|
+| key pair | 7 644 | 1 445 097 | 6 604 | 1 364 169 |
+| encapsulation | 8 644 | 1 676 816 | 7 588 | 1 537 519 |
+| decapsulation | 9 252 | 2 048 055 | 8 060 | 1 884 886 |
+| encapsulation, compact Keccak (`naboot_encaps`) | | | 4 814 | 4 185 687 |
+
+So only the encapsulation, with Keccak as a loop, fits; see "Adoption v2"
+above for the shape that follows.

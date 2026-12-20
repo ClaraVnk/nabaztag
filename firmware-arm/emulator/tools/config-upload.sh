@@ -17,6 +17,10 @@
 #   SCENARIO  another scenario file (default scenarios/vm/config-upload.txt)
 #   TAG       the image tag (default nabaztag-emulator)
 #   NO_BUILD  set to skip rebuilding the image
+#   SLH_PUBKEY  the SLH-DSA key the VM verifies with, a file in keys/:
+#             slh_pubkey.test.h (the Containerfile's default) or slh_pubkey.h,
+#             the release key -- a released .signed.sim verifies only with it
+#   EMU_TREE  1: the crypto from the patched tree (with emu-steps.py --tree)
 set -euo pipefail
 
 RUNTIME=${RUNTIME:-podman}
@@ -27,7 +31,7 @@ SCENARIO=${SCENARIO:-scenarios/vm/config-upload.txt}
 DEFAULT_STEPS=$(sed -n 's/^STEPS=//p' "$(dirname "$0")/../run.sh")
 STEPS=${STEPS:-$DEFAULT_STEPS}
 
-if [ $# -lt 2 ]; then sed -n '2,22p' "$0"; exit 2; fi
+if [ $# -lt 2 ]; then sed -n '2,26p' "$0"; exit 2; fi
 IMAGE=$1; SIM=$2; shift 2
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,7 +49,13 @@ cp "$HERE/$SCENARIO" "$WORK/scenario.txt"
 
 if [ -z "${NO_BUILD:-}" ]; then
   echo "== building the emulator image (nabgcc mods: $STEPS)"
+  # SLH_PUBKEY and EMU_TREE reach the build (2026-12-20): set in the
+  # environment and never passed, the review's VM verified a released
+  # .signed.sim against the test SLH key -- 1 verifySig, 0 ok -- and took
+  # its crypto from ../crypto.
   ( cd "$HERE/../.." && "$RUNTIME" build --build-arg "MOD_STEPS=$STEPS" \
+      ${SLH_PUBKEY:+--build-arg "SLH_PUBKEY=$SLH_PUBKEY"} \
+      ${EMU_TREE:+--build-arg "EMU_TREE=$EMU_TREE"} \
       -t "$TAG" -f firmware-arm/emulator/Containerfile . )
 fi
 

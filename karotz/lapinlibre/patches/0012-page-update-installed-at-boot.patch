@@ -1,0 +1,156 @@
+diff --git a/image/core/rootfs/linuxrc b/image/core/rootfs/linuxrc
+index 0783e82..f9ac959 100755
+--- a/image/core/rootfs/linuxrc
++++ b/image/core/rootfs/linuxrc
+@@ -2,7 +2,8 @@
+ # SPDX-License-Identifier: MIT
+ # The first process (the bootloader starts it with init=/linuxrc): the kernel's file systems, /dev,
+ # the device manager (mdev), /usr from the flash and /etc's links into the read-only root; then the
+-# USB key's install when a key with one is in, and init.
++# USB key's install when a key with one is in, an update from the rabbit's page that did not finish,
++# and init.
+ PATH=/bin:/sbin:/usr/bin:/usr/sbin
+ export PATH
+ 
+@@ -94,5 +95,15 @@ if [ -e /mnt/usbkey/autorun ]; then
+     (cd / && /bin/bash /mnt/usbkey/autorun)
+ fi
+ 
++# --- an update from the rabbit's page that did not finish ---
++# The client stages the update in /usr/etc/conf/os-update and init's first line installs it
++# (its boot-install.sh); a power cut while /usr was replaced left this build's kernel and root
++# filesystem with half a /usr. The package is still there (installs keep /usr/etc/conf): once
++# more, twice at most (Terrier OS review, 2026-12-20).
++if [ -f /usr/etc/conf/os-update/installing ] && [ -f /usr/etc/conf/os-update/boot-install.sh ]; then
++    log "[START] an update from the rabbit's page did not finish"
++    /bin/sh /usr/etc/conf/os-update/boot-install.sh resume
++fi
++
+ log "[START] starting init"
+ exec /sbin/init
+diff --git a/image/tools/image.py b/image/tools/image.py
+index b02f73e..9f5777a 100644
+--- a/image/tools/image.py
++++ b/image/tools/image.py
+@@ -43,9 +43,10 @@ IMAGE = ROOT / "image"
+ # stick's autorun only when `gpg --verify autorun.sig` passes.
+ SIGNED = "autorun.sig"
+ # The key's own files, copied as they are: the install (autorun and its helpers), the settings the
+-# user fills in, and their installer. The install's tools are LapinLibre's install-tools.tar
++# user fills in, and their installer; boot-install.sh installs the same files sent as an update from
++# the rabbit's page, at the start. The install's tools are LapinLibre's install-tools.tar
+ # (system/install-tools.sh).
+-KEY_FILES = ["autorun", "install-lib.sh", "applysettings.sh", "lapinlibre.txt"]
++KEY_FILES = ["autorun", "install-lib.sh", "applysettings.sh", "boot-install.sh", "lapinlibre.txt"]
+ 
+ 
+ class ImageError(Exception):
+diff --git a/image/usbkey/boot-install.sh b/image/usbkey/boot-install.sh
+new file mode 100755
+index 0000000..cdfa450
+--- /dev/null
++++ b/image/usbkey/boot-install.sh
+@@ -0,0 +1,90 @@
++#!/bin/sh
++# SPDX-License-Identifier: MIT
++# The update from the rabbit's page, installed at the start, before anything else runs.
++#
++# The Terrier's client puts the update (this key's files) in /usr/etc/conf/os-update, checks
++# every file, writes `staged` there, adds init's first line
++#     ::sysinit:/bin/sh /usr/etc/conf/os-update/boot-install.sh
++# to /usr/etc/inittab and reboots. Init runs that line before startup.sh, the daemons and the
++# client: the install runs as from a stick at the start, on a rabbit where nothing else runs.
++# Until then the client ran the install while the whole system ran, and a live install left a
++# Karotz with no Wi-Fi (Gengar, red then cyan, 2026-11-21; Terrier OS review, 2026-12-20).
++#
++#     boot-install.sh           init's line: install a package the client staged
++#     boot-install.sh resume    linuxrc: an install started here that did not finish (a power
++#                               cut while /usr was replaced); once more, twice at most
++#
++# What happened is left for the client in the package's `result` and install-log.txt; the
++# client removes the package once its build runs, or when the install gave up.
++P=/usr/etc/conf/os-update
++CONF=/usr/etc/conf
++INITTAB=/usr/etc/inittab
++TRIES=2
++
++log() {
++    echo "boot-install: $*" > /dev/console 2>&1
++    echo "$(date '+%Y-%m-%d %H:%M:%S') boot-install: $*" >> "$P/install-log.txt"
++    logger -t lapinlibre-install "boot-install: $*" > /dev/null 2>&1
++    return 0
++}
++
++# init's line first: whatever happens below, the next start is an ordinary one. Rewritten
++# through a copy and a rename, so a power cut leaves the old table or the new, never half.
++if [ -f "$INITTAB" ] && grep -q 'boot-install\.sh' "$INITTAB"; then
++    grep -v 'boot-install\.sh' "$INITTAB" > "$INITTAB.new" && mv "$INITTAB.new" "$INITTAB"
++    sync
++fi
++
++case "${1:-}" in
++resume)
++    [ -f "$P/installing" ] || exit 0
++    ;;
++*)
++    [ -f "$P/staged" ] || exit 0
++    rm -f "$P/staged"
++    echo 0 > "$P/installing"
++    ;;
++esac
++n=$(cat "$P/installing" 2> /dev/null)
++case "$n" in ''|*[!0-9]*) n=0 ;; esac
++
++done_with() { # result
++    echo "$1" > "$P/result"
++    rm -f "$P/installing"
++    sync
++    exit 0
++}
++
++[ -f "$P/autorun" ] && [ -f "$P/build_id" ] || done_with "no package"
++if [ -f "$CONF/lapinlibre_build_id" ] && cmp -s "$P/build_id" "$CONF/lapinlibre_build_id"; then
++    log "build $(cat "$P/build_id") already runs"
++    done_with installed
++fi
++[ "$n" -lt "$TRIES" ] || { log "gave up after $n tries"; done_with "gave up"; }
++# A stick at the start had its own install run by linuxrc; the package waits for the next click.
++if grep -q ' /mnt/usbkey ' /proc/mounts; then
++    log "a USB stick is in: not installed"
++    done_with usbkey
++fi
++
++echo $((n + 1)) > "$P/installing"
++sync
++start=$(wc -l 2> /dev/null < "$P/install-log.txt" || echo 0)
++# The daemons the live install ran beside, by name: none should be there yet.
++log "installing build $(cat "$P/build_id") at the start (try $((n + 1)) of $TRIES);" \
++    "daemons running: [$(pidof dbus-daemon controller inetd sshd terrier-karotz multimedia-daemon)]"
++mkdir -p /mnt/usbkey && mount --bind "$P" /mnt/usbkey || { log "can't bind $P on /mnt/usbkey"; done_with "no bind"; }
++# The install reboots into the new build when it succeeds; reaching the next line means it
++# stopped (its own checks run before anything is erased).
++(cd / && /bin/bash /mnt/usbkey/autorun)
++r=$?
++umount /mnt/usbkey 2> /dev/null
++log "the install returned ${r} without rebooting"
++# Nothing written yet: the same package would stop the same way, so no second try. Once the flash
++# was written, the next start tries once more (linuxrc, resume).
++if tail -n "+$((start + 1))" "$P/install-log.txt" | grep -q 'Writing the kernel'; then
++    echo "install ${r}" > "$P/result"
++    sync
++    exit 0
++fi
++done_with "install ${r}"
+diff --git a/tests/image/test_usbkey.py b/tests/image/test_usbkey.py
+index 6e3f0c6..12336d7 100644
+--- a/tests/image/test_usbkey.py
++++ b/tests/image/test_usbkey.py
+@@ -729,7 +729,7 @@ class UsbKeyTest(unittest.TestCase):
+     def test_key_layout(self):
+         # The key carries our own install (autorun, install-lib.sh, applysettings.sh)
+         # and a generated install.conf of plain assignments, and nothing else at its top.
+-        files = ["applysettings.sh", "autorun", "autorun.sig", "build_id", "install-lib.sh", "install-tools.tar",
++        files = ["applysettings.sh", "autorun", "autorun.sig", "boot-install.sh", "build_id", "install-lib.sh", "install-tools.tar",
+                  "install.conf", "lapinlibre.txt", "rootfs.img.gz", "usr.tar.gz", "zImage"]
+         for name in files:
+             self.assertTrue((self.key / name).is_file(), name)

@@ -9,6 +9,12 @@
 # copies the flash to this folder first.
 # Phase 2, the next boot, on the root filesystem the install wrote and the
 # /usr it left: what the owner would find.
+#
+# OTA_STAGE=boot (the mode file, run.sh): phase 1 does what the client does
+# from 0.1.30 (osupdate.c, Terrier OS review 2026-12-20) -- init's first line
+# for the package's boot-install.sh, `staged`, and a reboot -- with the whole
+# system running; the boot after installs it from init's first line, before
+# startup.sh; phase 2 then runs on the boot after that.
 T=/usr/etc/conf/ota-test
 exec > /dev/console 2>&1
 check() { if eval "$2"; then echo "LIVE-PASS $1"; else echo "LIVE-FAIL $1"; fi; }
@@ -29,9 +35,27 @@ if [ ! -f $T/installed ]; then
         tail -20 /var/log/messages /tmp/*.log /var/log/*.log 2>/dev/null | grep -iE "terrier|S50|==>" | sed 's/^/LIVE-DIAG /'
     fi
     check "the controller runs" "running controller"
+    # The package arrives while everything runs, as the client downloads it:
+    # in place at boot, a client from 0.1.19 on removes it at its start (a
+    # package left by an install that rebooted).
+    mkdir -p /usr/etc/conf/os-update && cp -a $T/pkg/. /usr/etc/conf/os-update/ && sync
     touch $T/installed
     # What to expect after: the package goes once the client starts again.
     cp /usr/etc/conf/os-update/install.conf /usr/etc/conf/os-update/build_id $T/
+    if [ "$(cat $T/mode 2> /dev/null)" = boot ]; then
+        # osupdate.c's staging: the line first, then staged, then the reboot.
+        S=/usr/etc/conf/os-update/boot-install.sh
+        check "the package can install at the start" "[ -f $S ]"
+        { echo "::sysinit:/bin/sh $S"; cat /usr/etc/inittab; } > /usr/etc/inittab.new && mv /usr/etc/inittab.new /usr/etc/inittab
+        echo 1 > /usr/etc/conf/os-update/staged
+        sync
+        echo "LIVE: staged, init's table now:"
+        sed 's/^/LIVE-TAB /' /usr/etc/inittab
+        echo "LIVE-RESULT"
+        /sbin/reboot
+        sleep 120
+        exit 0
+    fi
     # osupdate.c's default install command, the package at /usr/etc/conf/os-update.
     sh -c "grep -q ' /mnt/usbkey ' /proc/mounts && exit 9; mkdir -p /mnt/usbkey && mount --bind '/usr/etc/conf/os-update' /mnt/usbkey && bash /mnt/usbkey/autorun; r=\$?; umount /mnt/usbkey 2>/dev/null; exit \$r"
     echo "LIVE: the install returned $? without rebooting:"
@@ -53,5 +77,12 @@ check "the client the Terrier sent was kept" "cmp -s /usr/etc/conf/terrier/terri
 check "the client runs again" "running terrier-karotz"
 check "the controller runs again" "running controller"
 check "the new /usr is in place" "[ -x /usr/etc/init.d/S50terrier ] && [ -n \"\$(ls /usr/bin)\" ]"
+if [ "$(cat $T/mode 2> /dev/null)" = boot ]; then
+    L="/usr/etc/conf/os-update/install-log.txt /usr/etc/conf/terrier/os-install-log.txt"
+    cat $L 2> /dev/null | grep "boot-install:" | sed 's/^/LIVE-LOG /'
+    check "the install ran at the start, no daemon running" "cat $L 2> /dev/null | grep -q 'daemons running: \[\]'"
+    check "init's line is gone" "! grep -q boot-install /usr/etc/inittab"
+    check "no second try armed" "[ ! -f /usr/etc/conf/os-update/installing ] || grep -q installed /usr/etc/conf/os-update/result"
+fi
 echo "LIVE-RESULT"
 busybox poweroff -f

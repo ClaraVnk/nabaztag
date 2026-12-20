@@ -52,16 +52,20 @@ static int bn_is_zero(const bn *a)
   return (a->v[0] | a->v[1] | a->v[2] | a->v[3]) == 0;
 }
 
-/* r = a + b, returns the carry out. */
+/* r = a + b, returns the carry out. 64-bit arithmetic only: the emulator
+ * is also built for a 32-bit ARM (Containerfile.arm), which has no
+ * __int128. */
 static uint64_t bn_add(bn *r, const bn *a, const bn *b)
 {
-  unsigned __int128 c = 0;
+  uint64_t carry = 0;
   for(int i = 0; i < 4; i++) {
-    c += (unsigned __int128)a->v[i] + b->v[i];
-    r->v[i] = (uint64_t)c;
-    c >>= 64;
+    uint64_t s = a->v[i] + b->v[i];
+    uint64_t c1 = s < a->v[i];
+    uint64_t t = s + carry;
+    carry = c1 | (t < s);
+    r->v[i] = t;
   }
-  return (uint64_t)c;
+  return carry;
 }
 
 /* r = a - b, returns the borrow out. */
@@ -69,9 +73,11 @@ static uint64_t bn_sub(bn *r, const bn *a, const bn *b)
 {
   uint64_t borrow = 0;
   for(int i = 0; i < 4; i++) {
-    unsigned __int128 d = (unsigned __int128)a->v[i] - b->v[i] - borrow;
-    r->v[i] = (uint64_t)d;
-    borrow = (uint64_t)(d >> 64) & 1;
+    uint64_t d = a->v[i] - b->v[i];
+    uint64_t b1 = a->v[i] < b->v[i];
+    uint64_t t = d - borrow;
+    borrow = b1 | (d < borrow);
+    r->v[i] = t;
   }
   return borrow;
 }

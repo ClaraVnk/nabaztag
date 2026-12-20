@@ -39,10 +39,10 @@ HERE = Path(__file__).resolve().parents[1]
 APPLY = HERE / "apply-mods.py"
 
 # What the Dockerfile COPYs in before apply-mods runs, in its words.
-CRYPTO = ("p256.c p256.h sha256.c sha256.h cmac.c cmac.h sae.c sae.h nab_kx.c nab_kx.h "
-          "nab_kx_vm.c nab_tls.c nab_tls.h nab_tls_vm.c nab_rng.c nab_rng.h nab_pki.h "
-          "nab_bn.c nab_rsa.c nab_ecdsa.c nab_x509.c nab_sha384.c chachapoly.c "
-          "chachapoly.h nab_https_vm.c").split()
+# Every source of crypto/, as the Dockerfile stages them in sae-crypto/: a
+# list kept by hand here stopped at nab_https_vm.c, and every mode from
+# adoption_pq on failed for want of nab_mlkem.c (found 2026-12-15).
+CRYPTO = sorted(f.name for f in (HERE / "crypto").iterdir() if f.is_file())
 
 
 def modes() -> list[str]:
@@ -119,7 +119,7 @@ def main() -> int:
         # Some steps read pages/, boot-mods/ and crypto/ beside the script, so
         # the other copy runs from a home where those are links to ours.
         home = tempfile.TemporaryDirectory(prefix="mods-apply-")
-        for d in ("crypto", "pages", "boot-mods", "keys", "upstream"):
+        for d in ("crypto", "pages", "boot-mods", "keys", "upstream", "vendor"):
             os.symlink(HERE / d, Path(home.name) / d)
         shutil.copy(a.apply, Path(home.name) / "apply-mods.py")
         APPLY = Path(home.name) / "apply-mods.py"

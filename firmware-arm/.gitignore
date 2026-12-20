@@ -20,3 +20,4 @@ __pycache__/
 signing/*.key
 signing/*_priv*
 keys/proof_boot_anchor.der
+!tools/cost/mlkem/*.bin

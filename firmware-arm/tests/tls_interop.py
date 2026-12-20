@@ -57,11 +57,14 @@ def run_client(client, port, message, dump=None):
     return r.returncode, r.stdout + r.stderr
 
 
+DHE = False   # --dhe (psk_dhe): no server may fall back to psk_ke
+
+
 def openssl_server(port, log):
     cmd = ["openssl", "s_server", "-accept", f"127.0.0.1:{port}", "-tls1_3",
            "-psk", PSK.hex(), "-psk_identity", IDENTITY,
            "-ciphersuites", SUITE, "-nocert",
-           "-allow_no_dhe_kex", "-rev", "-trace"]
+           *([] if DHE else ["-allow_no_dhe_kex"]), "-rev", "-trace"]
     return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
 
 
@@ -86,7 +89,8 @@ class PyServer(threading.Thread):
         # insists on a key share and answers our psk_ke-only hello with
         # handshake_failure. Python has no name for it; the number is stable
         # across 1.1.1 and 3.x.
-        ctx.options |= 0x400
+        if not DHE:
+            ctx.options |= 0x400
         ctx.num_tickets = 0
         ctx.set_psk_server_callback(
             lambda identity: PSK if identity == IDENTITY else None)
@@ -112,13 +116,16 @@ class PyServer(threading.Thread):
 
 
 def main():
-    global SUITE
+    global SUITE, DHE
     ap = argparse.ArgumentParser()
+    ap.add_argument("--dhe", action="store_true",
+                    help="psk_dhe: servers without psk_ke, and an X25519 key_share required")
     ap.add_argument("--client", default="/tmp/t_tls_client")
     ap.add_argument("--suite", default=SUITE, help="the TLS 1.3 suite the server offers")
     ap.add_argument("--keep")
     a = ap.parse_args()
     SUITE = a.suite
+    DHE = a.dhe
     work = a.keep or tempfile.mkdtemp(prefix="nab-tls-")
     os.makedirs(work, exist_ok=True)
     long_msg = "x" * 8997 + "END"
@@ -144,7 +151,8 @@ def main():
         want = msg.strip()[::-1]            # -rev echoes each line reversed
         ok = (code == 0 and want[:20] in out and "handshake complete" in out
               and "max_fragment_length := 2^12" in trace
-              and "NewSessionTicket" in trace)
+              and "NewSessionTicket" in trace
+              and (not DHE or ("key_share" in trace and "x25519" in trace.lower())))
         print(f"  {'ok  ' if ok else 'FAIL'}  openssl s_server, {name} message ({len(msg)} bytes), exit {code}")
         for line in out.splitlines():
             if line.startswith("client:") or not ok:

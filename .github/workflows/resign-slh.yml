@@ -1,0 +1,87 @@
+# The second signature (SLH-DSA) for the releases signed before it existed
+# (firmware-arm/signing/resign-slh.sh; Clara, 2026-12-13). By hand only,
+# by Clara, with the key of the `release` environment, as release-naboot:
+# every action pinned, kept out of Renovate's automerge.
+#
+# The archive's images come out as an artifact, to be committed by a pull
+# request. With `releases` on, the published naboot-* releases whose image
+# has Ed25519 alone get the twice-signed file in its place and a new
+# SHA256SUMS; the plain .bin does not change. Older bootloaders read only
+# the first signature, so the file still installs where it did.
+name: resign-slh
+
+on:
+  workflow_dispatch:
+    inputs:
+      releases:
+        description: "Also replace the image of published naboot-* releases"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-naboot
+  cancel-in-progress: false
+
+jobs:
+  resign:
+    if: github.actor == 'ClaraVnk'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The published releases' images
+        if: inputs.releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p gh
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft | not) | select(.tag_name | startswith("naboot-")) | .tag_name' > gh/tags
+          while read -r tag; do
+            gh release download "$tag" -p "$tag.signed.sim" -D gh || echo "no image in $tag"
+          done < gh/tags
+          ls -l gh
+      - name: Sign
+        env:
+          SLH_PEM: ${{ secrets.NABOOT_SLH_KEY_PEM }}
+        run: |
+          umask 077
+          printf '%s\n' "$SLH_PEM" > "$RUNNER_TEMP/slh.pem"
+          docker run --rm -v "$PWD:/w" -v "$RUNNER_TEMP:/k" -w /w \
+            docker.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 sh -c 'set -e
+              dnf -q -y install openssl python3 >/dev/null
+              firmware-arm/signing/resign-slh.sh /k/slh.pem out/archive firmware-arm/releases/archive/*.signed.sim
+              if ls gh/*.signed.sim >/dev/null 2>&1; then
+                firmware-arm/signing/resign-slh.sh /k/slh.pem out/gh gh/*.signed.sim
+              fi'
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/slh.pem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resigned
+          path: out/
+      - name: Replace the releases' images
+        if: inputs.releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in out/gh/*.signed.sim; do
+            [ -e "$f" ] || continue
+            n=$(basename "$f"); tag=${n%.signed.sim}
+            cmp -s "$f" "gh/$n" && { echo "$tag: unchanged"; continue; }
+            rm -rf sums && mkdir sums
+            gh release download "$tag" -p SHA256SUMS -D sums
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            awk -v n="$n" -v s="$sum" '$2==n {$1=s} {print $1"  "$2}' sums/SHA256SUMS > sums/new
+            grep -q "^$sum  $n$" sums/new
+            cp sums/new sums/SHA256SUMS
+            gh release upload "$tag" --clobber "$f" sums/SHA256SUMS
+            echo "$tag: image signed twice, SHA256SUMS updated"
+          done

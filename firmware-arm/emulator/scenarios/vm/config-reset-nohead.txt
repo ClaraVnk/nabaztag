@@ -1,0 +1,21 @@
+# bytecode: bootloader
+#
+# Review 2026-12-20: the config pages were told apart by their first letter,
+# and the reset (`r`), the reboot (`d`) and the upload (`c`) needed no press
+# of the head. Windows, joining the access point, opens /redirect by itself
+# (the captive DNS answers every name): that wiped the Wi-Fi, the key and
+# its flag. Now the paths are exact and those three need a press within a
+# minute: /redirect is the setup page, /r and /d the error page, and the
+# page written back to --eeprom still names its server.
+# tools/config-presence.sh runs it; on a build before the fix the server
+# comes back blank (FAIL).
+config-mode
+ap 02:00:5e:10:00:01 Terrier 6 open -52
+tick 50
+stop 30000
+
+at 5000 get /redirect
+at 6000 get /r
+at 7000 get /d
+at 25000 expect-mode master
+at 29000 expect-no-reset

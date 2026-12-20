@@ -179,7 +179,9 @@ int nab_x509_issued_by(const nab_cert *child, const nab_cert *parent)
 
 /* --- signatures over certificates and over the TLS transcript ------------ */
 
+#ifndef NAB_NO_RSA
 static const uint8_t OID_RSA[9]     = {0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01};
+#endif
 static const uint8_t OID_EC[7]      = {0x2a,0x86,0x48,0xce,0x3d,0x02,0x01};
 static const uint8_t OID_P256[8]    = {0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07};
 static const uint8_t OID_P384[5]    = {0x2b,0x81,0x04,0x00,0x22};
@@ -192,6 +194,7 @@ static int is(const nab_span *s, const uint8_t *oid, uint32_t n)
 { return s->len == n && !memcmp(s->p, oid, n); }
 
 /* The modulus inside an RSAPublicKey SEQUENCE { INTEGER n, INTEGER e }. */
+#ifndef NAB_NO_RSA
 static int rsa_modulus(const nab_span *key, nab_span *mod)
 {
   const uint8_t *p = key->p, *end = key->p + key->len;
@@ -203,12 +206,17 @@ static int rsa_modulus(const nab_span *key, nab_span *mod)
   while (e.len && !*e.p) { e.p++; e.len--; }
   return e.len == 3 && e.p[0] == 1 && e.p[1] == 0 && e.p[2] == 1 ? 0 : -1;
 }
+#endif
 
 int nab_pki_verify(const nab_span *key_alg, const nab_span *key_param,
                    const nab_span *key, int scheme,
                    const uint8_t *sig, uint32_t slen,
                    const uint8_t *hash, uint32_t hlen, nab_pki_tick tick)
 {
+#ifndef NAB_NO_RSA
+  /* no_rsa (2026-12-13): only GitHub's release assets have an RSA chain,
+     and the Terrier sends updates in the session (releases.py bin_url
+     off): a key that is not ECDSA is refused, and nab_rsa.c is gone. */
   if (is(key_alg, OID_RSA, sizeof OID_RSA)) {
     nab_span mod;
     if (rsa_modulus(key, &mod)) return 0;
@@ -218,6 +226,7 @@ int nab_pki_verify(const nab_span *key_alg, const nab_span *key_param,
       return nab_rsa_verify_pss(mod.p, mod.len, sig, slen, hash, hlen, tick);
     return 0;
   }
+#endif
   if (is(key_alg, OID_EC, sizeof OID_EC) && scheme == NAB_SIG_ECDSA) {
     int curve = is(key_param, OID_P256, sizeof OID_P256) ? NAB_P256
               : is(key_param, OID_P384, sizeof OID_P384) ? NAB_P384 : -1;

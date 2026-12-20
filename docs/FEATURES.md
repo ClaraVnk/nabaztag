@@ -2,6 +2,11 @@
 
 Everything the project does, in detail. The short version is the [README](../README.md).
 
+- 🐰 **Naboot 1.2.1.7 — post-quantum**: every update is flashed only if its
+  Ed25519 and SLH-DSA (FIPS 205) signatures both hold; adoption agrees the
+  key with X25519 + ML-KEM-768, and a rabbit adopted before renews its key
+  once by itself; on a mesh network it tries the next access point when one
+  declines it.
 - 🐰 **Naboot 1.2.1.4 — config mode without unplugging**: three short
   presses of the head open it, on its server or offline, and it closes by
   itself after ten minutes with nobody on the setup page. On the Terrier,

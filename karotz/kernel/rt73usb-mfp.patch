@@ -1,0 +1,29 @@
+--- a/drivers/net/wireless/ralink/rt2x00/rt73usb.c
++++ b/drivers/net/wireless/ralink/rt2x00/rt73usb.c
+@@ -26,7 +26,16 @@
+ /*
+  * Allow hardware encryption to be disabled.
+  */
+-static bool modparam_nohwcrypt;
++/*
++ * WPA3, and WPA2 on an access point that offers PMF, need management frame
++ * protection (802.11w, BIP), which the RT73's crypto engine cannot do:
++ * mac80211 does it in software, and so all of the crypto here by default,
++ * as LapinLibre's 2.6.32 did (its patch 75). Without it 6.1 offers no BIP
++ * cipher, cfg80211 refuses the IGTK and the Karotz drops every connection
++ * after the 4-way handshake (nabaztag #301, 2026-12-03). nohwcrypt=0 gives
++ * WPA2 its offload back, without PMF.
++ */
++static bool modparam_nohwcrypt = true;
+ module_param_named(nohwcrypt, modparam_nohwcrypt, bool, 0444);
+ MODULE_PARM_DESC(nohwcrypt, "Disable hardware encryption.");
+ 
+@@ -2105,6 +2114,8 @@
+ 	ieee80211_hw_set(rt2x00dev->hw, PS_NULLFUNC_STACK);
+ 	ieee80211_hw_set(rt2x00dev->hw, SIGNAL_DBM);
+ 	ieee80211_hw_set(rt2x00dev->hw, SUPPORTS_PS);
++	if (modparam_nohwcrypt)
++		ieee80211_hw_set(rt2x00dev->hw, MFP_CAPABLE);
+ 
+ 	SET_IEEE80211_DEV(rt2x00dev->hw, rt2x00dev->dev);
+ 	SET_IEEE80211_PERM_ADDR(rt2x00dev->hw,
