@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.0
+
+- **Adoption v3: the colours can no longer be matched by a party in the
+  middle.** A Naboot rabbit built with `kx_commit` asks `kx.jsp?v=3`: the
+  add-on commits to a nonce before the rabbit sends its own with the
+  ciphertext, and reveals it after; both go into the key and the colours.
+  In v2 whoever sat between the rabbit and the add-on could pick its
+  ciphertext after seeing the rabbit's and match the five colours in
+  seconds. Such a rabbit refuses an add-on before this version (it boots
+  without a key); rabbits on an older Naboot adopt as before.
+
 ## 0.20.0
 
 - **Post-quantum adoption, as on Le Terrier.** A Naboot rabbit built with

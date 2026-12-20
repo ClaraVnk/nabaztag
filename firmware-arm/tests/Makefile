@@ -35,7 +35,7 @@ comma := ,
 ARM_CC  ?= arm-none-eabi-gcc
 ARM_FLAGS ?= -O2 -mcpu=arm7tdmi -std=c99 -Wall -Wextra -Werror
 
-.PHONY: all vectors clean arm sign_open verify-inplace tn-consts space-crypto aes-one rate-tables rate-12-18 kx tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
+.PHONY: all vectors clean arm sign_open verify-inplace tn-consts space-crypto aes-one rate-tables rate-12-18 kx kx-commit tls tls-interop tls-interop-dhe tls-interop-chacha vm_strcmp wdt_order rng pki chachapoly tls-cert
 # `all` must stay the default goal. The rules below used to come first,
 # which made the staging file the default target: `make` then built that
 # one file, ran not a single suite, and exited 0. The ARM step noticed
@@ -217,6 +217,15 @@ kx-pq: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
 		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_pq test_kx_pq.c $(CRYPTO)/nab_mlkem.c \
 		$(CRYPTO)/nab_kx.c $(CRYPTO)/nab_kx_vm.c $(CRYPTO)/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_pq
 
+# kx_commit (2026-12-20): the same file with adoption v3's commit-then-reveal.
+kx-commit: $(TNKX_DIR)/tweetnacl.c $(CRYPTO_H)
+	@echo "== adoption v3, commit-then-reveal, against OpenSSL"
+	@python3 vectors_kx_pq.py > /tmp/vectors_kx_pq.h
+	@$(CC) $(TNFLAGS) $(SAN) -I$(TNKX_DIR) -c -o /tmp/tn_kxpq.o $(TNKX_DIR)/tweetnacl.c
+	@$(CC) $(CFLAGS) $(SAN) $(INC) -I$(TNKX_DIR) -I/tmp -I../vendor/mlkem-native -I../crypto/mlk-host -DNAB_KX_PQ -DNAB_KX_COMMIT \
+		-DVEC='"../tools/cost/mlkem"' -o /tmp/t_kx_commit test_kx_pq.c $(CRYPTO)/nab_mlkem.c \
+		$(CRYPTO)/nab_kx.c $(CRYPTO)/nab_kx_vm.c $(CRYPTO)/sha256.c /tmp/tn_kxpq.o && /tmp/t_kx_commit
+
 # TLS 1.3 PSK. `tls` replays the recorded OpenSSL session offline
 # (test_tls.c) and needs nothing; `tls-interop` runs the live client against
 # `openssl s_server` and Python's ssl (tls_interop.py), which needs an
@@ -306,7 +315,7 @@ tls-cert: $(TN_DIR)/tweetnacl.c $(CRYPTO_H)
 		$(CRYPTO)/nab_sha384.c /tmp/tn_tlsc.o
 	@python3 tls_cert_interop.py --client /tmp/t_tls_cert_client
 
-all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq tls wdt_order rng pki chachapoly vm_strcmp aes-one rate-tables rate-12-18
+all: $(CRYPTO_H) sign_open tn-consts uart_fmt sbox kx kx-pq kx-commit tls wdt_order rng pki chachapoly vm_strcmp aes-one rate-tables rate-12-18
 	@echo "== AES-128 and RFC 3394, against FIPS-197 and the RFC"
 	@$(CC) $(CFLAGS) $(SAN) $(INC) -o /tmp/t_aes test_aes.c $(CRYPTO)/aes128.c && /tmp/t_aes
 	@echo

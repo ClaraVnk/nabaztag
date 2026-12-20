@@ -1330,6 +1330,139 @@ def patch_adoption_pq(root: Path) -> None:
     print(f"[ok]   adoption_pq: kxEncap, ML-KEM-768 encapsulation, kx.jsp v=2 and the ciphertext POST")
 
 
+def patch_kx_commit(root: Path) -> None:
+    """Adoption v3: the warren commits to a nonce before it sees the rabbit's.
+
+    From the 2026-12-20 review. The five colours are 15 bits, and in v2 a
+    party in the middle chooses its last value after seeing everything that
+    goes into them: it answers the rabbit, reads the rabbit's ciphertext
+    (the rabbit's colours are then fixed), and grinds the ciphertext it
+    sends the warren until the warren's colours are the same, 32,768 ML-KEM
+    encapsulations on average (tools/kx-grind.py: seconds). The owner then
+    confirms two keys that are both the attacker's.
+
+      GET  kx.jsp?m=&p=<X25519 hex>&v=3  -> 64 hex digits, the warren's
+                                            ML-KEM-768 key (1184), then
+                                            C = SHA-256("nabkx3 commit" || Nw)
+      POST kx.jsp?m=&c=3, body ct || Nr  -> "ok" || Nw (34 bytes)
+
+    The rabbit checks Nw against C and derives the Terrier's kx.derive_commit:
+    derive_hybrid with Nr || Nw in the info, salt "nabaztag adoption v3". On
+    each side the attacker's last choice (its nonce to the rabbit, its
+    ciphertext and nonce to the warren) is made before the nonce that fixes
+    that side's colours is known to it: one try in 32,768, as the colours
+    always claimed. The rabbit takes no answer without a commitment -- a
+    v2 or v1 answer ends the attempt (&k=4) -- or a party in the middle
+    would answer v2 and grind as before. A warren must speak v3 before an
+    image with this step is released (the Terrier, the add-on); rabbits on
+    an older Naboot keep adopting with v1/v2, which the warrens keep.
+    kxEncap takes ek || C, kxFinish takes w || Nw (crypto/nab_kx_vm.c,
+    NAB_KX_COMMIT). After adoption_pq. Idempotent.
+    """
+    if not (root / "src/net/nab_mlkem.c").exists():
+        sys.exit("FAIL kx_commit: adoption_pq must run first")
+    mk = root / "Makefile"
+    t, nl = read_flat(mk)
+    if "# kx_commit" not in t:
+        t += ("\n# kx_commit: adoption v3, commit-then-reveal on the colours\n"
+              "obj/src/net/nab_kx.o : CFLAGS += -DNAB_KX_COMMIT\n"
+              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_COMMIT\n")
+        write_flat(mk, t, nl)
+
+    q = root / "src/vm/vinterp.c"
+    t, q_nl = read_flat(q)
+    if "nab_kx_vm_commit" in t:
+        print(f"[skip] {q}: kx_commit opcodes already there")
+    else:
+        def rq(old: str, new: str, what: str) -> None:
+            nonlocal t
+            if t.count(old) != 1:
+                sys.exit(f"FAIL {q}: kx_commit: expected one {what}, found {t.count(old)}")
+            t = t.replace(old, new, 1)
+        a = "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n"
+        rq(a, a + "int nab_kx_vm_commit(const uint8_t *cw, uint8_t *nr);\n"
+                  "int nab_kx_vm_reveal(const uint8_t *nw);\n", "kxEncap declaration")
+        rq("          if (e!=NIL && VSIZEBIN(e)==1184)\n",
+           "          /* kx_commit: ek || C (1216) -> ct || Nr (1120) */\n"
+           "          if (e!=NIL && (VSIZEBIN(e)==1184 || VSIZEBIN(e)==1216))\n", "kxEncap size test")
+        rq("            int32_t ct=VMALLOCBIN(1088);\n",
+           "            int32_t ct=VMALLOCBIN(VSIZEBIN(e)==1216?1120:1088);\n", "kxEncap allocation")
+        rq("                                           (uint8_t*)VSTARTBIN(sc),14336))\n"
+           "                r=PNTTOVAL(ct);\n",
+           "                                           (uint8_t*)VSTARTBIN(sc),14336)\n"
+           "                  && (VSIZEBIN(e)!=1216 || nab_kx_vm_commit((const uint8_t*)VSTARTBIN(e)+1184,\n"
+           "                                                            (uint8_t*)VSTARTBIN(ct)+1088)))\n"
+           "                r=PNTTOVAL(ct);\n", "kxEncap result")
+        rq("          if (w!=NIL && VSIZEBIN(w)==32)\n          {\n            uint8_t wpub[32];\n",
+           "          /* kx_commit: w || Nw (64), Nw checked against the commitment */\n"
+           "          if (w!=NIL && (VSIZEBIN(w)==32\n"
+           "                         || (VSIZEBIN(w)==64 && nab_kx_vm_reveal((const uint8_t*)VSTARTBIN(w)+32))))\n"
+           "          {\n            uint8_t wpub[32];\n", "kxFinish size test")
+        write_flat(q, t, q_nl)
+        print(f"[ok]   {q}: kxEncap takes a commitment, kxFinish its reveal")
+
+    b = root / "mtl/boot/boot.0.0.0.13.mtl"
+    t, nl = read_flat(b)
+    if "\"&v=3\"" in t:
+        print(f"[skip] {b}: adoption already v3")
+        return
+    if "kxEncap" not in t and os.environ.get("NAB_SIM"):
+        print("[ok]   kx_commit: the opcodes (VM, no bootloader)")
+        return
+    def rep(old: str, new: str, what: str) -> None:
+        nonlocal t
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {b}: kx_commit: expected one {what}, found {t.count(old)} (adoption_pq first)")
+        t = t.replace(old, new, 1)
+    rep("// adoption_pq: the warren's answer to the ciphertext. Only \"ok\" says it\n"
+        "// holds the same key; then the rabbit keeps it and lights the colours.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if c==nil then 6 else if strcmp c \"ok\" then 6 else 5;\n"
+        "\tif kxwhy==5 then kx_keep kxr;\n",
+        "// kx_commit: \"ok\" and the warren's nonce, which kxFinish checks against\n"
+        "// the commitment before it derives anything. kxr holds the warren's key.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)!=34 then nil else if strcmp strsub c 0 2 \"ok\" then nil\n"
+        "\t\telse kxFinish strcatlist kxr::(strsub c 2 32)::nil -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 6 else 5;\n"
+        "\tif r!=nil then kx_keep r;\n",
+        "the ciphertext callback")
+    rep("\tlet if w==nil then nil else if (strlen c)==1248 then kxEncap strsub c 64 1184 -> ct in\n"
+        "\tlet if w==nil then nil else if ct==nil && (strlen c)!=64 then nil else kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 4 else 5;\n"
+        "\tif r==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse if ct==nil then (kx_keep r; kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=r;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=1\"::nil)\n",
+        "\t// kx_commit: 64 hex digits, the ML-KEM key and the warren's commitment,\n"
+        "\t// nothing less: an answer without a commitment ends the attempt.\n"
+        "\tlet if w==nil then nil else if (strlen c)==1280 then kxEncap strsub c 64 1216 -> ct in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if ct==nil then 4 else 5;\n"
+        "\tif ct==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=w;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=3\"::nil)\n",
+        "the key callback")
+    rep("::\"&v=2\"::nil;;\n", "::\"&v=3\"::nil;;\n", "kx_url's v=2")
+    write_flat(b, t, nl)
+    print(f"[ok]   {b}: adoption v3, the warren's commitment before the rabbit's nonce")
+
+
 def patch_tls_psk(root: Path) -> None:
     """TLS 1.3 with the adoption key on the XMPP connection: five opcodes.
 
@@ -12245,7 +12378,7 @@ def main() -> int:
         "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,linker_keep,gc_sections",
         # The release (Clara, 2026-12-16): -space and rate_12_18 in one. The PSK
         # forward secrecy alone, drafted 12-13 and never published, is -psk.
-        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,verify_inplace,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
+        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,kx_commit,verify_slh,verify_inplace,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12529,6 +12662,7 @@ def main() -> int:
         "x25519_wdt": patch_x25519_wdt,
         "adoption_kx": patch_adoption_kx,
         "adoption_pq": patch_adoption_pq,
+        "kx_commit": patch_kx_commit,
         "verify_slh": patch_verify_slh,
         "verify_inplace": patch_verify_inplace,
         "crash_report": patch_crash_report,
