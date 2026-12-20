@@ -12,7 +12,7 @@
 #
 #   podman build -t karotz-ota firmware-arm/emulator/karotz/ota
 #   podman run --rm karotz-ota
-FROM docker.io/library/alpine:3.24 AS kernel
+FROM docker.io/library/alpine:3.25 AS kernel
 RUN apk add --no-cache build-base gcc-arm-none-eabi binutils-arm-none-eabi bc perl xz patch curl
 ARG KSHA=60a5ffe0206a0ea8997c29ccc595aa7dae55f6cb20c7d92aab88029ca4fef598
 RUN curl -fsSLO https://cdn.kernel.org/pub/linux/kernel/v2.6/longterm/v2.6.32/linux-2.6.32.71.tar.xz && \
@@ -26,20 +26,21 @@ COPY kernel.config /kernel.config
 COPY build-kernel.sh /build-kernel.sh
 RUN sh /build-kernel.sh && cc -o /out/gen_init_cpio /k/usr/gen_init_cpio.c
 
-FROM docker.io/library/alpine:3.24 AS image
+FROM docker.io/library/alpine:3.25 AS image
 RUN apk add --no-cache curl xz mtools python3
 COPY uncramfs.py /uncramfs.py
 ARG TOS=v0.2.0-50-ga60c9e8f14c5
 ARG TOS_SHA=f55e2f90de4f8887df6812530c4e53c23433bd9fe7e8e2d25ceb87f4a76a316d
-RUN curl -fsSL -o /t.img.xz \
-      "https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-${TOS}/terrier-os-${TOS}.img.xz" && \
+# TOS_URL: an image not yet released (a local server), as for 1.0.2 (2026-12-10).
+ARG TOS_URL=https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-${TOS}/terrier-os-${TOS}.img.xz
+RUN curl -fsSL -o /t.img.xz "$TOS_URL" && \
     echo "${TOS_SHA}  /t.img.xz" | sha256sum -c - && xz -d /t.img.xz && \
     mkdir -p /out/key && mcopy -s -i /t.img@@1M ::/* /out/key/ && \
     mkdir /r && cd /r && gunzip -c /out/key/rootfs.img.gz > /r/rootfs.cramfs && \
     python3 /uncramfs.py /r/rootfs.cramfs /out/rootfs && \
     test -x /out/rootfs/bin/bash && test -x /out/rootfs/sbin/nandwrite
 
-FROM docker.io/library/alpine:3.24
+FROM docker.io/library/alpine:3.25
 RUN apk add --no-cache qemu-system-arm python3
 COPY --from=kernel /out/ /ota/
 COPY --from=image /out/ /ota/

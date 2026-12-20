@@ -3,3 +3,6 @@ out/
 inc/
 keys/
 fw/
+slh/
+slhsig.bin
+slhpk.bin

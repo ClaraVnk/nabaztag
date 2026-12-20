@@ -271,6 +271,7 @@ void sim_note_fetch(void)
  *   at <ms> expect-eapol-badlen <n>    >= n EAPOL frames refused for their length
  *   at <ms> expect-tkip-refused <n>    >= n networks refused for pairwise TKIP
  *   at <ms> expect-sae-refused <n>     >= n PSK attempts refused on a SAE network
+ *   at <ms> expect-tx-rate <r> <n>     >= n frames sent at RT2501 rate r (0 = 1 Mb/s, 7 = 18)
  *   at <ms> reauth [<bssid>]      the AP repeats its authentication reply
  *   at <ms> drop-eapol <count>
  *   follow-resets                  every reset starts a new boot, not only
@@ -609,6 +610,10 @@ int sim_load(const char *path)
       } else if(!strcmp(tok[2], "expect-tkip-refused") && n >= 4) {
         e->kind = SIM_EV_EXPECT_TKIP_REFUSED;
         e->arg = (int)strtol(tok[3], NULL, 10);
+      } else if(!strcmp(tok[2], "expect-tx-rate") && n >= 5) {
+        e->kind = SIM_EV_EXPECT_TX_RATE;
+        e->arg = (int)strtol(tok[3], NULL, 10);
+        e->arg2 = (int)strtol(tok[4], NULL, 10);
       } else if(!strcmp(tok[2], "expect-sae-refused") && n >= 4) {
         e->kind = SIM_EV_EXPECT_SAE_REFUSED;
         e->arg = (int)strtol(tok[3], NULL, 10);
@@ -811,6 +816,18 @@ int sim_audit_event(struct sim_event *e)
       sim_expect_count("network(s) refused for pairwise TKIP",
                        &ieee80211_tkip_refused, "no_tkip_pairwise", e->arg);
       return 1;
+    case SIM_EV_EXPECT_TX_RATE: {
+      uint32_t have = (e->arg >= 0 && e->arg < 12) ? vap_stats.tx_at_rate[e->arg] : 0;
+      char why[160];
+      if((int)have >= e->arg2) {
+        sim_log("ok   %u frame(s) sent at RT2501 rate %d, at least %d expected", have, e->arg, e->arg2);
+      } else {
+        snprintf(why, sizeof(why), "expected at least %d frame(s) at RT2501 rate %d, %u sent "
+                 "(rate 0, 1 Mb/s: %u)", e->arg2, e->arg, have, vap_stats.tx_at_rate[0]);
+        sim_note_failure(why);
+      }
+      return 1;
+    }
     case SIM_EV_EXPECT_SAE_REFUSED:
       sim_expect_count("PSK attempt(s) refused on a network that did SAE",
                        &ieee80211_sae_refused, "sae_required", e->arg);

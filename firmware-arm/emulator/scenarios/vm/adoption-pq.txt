@@ -1,0 +1,13 @@
+# bytecode: bootloader
+#
+# Adoption v2 (adoption_pq): X25519 + ML-KEM-768, the warren's key pair and
+# the rabbit's encapsulation. Run by tools/adoption-pq-proof.sh against
+# tools/kx_warren.py --pq (OpenSSL) or a Terrier: the rabbit asks kx.jsp
+# with &v=2, encapsulates to the ML-KEM key it gets back, POSTs the
+# ciphertext, and keeps the key and lights the colours only on "ok". The
+# run stops inside the colours' minute, so the final state shows them;
+# the proof compares them, and the key in the configuration page, with
+# what the warren agreed.
+ap 02:00:5e:10:00:01 Terrier 6 open -52
+tick 50
+stop 40000

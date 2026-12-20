@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ed25519
 import simpayload
+import slhdsa
 
 _MAGIC = b"-violet-"
 _SIG_MAGIC = b"-sig-"
@@ -27,26 +28,25 @@ def _read_pubkey_from_header(path: Path) -> bytes:
     return bytes(int(m, 16) for m in matches[:32])
 
 
-def _split_signed(blob: bytes) -> tuple[bytes, bytes]:
-    """Return (payload, signature). Raises if malformed/unsigned."""
+def _split_signed(blob: bytes) -> tuple[bytes, bytes, bytes | None]:
+    """Return (payload, Ed25519 signature, SLH-DSA signature or None).
+    Raises if malformed/unsigned."""
     if not blob.startswith(_MAGIC):
         raise ValueError("not a .sim file")
-    # signed shape: ... -violet- + -sig-<128 hex>-sig-
-    if not blob.endswith(_SIG_MAGIC):
-        raise ValueError("not signed (missing trailing -sig- marker)")
-    sig_open = blob.rfind(_SIG_MAGIC, 0, len(blob) - len(_SIG_MAGIC))
-    if sig_open < 0:
-        raise ValueError("malformed signed .sim (single -sig- marker)")
-    sig_hex = blob[sig_open + len(_SIG_MAGIC) : -len(_SIG_MAGIC)]
-    if len(sig_hex) != 128:
-        raise ValueError(f"signature is {len(sig_hex)} hex chars, expected 128")
-    sig = bytes.fromhex(sig_hex.decode("ascii"))
-    inner = blob[:sig_open]
-    if not inner.endswith(_MAGIC):
-        raise ValueError("inner section does not end with -violet-")
-    body_hex = inner[len(_MAGIC) + 8 : -len(_MAGIC)]
-    payload = bytes.fromhex(body_hex.decode("ascii"))
-    return payload, sig
+    cut = blob.rfind(_MAGIC)
+    inner, trailer = blob[:cut + len(_MAGIC)], blob[cut + len(_MAGIC):]
+    # -sig-<128 hex>-sig-, then optionally <15,712 hex>-sig- (slhdsa.py)
+    parts = trailer.split(_SIG_MAGIC)
+    if len(parts) not in (3, 4) or parts[0] or parts[-1]:
+        raise ValueError("not signed, or a malformed -sig- trailer")
+    if len(parts[1]) != 128:
+        raise ValueError(f"signature is {len(parts[1])} hex chars, expected 128")
+    if len(parts) == 4 and len(parts[2]) != 2 * slhdsa.SIG_LEN:
+        raise ValueError(f"SLH-DSA signature is {len(parts[2])} hex chars, expected {2 * slhdsa.SIG_LEN}")
+    sig = bytes.fromhex(parts[1].decode("ascii"))
+    slh = bytes.fromhex(parts[2].decode("ascii")) if len(parts) == 4 else None
+    payload = bytes.fromhex(inner[len(_MAGIC) + 8:-len(_MAGIC)].decode("ascii"))
+    return payload, sig, slh
 
 
 def main() -> int:
@@ -61,17 +61,28 @@ def main() -> int:
         help="when the signature verifies, write the plain image (the Nab.bin "
              "the JTAG station flashes) to OUT",
     )
+    p.add_argument(
+        "--slh-header", default=None,
+        help="SLH-DSA public key header (keys/slh_pubkey.h): require and check "
+             "the second signature too, as a verify_slh rabbit does",
+    )
     args = p.parse_args()
 
     pub = _read_pubkey_from_header(Path(args.pub_header))
     try:
-        payload, sig = _split_signed(Path(args.sim).read_bytes())
+        payload, sig, slh = _split_signed(Path(args.sim).read_bytes())
     except ValueError as exc:
         print(f"verify({Path(args.sim).name}) = False  ({exc})")
         return 1
     # The plain image, which is what the rabbit verifies. See simpayload.py.
     ok = ed25519.verify(pub, simpayload.deobfuscate(payload), sig)
     print(f"verify({Path(args.sim).name}, key={Path(args.pub_header).name}) = {ok}")
+    if args.slh_header:
+        good = slh is not None and slhdsa.verify(
+            slhdsa.read_pubkey(args.slh_header), simpayload.deobfuscate(payload), slh)
+        print(f"verify_slh({Path(args.sim).name}, key={Path(args.slh_header).name}) = {good}"
+              + ("" if slh is not None else "  (no SLH-DSA signature)"))
+        ok = ok and good
     if ok and args.extract:
         Path(args.extract).write_bytes(simpayload.deobfuscate(payload))
     return 0 if ok else 1

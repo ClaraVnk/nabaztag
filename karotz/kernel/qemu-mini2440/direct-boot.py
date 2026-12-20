@@ -204,6 +204,51 @@ if "MINI2440_HEAD_HELD" not in s:
                   "    mini2440_printf(\"head button released\\n\");\n}\n", 1)
     p.write_text(s)
 
+# Presses of the head after boot: MINI2440_HEAD_PRESSES="<at ms>:<held ms>,..."
+# from power-up, each a fall then a rise on GPF0, for the head's tools that
+# count presses (hotspot.sh press: three within 3 s, nabaztag #302,
+# 2026-12-03). One timer walks the list.
+s = p.read_text()
+if "MINI2440_HEAD_PRESSES" not in s:
+    s = s.replace("static int mini2440_direct;\n",
+                  "static int mini2440_direct;\n\n"
+                  "static int64_t head_ev_at[64];\n"
+                  "static int head_ev_level[64];\n"
+                  "static int head_ev_n, head_ev_i;\n"
+                  "static QEMUTimer *head_ev_timer;\n"
+                  "static int64_t head_ev_base;\n\n"
+                  "static void mini2440_head_event(void *opaque)\n{\n"
+                  "    struct mini2440_board_s *mini = opaque;\n"
+                  "    qemu_set_irq(s3c_gpio_in_get(mini->cpu->io)[S3C_GPF(0)], head_ev_level[head_ev_i]);\n"
+                  "    mini2440_printf(\"head %s\\n\", head_ev_level[head_ev_i] ? \"released\" : \"pressed\");\n"
+                  "    if (++head_ev_i < head_ev_n)\n"
+                  "        qemu_mod_timer(head_ev_timer, head_ev_base + head_ev_at[head_ev_i]);\n}\n", 1)
+    old = "    if (kernel_filename"
+    assert s.count(old) == 1, "the init's kernel load"
+    s = s.replace(old, """    {
+        const char *pr = getenv("MINI2440_HEAD_PRESSES");
+        while (pr && *pr && head_ev_n < 63) {
+            long at = strtol(pr, (char **) &pr, 10), held = 0;
+            if (*pr == ':')
+                held = strtol(pr + 1, (char **) &pr, 10);
+            head_ev_at[head_ev_n] = at; head_ev_level[head_ev_n++] = 0;
+            head_ev_at[head_ev_n] = at + held; head_ev_level[head_ev_n++] = 1;
+            if (*pr == ',')
+                pr++;
+            else
+                break;
+        }
+        if (head_ev_n) {
+            head_ev_base = qemu_get_clock(rt_clock);
+            head_ev_timer = qemu_new_timer(rt_clock, mini2440_head_event, mini);
+            qemu_mod_timer(head_ev_timer, head_ev_base + head_ev_at[0]);
+            mini2440_printf("%d head events\\n", head_ev_n);
+        }
+    }
+
+""" + old, 1)
+    p.write_text(s)
+
 # The BIOS reads a page and then waits for NFSTAT bit 2, RnB_TransDetect
 # (the chip's ready line has risen since the bit was cleared), not bit 0
 # (ready now) as Linux does; the model only ever gave bit 0, and the BIOS

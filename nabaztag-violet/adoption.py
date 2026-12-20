@@ -9,7 +9,10 @@ too; the vectors in tests/ are the firmware's (crypto/nab_kx.c, nab_tls.c).
              belly, the owner compares them with the add-on's page and says
              yes or no. A party in the middle of the exchange holds another
              secret with each side: the colours differ unless it guessed
-             1 in 32 768 on its only try.
+             1 in 32 768 on its only try. With v=2 (Naboot adoption_pq) the
+             answer adds an ML-KEM-768 key and the rabbit POSTs back the
+             ciphertext: X25519 + ML-KEM-768, as on Le Terrier. With r=1 a
+             rabbit adopted before renews its key the same way.
   bc.jsp     for a rabbit whose owner said yes, the TLS runtime with TLS
              required (one byte, xmpp-tls:0 -> 1) and an HMAC under the key
              over the whole bytecode; the bootloader refuses it otherwise.
@@ -121,6 +124,43 @@ def derive(priv: bytes, peer_pub: bytes, rabbit_pub: bytes, warren_pub: bytes
     return okm[:32], [(bits >> (3 * (LEDS - 1 - i))) & 7 for i in range(LEDS)]
 
 
+# Adoption v2 (2026-12-10, as Le Terrier since 2026-12-05): a Naboot built
+# with adoption_pq asks kx.jsp?v=2; the warren makes an ML-KEM-768 key pair
+# (the rabbit's flash fits an encapsulation and no more), the rabbit sends
+# back the ciphertext, and both secrets go into one HKDF under a salt of its
+# own, with the transcript in the info: both X25519 keys and the hashes of
+# the ML-KEM key and ciphertext, so neither half can be swapped for another
+# exchange's. Breaking it takes breaking both. firmware-arm/docs/ADOPTION-KEY.md.
+HYBRID_SALT = b"nabaztag adoption v2"
+REKEY_SALT = b"nabaztag rekey v2"
+
+
+def derive_hybrid(priv: bytes, peer_pub: bytes, rabbit_pub: bytes, warren_pub: bytes,
+                  mlkem_secret: bytes, ek: bytes, ct: bytes) -> tuple[bytes, list[int]]:
+    """derive, with the ML-KEM-768 secret alongside X25519's."""
+    shared = x25519(priv, peer_pub)
+    if not any(shared):
+        raise LowOrderPoint("the peer's public key is a low-order point")
+    if len(mlkem_secret) != 32:
+        raise ValueError("the ML-KEM secret is 32 bytes")
+    info = (b"nabkx2" + rabbit_pub + warren_pub
+            + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest())
+    okm = hkdf(36, HYBRID_SALT, shared + mlkem_secret, info)
+    bits = (okm[32] << 8) | okm[33]
+    return okm[:32], [(bits >> (3 * (LEDS - 1 - i))) & 7 for i in range(LEDS)]
+
+
+def derive_rekey(old_key: bytes, mlkem_secret: bytes, ek: bytes, ct: bytes) -> bytes:
+    """A rabbit adopted with X25519 alone renews its key (kxRenew): the old
+    key, which authenticates the request, hashed with an ML-KEM-768 secret.
+    Breaking X25519 later no longer leads to the new key; what was recorded
+    before stays as exposed as it was."""
+    if len(old_key) != 32 or len(mlkem_secret) != 32:
+        raise ValueError("the key and the ML-KEM secret are 32 bytes")
+    info = b"nabrekey" + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest()
+    return hkdf(32, REKEY_SALT, old_key + mlkem_secret, info)
+
+
 def tls_psk(key: bytes) -> bytes:
     """The TLS PSK: a child of the adoption key, as nab_tls_psk derives it.
     The HMAC uses the key itself, TLS this child, so neither use can be
@@ -160,7 +200,7 @@ def describe_colors(colors: list[int], lang: str = "en") -> str:
 # The keys, in the add-on's persistent /data
 # --------------------------------------------------------------------------- #
 class KeyStore:
-    """mac -> {key, colors, state, created, decided}, one JSON file.
+    """mac -> {key, colors, state, created, decided[, next]}, one JSON file.
 
     States: pending (agreed, waiting for the owner), confirmed, rejected.
     First come, first kept: a second exchange for a MAC that has a pending
@@ -178,7 +218,8 @@ class KeyStore:
                 raw = json.load(fh)
             for mac, r in (raw or {}).items():
                 if len(bytes.fromhex(r["key"])) == 32 and r.get("state") in (
-                        "pending", "confirmed", "rejected"):
+                        "pending", "confirmed", "rejected") and (
+                        r.get("next") is None or len(bytes.fromhex(r["next"])) == 32):
                     self._rows[mac.lower()] = r
         except FileNotFoundError:
             pass
@@ -211,6 +252,7 @@ class KeyStore:
             return {"key": bytes.fromhex(r["key"]), "colors": list(r["colors"]),
                     "state": r["state"], "created": r.get("created"),
                     "decided": r.get("decided"),
+                    "next": bytes.fromhex(r["next"]) if r.get("next") else None,
                     "served": frozenset(r.get("served") or ())}
 
     def note_served(self, mac: str, policies) -> None:
@@ -252,6 +294,32 @@ class KeyStore:
                 return False
             r["state"] = "confirmed" if confirmed else "rejected"
             r["decided"] = time.time()
+            self._save_locked()
+        return True
+
+    def offer_next(self, mac: str, key: bytes) -> bool:
+        """The key a confirmed rabbit has just renewed (derive_rekey). Kept
+        beside the current one, never over it: the rabbit may not have
+        received or saved it, and the current key is what lets it back in.
+        A later renewal replaces it."""
+        mac = mac.lower()
+        with self._lock:
+            r = self._rows.get(mac)
+            if r is None or r["state"] != "confirmed":
+                return False
+            r["next"] = key.hex()
+            self._save_locked()
+        return True
+
+    def promote(self, mac: str) -> bool:
+        """A TLS handshake on "<mac>.pq" has just proved the renewed key: it
+        becomes the key, and the old one opens nothing any more."""
+        mac = mac.lower()
+        with self._lock:
+            r = self._rows.get(mac)
+            if r is None or r["state"] != "confirmed" or not r.get("next"):
+                return False
+            r["key"] = r.pop("next")
             self._save_locked()
         return True
 
@@ -426,13 +494,24 @@ def tls_context(store: KeyStore) -> tuple[ssl.SSLContext, threading.local]:
 
     def psk(identity: str) -> bytes:
         mac = (identity or "").lower()
+        # "<mac>.pq": a rabbit that renewed its key (kxRenew) and saved the
+        # renewed one. Until a handshake proves it, both are kept; this
+        # identity says which one the rabbit holds, since one handshake can
+        # try only one.
+        renewed = mac.endswith(".pq")
+        if renewed:
+            mac = mac[:-3]
         seen.mac = mac
+        seen.renewed = False
         row = store.get(mac) if len(mac) == 12 else None
         if row is None or row["state"] != "confirmed":
             log.warning("TLS: PSK identity %r has no confirmed key, refused", identity)
             # Not None: Python's ssl wants bytes. An empty PSK matches no
             # binder, so the handshake fails as it should.
             return b""
+        if renewed and row["next"]:
+            seen.renewed = True
+            return tls_psk(row["next"])
         return tls_psk(row["key"])
 
     ctx.set_psk_server_callback(psk)

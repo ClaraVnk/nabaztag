@@ -1,0 +1,13 @@
+# bytecode: bootloader
+#
+# The renewal of a key agreed with X25519 alone (adoption_pq, kxRenew): a
+# rabbit whose configuration page holds a confirmed key ('C') asks kx.jsp
+# with &r=1, encapsulates to the ML-KEM-768 key it gets, POSTs the
+# ciphertext with its HMAC under the old key, and on the warren's tag keeps
+# the renewed key ('Q'). Its boot TLS session then names itself "<mac>.pq",
+# which is what makes the Terrier drop the old key. Run twice on one eeprom
+# by tools/adoption-pq-proof.sh --terrier: the second boot renews nothing
+# and opens its session on ".pq" with the renewed key.
+ap 02:00:5e:10:00:01 Terrier 6 open -52
+tick 50
+stop 60000

@@ -48,7 +48,8 @@ python3 signing/verify_sim.py bin/naboot-1.2.0.0/firmware0.0.0.13.signed.sim
 
 The key is `~/.nabaztag/signing_key.bin` on the machine that signs; never
 print it, never copy it to a remote. Its backups: a password manager
-(age/YubiKey) and the OpenBao KV. A new machine gets the file back from
+(age/YubiKey) and the OpenBao KV. The CI has it too since 2026-12-10, as a
+secret of the `release` environment (section 2): write-only, not a backup. A new machine gets the file back from
 there; `firmware-arm/signing/gen_key.py` would make a *different* key, which no rabbit
 accepts.
 
@@ -80,6 +81,19 @@ firmware-arm/emulator/tools/config-pages.sh firmware-arm/bin/naboot-1.2.0.1-gz/N
 
 ## 2. Releasing
 
+**By the CI (since 2026-12-10).** Push a tag `naboot-X.Y.Z.W` (the build
+mode), or run `release-naboot` by hand with the mode: it builds on GitHub's
+runner (`build.sh --remote local`), signs with the key of the `release`
+environment (secret `NABOOT_SIGNING_SEED_HEX`, copied from OpenBao), checks
+it with `verify_sim.py` and leaves it in a **draft** release with its
+sha256. Only Clara's account runs it; the environment takes only `main` and
+the release tags. Then the proofs below, then publish the draft. A tag that
+already has a published release builds nothing (publishing a draft creates
+its tag, which used to rebuild it, 2026-12-13); a tag push beside a draft
+builds nothing either: run it by hand to replace the draft's files.
+
+By hand, as before:
+
 1. Build with `--sign` (above).
 2. Prove it:
    - in the emulator (section 4), the XMPP session bound included
@@ -102,7 +116,9 @@ firmware-arm/emulator/tools/config-pages.sh firmware-arm/bin/naboot-1.2.0.1-gz/N
 ```sh
 make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
+make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
+make -C firmware-arm/tests SAN= tls-interop-dhe # psk_dhe_ke with an X25519 share; the Python half needs Python 3.13 (python:3.13-alpine with gcc musl-dev make openssl binutils)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
 FIRSTCUT=1 make -C firmware-arm/tests vm_strcmp # S-4's first cut: bounded, and "md5-sess\0" no longer equals "md5-sess" (the 2026-11-18 bind loop)
@@ -352,6 +368,40 @@ tools/xmpp-tls-proof.sh --terrier ghcr.io/claravnk/terrier:latest --bytecode <ba
 list, which the review's VM steps joined that day). A verdict with fewer
 answers than challenges is a release that does not bind.
 
+### Adoption v2: X25519 + ML-KEM-768 (`adoption_pq`, 2026-12-04)
+
+The hybrid adoption (docs/ADOPTION-KEY.md "Adoption v2"): the warren's
+ML-KEM key pair, the rabbit's encapsulation. The image, the emulator with
+the same opcodes, then four rabbits out of the box against
+`tools/kx_warren.py --pq on|badkey|refuse|off` (OpenSSL) and, with
+`--terrier`, one against a Terrier image:
+
+```sh
+./build.sh --mode naboot-1.2.1.4-pq --remote <dev-vm> --runtime podman
+podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.4-pq) \
+  -t emu-pq -f firmware-arm/emulator/Containerfile .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>] [--addon]
+#   PASS on: the rabbit's key is the warren's        (bytes 224-256 of its configuration page)
+#   PASS on: the belly shows the warren's colours
+#   PASS badkey: no ciphertext, no fallback          (never X25519 alone after ML-KEM was offered)
+#   PASS renew: the rabbit and the Terrier hold the same renewed key, the old one is gone
+#   PASS renew: the next boot renews nothing and keeps the key
+#                                                    (--terrier only; needs port 5223 free)
+#   PASS addon: the same hybrid key and colours on both sides
+#   PASS addon renew: the rabbit and the add-on hold the same renewed key, the old one is gone
+#                                                    (--addon: nabaztag-violet/server.py of this
+#                                                     checkout in python:3.13-alpine, no image build)
+```
+
+The add-on's own suite holds the same exchange to OpenSSL's ML-KEM-768 and
+the firmware's vectors: `cd nabaztag-violet && python3 -m unittest discover
+-s tests` (Python 3.13 for TLS; the CI's addon.yml runs it).
+
+The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case
+`naboot_encaps` (size, instructions, the longest stretch between two
+watchdog ticks; `MLKDEF=-DSTACKPROBE` for the stack).
+
 ### A long press that listens, and the Wi-Fi line
 
 `--long-press echo` maps the owner's long press to "Écoute-toi"; with the
@@ -512,6 +562,21 @@ tools/v1-violet-info.sh [seconds]
 # 2026-11-23, firmware 2.0b: patterns not seen without a source: sun 10
 #   (outputs 3 5 6 8 9 11 at 0x64: red and green, yellow), rain 5, air 10,
 #   mail 2; PASS
+```
+
+The night: the Terrier sends Violet's asleep program
+(`Nabaztag_asleep_v1.0.vasm` with `patches-asleep/`, its homing turn one ear
+at a time: `Nabaztag_asleep_terrier.vasm`) when a v1's night begins, and the
+wait program back when it ends, both immediate. Before 2026-12-08 the night
+only lowered the ears and the belly stayed lit. `violet_warren.py --then
+FRAME AT BACK` sends that other program at poll AT and the first one again at
+poll BACK:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet-asleep.sh   # dev VM, ~5 min
+# 2026-12-08, firmware 2.0b: before brightest 127, asleep brightest 0, after
+#   brightest 100; both ears turning at once: 0; PASS. Control (the wait
+#   program sent at AT instead, the old night): asleep brightest 100, FAIL.
 ```
 
 The Terrier's copy of that program, `Nabaztag_wait_terrier.vasm`
@@ -966,11 +1031,17 @@ repository's root on the dev VM, one heavy job at a time:
    page and the admin table call the rabbit "LapinLibre". That file is in the
    core: it goes out with the next grouped core deploy.
 7. The update from the rabbit's page (Karotz client 0.1.17 and later):
-   `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin`
+   `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin --mldsa-key <karotz ML-DSA PEM>`
    makes `terrier-os-<version>.ota.tar`, its manifest signed with the Karotz
-   client key: on Clara's explicit request only, as every signature.
+   client key and, in `manifest.mldsa`, with its ML-DSA-65 key (OpenBao
+   `apollo/nabaztag/karotz-signing-key-mldsa`; OpenSSL 3.5 or later): on
+   Clara's explicit request only, as every signature. From client 0.1.28 a
+   Karotz refuses a manifest without `manifest.mldsa`, and the Terrier does
+   not offer it such a package (2026-12-10). A package signed before:
+   `make-ota.py --resign out/terrier-os-<version>.ota --mldsa-key <pem>`
+   adds it and writes the `.ota.tar` again.
    Check it (`--check out/terrier-os-<version>.ota --pub` the Terrier's
-   `karotz_signing_pubkey.h`), attach the `.ota.tar` to the release, then
+   `karotz_signing_pubkey.h` `--mldsa-pub` the Terrier repository's signing_pubkey_mldsa.pem, in its karotz/src), attach the `.ota.tar` to the release, then
    on the VPS: `podman cp` it into the core container's /tmp and run
    `podman exec terrier-core python3 -m terrier.terrieros /tmp/terrier-os-<version>.ota.tar`.
    It keeps the package only if it holds as the client checks it, and makes
@@ -1322,6 +1393,28 @@ on nandsim). On the dev VM, from the repository root:
     zcat <terrier-os package>/rootfs.img.gz > /tmp/kz/rootfs.cramfs
     karotz/kernel/qemu-mini2440/boot.sh /tmp/kz
     # 2026-11-22: Linux 6.1.192, ARM920T, cramfs root, "PASS: a shell on the 6.1 kernel"
+
+### Linux 6.1 for the Karotz: the head button and PMF
+
+nabaztag #302 and #301. With the zImage and rootfs of the step above, the
+head held from power-up and released at 75 s (one edge on GPF0); the
+emulator's GPIO raises EINT0 only when the pin is in EINT mode, as the chip:
+
+    karotz/kernel/qemu-mini2440/button-proof.sh /tmp/kz
+    # 2026-12-03, main as the witness: "rabbit_button, key_enter", 0 -> 0, nohwcrypt N
+    # 2026-12-03, the fix: "PASS: the head button's interrupt (0 -> 1), PMF in software"
+
+Three presses through the driver and Terrier OS's `hotspot.sh press`
+(nabaztag #304): `<dir>` holds the zImage, the rootfs and LapinLibre's
+`hotspot.sh` with `karotz/lapinlibre/patches/` applied; the emulator taps the
+head (`MINI2440_HEAD_PRESSES`, a 5 ms bounce then three taps):
+
+    karotz/kernel/qemu-mini2440/press-proof.sh /tmp/kz
+    # 2026-12-03, 0006 with usleep (the witness): wanted, but 306 ticks in 18 s of waiting
+    # 2026-12-03, 0006 with read -t (#304): "PASS: three taps opened the setup network, 0 ticks"
+
+On the rabbit: `BUTTON_WAIT=20 sh -s < karotz/kernel/drivers-check.sh`
+(`button-irq`, `wifi-pmf`).
 
 ### Linux 6.1 for the Karotz: YAFFS1
 
@@ -1744,6 +1837,24 @@ Gengar's NAND (`bios-boot.sh`, `KERNEL=` the 6.1 zImage, `RAMDISK=` each):
 
 On the rabbit, from RAM over SSH as in step 5 (`KEY=/var/fk
 FLASH_NO_REBOOT=1`), the two ramdisks and `MD5SUMS-ramdisk` in `/var/fk`.
+
+### The flash kernel's compiler, kept in a release (2026-12-10)
+
+Alpine keeps only the newest build of a package: `gcc-arm-none-eabi`
+16.1.0 left its repository on 2026-12-10 and `karotz/kernel/Containerfile`
+no longer built; only the dev VM's cached image still could, and a build
+must not depend on the VM. The two packages' files (gcc 16.1.0, binutils
+2.45.1) are in the release `karotz-kernel-toolchain-1`, pinned by sha256 in
+the Containerfile; their libraries still come from Alpine. The proof
+rebuilds the image without cache and compares the kernel with a release's:
+
+    sh karotz/kernel/toolchain-proof.sh 4e9c5954123cc967            # from the release
+    sh karotz/kernel/toolchain-proof.sh <sha> <toolchain tarball>   # before publishing one
+    # 2026-12-10: PASS both ways, the zImage of Terrier OS 1.0.1 and 1.0.2
+
+A new compiler is a new kernel: a new tarball and release
+(`karotz-kernel-toolchain-<n>`), taken from an image that has it, then the
+kernel proven on Gengar again before a Terrier OS ships with it.
 
 ### Terrier OS 1.0.0: the key with Linux 6.1 (2026-11-26)
 
@@ -2221,6 +2332,291 @@ V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500
   minutes of Violet's wait program on 2.0b: 128 polls, one start, no
   reset. The dump has the watchdog and the brown-out reset off; what
   restarts that rabbit is not in the emulator.
+
+### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
+
+`naboot-1.2.1.8-space` = 1.2.1.8 + tweetnacl_small_consts + small_mem +
+poly_arm + shared_zero32 + aes_one_schedule + rate_tables: TweetNaCl's
+constants at the width of their values, newlib's memcpy family by hand
+(`firmware-arm/crypto/nab_mem.s`, ARM state, not slower than newlib's),
+Poly1305's block in ARM state, one table of zeros, one AES key schedule,
+ieee80211.c's rate conversions as tables. 122688 of 126976 bytes, 4288
+spare against 896. What was measured and what was left alone:
+`firmware-arm/docs/FLASH-MAP.md`, last section. A mode to test, not a
+release: it says 1.2.1.8 and has seen no rabbit.
+
+Where the flash could still come from, on any built image (newlib and
+libgcc in the link, functions smaller in ARM state, -Os file by file):
+
+```sh
+podman run --rm -i localhost/nab-firmware-build:naboot-1.2.1.8-psk sh -s < firmware-arm/tools/size-levers.sh
+```
+
+The proofs, on the dev VM. The emulator compiles C for the host: it runs
+the rewritten TweetNaCl, and neither the assembly nor the ARM-state
+function, which is what the two qemu-arm scripts are for
+(`localhost/nab-qemu`, `firmware-arm/tools/cost/Containerfile`).
+
+```sh
+cd firmware-arm/tests
+make tn-consts                                   # the step's TweetNaCl against the one it rewrites
+make aes-one                                     # aes_one_schedule: FIPS-197 both ways, then against the files it rewrites
+make rate-tables                                 # rate_tables: every mask and every rate, tables against switches
+make space-crypto                                # crypto/ as the mode compiles it, in /tmp/nab-space-crypto
+make CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts   # every suite on those (Rocky container, section 3)
+make SAN= CRYPTO=/tmp/nab-space-crypto TN_EXTRA=,tweetnacl_small_consts tls-interop-dhe
+cd ../..
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-space --remote <dev-vm> --runtime podman
+# on an ARM7TDMI model: the five functions (73,800 checks, instructions against newlib's), then a control that must fail
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+podman run --rm -e CONTROL=1 -v $PWD/firmware-arm:/fw:Z -w /fw/tests localhost/nab-qemu sh arm-mem.sh
+# the image's own tweetnacl.c, chachapoly.c, aes128.c, cmac.c and rate functions, by the release's compiler, run on the model
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=build -e TREE=/build/nabgcc \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-firmware-build:naboot-1.2.1.8-space sh arm-crypto.sh
+podman run --rm -v $PWD/firmware-arm:/fw:Z -w /fw/tests -e PHASE=run \
+    -e OUT=/fw/bin/arm-crypto localhost/nab-qemu sh arm-crypto.sh
+# the built image boots on an ARM7 model, is written by 1.2.1.8 and writes it back
+podman build -t nabaztag-flashsim firmware-arm/emulator/flashsim
+fs() { podman run --rm -v "$PWD/firmware-arm/bin:/img:z" nabaztag-flashsim "$@"; }
+fs boot /img/naboot-1.2.1.8-space/Nab.elf
+fs flash --resident /img/naboot-1.2.1.8-psk/Nab.elf --image /img/naboot-1.2.1.8-space/Nab.elf --expect BOOTS-NEW
+fs flash --resident /img/naboot-1.2.1.8-space/Nab.elf --image /img/naboot-1.2.1.8-psk/Nab.elf --expect BOOTS-NEW
+# the emulator proof, 1.2.1.8 first as the control
+bash bytecode/reproduce-served.sh https /tmp/served-https.hybrid
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/proof-space --speak-at 110 --speak Bonjour
+# an update taken in the session: emulators built with the release's SLH key, the published 1.2.1.7 as the image;
+# --speak-at 110, not section 3's 40: this runtime is bound at about 90 s, and at 40 the Terrier answers 503
+cd ../..
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-space) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/ota-space --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
+```
+
+#### The emulator as an ARM program (`Containerfile.arm`, 2026-12-15)
+
+The host emulator compiles the firmware's C for x86-64: it sees neither
+`nab_mem.s` nor `poly_block` in ARM state, and it took our crypto from
+`firmware-arm/crypto/`, not from the tree apply-mods.py patched. Two
+switches change that, both off unless asked for:
+
+- `NAB_EMU_TREE` (the Makefile; `--build-arg EMU_TREE=1` on the host
+  Containerfile; `emu-steps.py --tree <mode>` for the step list): the
+  crypto comes from the patched tree, so `shared_zero32`,
+  `aes_one_schedule` and `poly_arm` are what runs;
+- `Containerfile.arm` (Alpine): the same sources built by
+  `arm-none-eabi-gcc` for the ARM7TDMI, Thumb with interworking as the
+  image, on a static musl 1.2.5 built in the image for ARMv4T, the tree's
+  `nab_mem.s` on the link line, run under `qemu-arm`. `NAB_EMU_RUN` puts
+  `firmware-arm/emulator/tools/arm-run.sh` (qemu-arm, no core file) in front of the binary in
+  `xmpp-tls-proof.sh`.
+
+Not the release's compiler (Alpine's gcc 16.2, the image is built by
+12.2.1: `firmware-arm/tests/arm-crypto.sh` runs the image's own objects by that one),
+and musl where the image has newlib; `nab_mem.s` replaces the five
+functions in both, for the C library's own callers too.
+
+```sh
+T() { python3 firmware-arm/emulator/tools/emu-steps.py --tree $1; }
+# the witness on the host, crypto from the tree
+podman build -f firmware-arm/emulator/Containerfile -t emu-tree-1218-space \
+  --build-arg EMU_TREE=1 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# the ARM builds: 1.2.1.8 (the witness), the mode, the mode with nab_mem.s broken on purpose
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218 --build-arg MOD_STEPS=$(T naboot-1.2.1.8-psk) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-broken --build-arg BREAK_MEM=1 \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# for the update proof: the release's SLH key
+podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-1218-space-rel --build-arg SLH_PUBKEY=slh_pubkey.h \
+  --build-arg MOD_STEPS=$(T naboot-1.2.1.8-space) .
+# what is in the binary, read off the binary
+podman run --rm emu-arm-1218-space tools/arm-check.sh rabbit-vm
+#   ok    rabbit-vm: ARMv4T
+#   ok    memcpy, memmove, memset, memcmp, strchr: nab_mem.s (280 bytes, ARM state)
+#   ok    poly_block: 568 bytes, ARM state
+podman run --rm -e EXPECT_MEM=libc -e EXPECT_POLY=Thumb emu-arm-1218 tools/arm-check.sh rabbit-vm
+# the proofs, as on the host: 1.2.1.8 first, then the mode, then the broken one, which must not pass
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-space --speak-at 110 --speak Bonjour
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid \
+  --emulator emu-arm-1218-space-rel --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/arm-ota --speak-at 110 --speak Bonjour \
+  --ota ../releases/naboot-1.2.1.7-slh.signed.sim --scenario scenarios/vm/xmpp-ota.txt
+```
+
+What it gave on 2026-12-15, one run at a time under the heavy lock:
+
+| Run | Emulator | Result |
+|---|---|---|
+| witness, host, crypto from the tree | `emu-tree-1218-space` | kx hybrid, TLS 1.3 PSK, 1 challenge / 1 answer / 1 success, 1 clip |
+| witness, ARM, 1.2.1.8 (C library's memcpy, poly_block Thumb) | `emu-arm-1218` | the same lines |
+| ARM, the mode (nab_mem.s, poly_block ARM, tree crypto) | `emu-arm-1218-space` | the same lines |
+| update in the session, ARM, 1.2.1.8 then the mode | `emu-arm-1218-rel`, `-space-rel` | 126964 bytes received, `verifySig gate: signature OK`, install started, in both |
+| control, nab_mem.s broken | `emu-arm-1218-space-broken` | `vm exit 139` on both boots, 0 challenge, 0 answer: the emulator's own AES and key-wrap self-tests fail first, then it crashes |
+
+A proof takes about five and a half minutes on either build: qemu-arm
+keeps up with `--realtime`. The host emulator's scenarios still pass with
+the tree's crypto (`podman run --rm emu-tree-1218-space`: 39 PASS).
+
+Left out: the Wi-Fi-only `./rabbit` and `make check` are not built for
+ARM (only `rabbit-vm`), and the sanitizers do not exist there.
+
+#### 12 and 18 Mb/s (`rate_12_18`, mode `naboot-1.2.1.8`, 2026-12-16)
+
+Violet's `ieee80211_mask_to_rt2501rate` had no case for 12 or 18 Mb/s: a
+frame the firmware meant for either left with RT2501_RATE_1 in its
+descriptor. `rate_12_18` gives the two entries of the table their rates.
+The image is the same size (122688 bytes): against
+`naboot-1.2.1.8-space` it differs by those two bytes and the build mark
+(`cmp -l` on the two `Nab.bin`).
+
+What it changes on the air is narrow, and the proof shows it: the
+bytecode chooses per frame (`netSend`'s last argument), and Violet's sends
+ARP and every TCP segment at the lowest rate; only its UDP goes at the
+rate the signal allows. In a whole session that is one frame, the DNS
+query.
+
+```sh
+cd firmware-arm/tests && make rate-12-18        # every mask and rate: only those two change
+cd ../..
+E() { python3 firmware-arm/emulator/tools/emu-steps.py $1; }
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space --build-arg MOD_STEPS=$(E naboot-1.2.1.8-space) .
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218-space-rates --build-arg MOD_STEPS=$(E naboot-1.2.1.8) .
+cd firmware-arm/emulator
+# boot 2 with the access point at -76 dBm (18 Mb/s wanted; xmpp-tls-rate12.txt: -78, 12 Mb/s)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space --elf ../bin/naboot-1.2.1.8-space/Nab.elf --out /tmp/r18-witness \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 1 ...   FAIL expected at least 1 frame(s) at RT2501 rate 7, 0 sent (rate 0, 1 Mb/s: 195)
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode /tmp/served-https.hybrid --speak-at 110 --speak Bonjour \
+  --emulator emu-1218-space-rates --elf ../bin/naboot-1.2.1.8/Nab.elf --out /tmp/r18 \
+  --scenario scenarios/vm/xmpp-tls-rate18.txt
+#   == boot 2-confirmed: vm exit 0 ...   sent at Mb/s  1:195 ... 18:1   (vm-2-confirmed.log)
+```
+
+| Run (boot 2) | sent at Mb/s | Session |
+|---|---|---|
+| -76 dBm, witness | 1:196, 18:0 | 1 challenge / 1 answer / 1 success, 1 clip |
+| -76 dBm, `rate_12_18` | 1:195, 18:1 | the same |
+| -78 dBm, witness | 1:196, 12:0 | the same |
+| -78 dBm, `rate_12_18` | 1:195, 12:1 | the same |
+| -76 dBm, `rate_12_18`, ARM build | 1:198, 18:1 | the same |
+
+### Naboot 1.2.1.8: forward secrecy for the warren session (`psk_dhe`, `no_rsa`, 2026-12-13)
+
+`naboot-1.2.1.8-psk` = 1.2.1.7-slh + psk_dhe + no_rsa. Until now the PSK
+session offered psk_ke alone: the adoption key keyed every session, so a key
+taken later from the Terrier's base would open every recorded one. psk_dhe
+offers psk_dhe_ke alone with an X25519 key share (the code tls_certs already
+had), requires the server's share, and draws a fresh secret from the entropy
+pool for each session. no_rsa drops RSA certificates (only GitHub's release
+assets use them; the Terrier sends updates in the session): nab_rsa.c alone
+was 588 bytes. 126080 of 126976 bytes, 884 fewer than 1.2.1.7 with psk_dhe in.
+
+```sh
+cd firmware-arm/tests && make SAN= tls-interop-dhe     # OpenSSL and Python ssl, psk_ke not allowed
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.8-psk --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1218 \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8-psk) .
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image> --bytecode <served runtime> \
+  --emulator emu-1218 --elf ../bin/naboot-1.2.1.8-psk/Nab.elf --out /tmp/proof1218 --speak-at 110 --speak Bonjour
+```
+
+Cost: two X25519 per connection, 63.6 M instructions each
+(tools/cost/results-2026-11-08.txt), a few seconds on the ARM7 at boot.
+
+### Naboot 1.2.1.7: a second, post-quantum signature (`verify_slh`, 2026-12-10)
+
+`naboot-1.2.1.7-slh` = 1.2.1.6 + verify_slh: an image is flashed only if
+both its Ed25519 signature and its SLH-DSA-SHAKE-128s one (FIPS 205, pure,
+empty context) hold. `firmware-arm/crypto/nab_slh.c` (934 bytes at -Os) runs on the
+firmware's own Keccak (`nab_mlkem.c`), which feeds the watchdog. 126964 of
+126976 bytes. The `.sim` carries `-sig-<ed25519 hex>-sig-<slh hex>-sig-`:
+an older bootloader reads only the first, so one file serves both.
+
+Signing (OpenSSL 3.5 or later). The release key (2026-12-10) is in OpenBao
+`apollo/nabaztag/naboot-slh-key` (fields pem, sha256, pubkey_hex) and in the
+`release` environment as `NABOOT_SLH_KEY_PEM`: release-naboot.yml adds the
+second signature in a pinned Rocky 10 container, and `build.sh --sign` adds
+it too when `~/.nabaztag/naboot_slh_key.pem` (or `SLH_KEY`) exists.
+
+```sh
+python3 firmware-arm/signing/sign_sim.py <in.sim> -o <out.signed.sim> --slh-key <slh.pem>
+python3 firmware-arm/signing/sign_sim.py --add-slh --slh-key <slh.pem> -o <out.signed.sim> <old.signed.sim>   # an older release
+```
+
+All the older releases at once, by the CI (Actions > resign-slh, by hand,
+key of the `release` environment): `firmware-arm/releases/archive/` comes back as the
+artifact `resigned`, for a pull request; with `releases` ticked, every
+published naboot-* release whose image has Ed25519 alone gets the twice-
+signed file and a new SHA256SUMS in place. Locally, with a throwaway key
+(`openssl genpkey -algorithm SLH-DSA-SHAKE-128s`) and its header:
+
+```sh
+SLH_PUB=<test.h> firmware-arm/signing/resign-slh.sh <test.pem> /tmp/out firmware-arm/releases/archive/*.signed.sim
+# SIGNED each; an image already signed by the release key: KEEP; by another: SKIP (exit 1)
+python3 firmware-arm/signing/verify_sim.py --slh-header firmware-arm/keys/slh_pubkey.h <out.signed.sim>
+```
+
+The build takes the public key from `SLH_PUBKEY`: by default
+`firmware-arm/keys/slh_pubkey.h`, the release key; the emulator builds with
+`firmware-arm/keys/slh_pubkey.test.h` (its private half is throwaway; preflight refuses
+to sign an image that holds it). The transport: the Terrier sends the SLH signature as a
+session resource named by ` pq:N` at the end of the `FW` order, in the
+session and on the GitHub path alike (bytecode `patch_ota_pq.py`); it does
+so only to a rabbit at 1.2.1.7 or later, and refuses the update when it has
+no SLH signature for one.
+
+Proofs:
+
+```sh
+firmware-arm/tests/slh-verify.sh                         # nab_slh.c against OpenSSL 3.5, Rocky 10
+cd firmware-arm/tools/cost && podman run --rm -v $PWD:/m:Z -w /m docker.io/rockylinux/rockylinux:10 \
+  sh -c 'dnf -q -y install openssl >/dev/null && sh slh-prep.sh' && bash run.sh slh_verify   # in nab-qemu
+#   182.9 M instructions (Ed25519 over the same image: 201.0 M), the longest
+#   stretch without a watchdog tick 70 k instructions (results-2026-12-10-slh.txt)
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.7-slh --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1217-slh \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.7-slh) .
+RUNTIME=https bash bytecode/build-bytecode.sh <bootcode tree> firmware-arm/tools/mtl_comp.py /tmp/runtime-pq.hybrid
+cd firmware-arm/emulator
+tools/xmpp-tls-proof.sh --terrier <terrier image with core/naboot-slh> --bytecode /tmp/runtime-pq.hybrid \
+  --emulator emu-1217-slh --elf ../bin/naboot-1.2.1.7-slh/Nab.elf --out /tmp/slh --speak-at 110 --speak Bonjour \
+  --ota <dual.signed.sim> --scenario scenarios/vm/xmpp-ota.txt [--ota-github]
+#   vm-2-confirmed.log: "verifySig gate: signature OK", "flash writes 1"
+#   the same with an SLH signature altered: "signature refused", "flash writes 0"
+```
+
+Served since 2026-12-10 23:11 as `baseline-https.hybrid`: 08cf39b's runtime
+plus `patch_ota_pq.py` alone (`bytecode/reproduce-served.sh https`,
+7f29931d), proven with this tool in session, on the GitHub path and on
+1.2.1.6 (unchanged). main's runtime would also carry the TCP backoff
+(tcp-1124), tried on one rabbit and never served to all.
+
+### Naboot 1.2.1.6: the mesh fallback and the post-quantum adoption
+
+`naboot-1.2.1.6` = 1.2.1.5 + adoption_pq: 1.2.1.4-pq and 1.2.1.5 each had
+half (2026-12-10), and only an `A.B.C.D` tag is a release the Terrier
+offers. 125908 of 126976 bytes. The proofs of both halves, on the dev VM:
+
+```sh
+REMOTE_LOCK="-o /home/<you>/heavy.lock" firmware-arm/build.sh --mode naboot-1.2.1.6 --remote <dev-vm> --runtime podman
+podman build -f firmware-arm/emulator/Containerfile -t emu-1216 \
+  --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.6) .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/pq --emulator emu-1216 --elf ../bin/naboot-1.2.1.6/Nab.elf --terrier <image>
+tools/adoption-pq-proof.sh /tmp/pqa --emulator emu-1216 --elf ../bin/naboot-1.2.1.6/Nab.elf --addon
+cd ../..
+TAG=emu-1216 NO_BUILD=1 firmware-arm/emulator/tools/mesh-fallback-proof.sh \
+  firmware-arm/bin/naboot-1.2.1.6/Nab.elf firmware-arm/bin/naboot-1.2.1.4-pq/Nab.elf   # control: no bss_fallback
+```
 
 ### A network with several access points: the next one after a refusal (Naboot 1.2.1.5)
 

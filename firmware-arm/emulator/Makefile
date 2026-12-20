@@ -49,7 +49,7 @@ FW += $(NABGCC)/testvm/stubs/usb/usbhcore.c
 
 # The emulator itself.
 SIM  = src/sim.c src/vap.c src/vapcrypto.c src/vaph2e.c src/gw.c src/phone.c
-SIM += stubs/console.c stubs/delay.c stubs/hcdmem.c stubs/uart.c stubs/hw.c
+SIM += stubs/console.c stubs/delay.c stubs/hcdmem.c stubs/uart.c stubs/hw.c stubs/zero32.c
 
 # The Metal VM and the hardware it expects, for the full-rabbit target.
 VM  = $(NABGCC)/src/vm/vinterp.c
@@ -66,10 +66,27 @@ VM += $(NABGCC)/testvm/stubs/hal/spi.c
 # The bootloader bytecode calls verifySig before it flashes anything, so a
 # VM pointed at boot.0.0.0.13 needs the opcode's implementation. Harmless
 # when the step list leaves verifySig out: nothing then references them.
+ifneq ($(wildcard $(NABGCC)/src/crypto/nab_slh.c),)
+# verify_slh (2026-12-10): the tree's nab_sig.c, which the step makes ask
+# for SLH-DSA after Ed25519, and the check itself, on the tree's Keccak.
+VM += $(NABGCC)/src/crypto/nab_sig.c $(NABGCC)/src/crypto/nab_slh.c
+obj/vm_main.o: CFLAGS += -DNAB_VERIFY_SLH
+else
 VM += ../crypto/nab_sig.c
+endif
 # The adoption opcodes (kxBegin, kxFinish, kxUse), for a VM running the
 # bootloader of a mode with adoption_kx; the Containerfile's step list has it.
 VM += ../crypto/nab_kx.c ../crypto/nab_kx_vm.c
+# adoption_pq (2026-12-04): kxEncap's ML-KEM-768 encapsulation, when the step
+# list has it (the tree then holds nab_mlkem.c); nab_kx and nab_kx_vm take
+# the hybrid derivation with it, as the firmware's Makefile gives them.
+ifneq ($(wildcard $(NABGCC)/src/net/nab_mlkem.c),)
+VM += ../crypto/nab_mlkem.c
+CRYPTO_H += obj/include/net/nab_mlkem.h
+obj/nab_mlkem.o obj/nab_kx.o obj/nab_kx_vm.o obj/nab_tls_vm.o: CFLAGS += -DNAB_KX_PQ -I../vendor/mlkem-native -I../crypto/mlk-host
+obj/vm_main.o: CFLAGS += -DNAB_KX_PQ
+PQ_WRAP = -Wl,--wrap=nab_mlkem_encaps
+endif
 # resetInfo (crash_report) reads the reset counters; see stubs/counters.c.
 VM += stubs/counters.c
 # TLS on the XMPP connection (tlsStart..tlsClose), for a VM running a
@@ -126,6 +143,18 @@ VM += $(TWEETNACL)
 VM += obj/dumpbc.c
 VM += src/vm_main.c
 
+# NAB_EMU_TREE (2026-12-15): our crypto from the tree apply-mods.py patched,
+# where the tree has the file, and no longer from ../crypto. Steps that
+# rewrite those files (shared_zero32, aes_one_schedule, poly_arm) are then
+# what runs, as in the image. Off by default: the images of the modes
+# proven before it build as they did. Containerfile's EMU_TREE and
+# Containerfile.arm set it; emu-steps.py --tree lists the steps.
+ifdef NAB_EMU_TREE
+tree_src = $(firstword $(wildcard $(NABGCC)/src/net/$(notdir $(1)) $(NABGCC)/src/crypto/$(notdir $(1))) $(1))
+FW := $(foreach s,$(FW),$(if $(filter ../crypto/%,$(s)),$(call tree_src,$(s)),$(s)))
+VM := $(foreach s,$(VM),$(if $(filter ../crypto/%,$(s)),$(call tree_src,$(s)),$(s)))
+endif
+
 SRC = $(FW) $(SIM) src/wifi_main.c $(VM)
 OBJ = $(addprefix obj/,$(notdir $(SRC:.c=.o)))
 
@@ -150,6 +179,33 @@ CFLAGS += -DNAB_TLS_CHACHA_ONLY
 endif
 
 SAN ?=
+
+# NAB_EMU_ARM (2026-12-15, Containerfile.arm): the emulator itself as an
+# ARMv4T program, to run under qemu-arm. Thumb with interworking as the
+# image is compiled, a static musl built for the ARM7TDMI underneath, and
+# the tree's sys/asm/nab_mem.s on the link line when small_mem put it
+# there: memcpy, memmove, memset, memcmp and strchr are then the assembly
+# for every caller, the C library included, and poly_block is the ARM-state
+# function poly_arm asks for. A host build sees neither.
+ifdef NAB_EMU_ARM
+MUSL ?= /opt/musl-armv4t
+ARM_CPU = -mcpu=arm7tdmi -mthumb-interwork
+CC = arm-none-eabi-gcc
+CFLAGS += $(ARM_CPU) -mthumb -nostdinc -isystem $(MUSL)/include \
+          -isystem $(shell arm-none-eabi-gcc -print-file-name=include)
+LINK = $(CC) $(ARM_CPU) -nostdlib -static -Wl,--no-warn-execstack
+LINK_PRE = $(MUSL)/lib/crt1.o $(MUSL)/lib/crti.o
+LINK_POST = -Wl,--start-group $(MUSL)/lib/libc.a $(shell arm-none-eabi-gcc $(ARM_CPU) -print-libgcc-file-name) -Wl,--end-group $(MUSL)/lib/crtn.o
+ifneq ($(wildcard $(NABGCC)/sys/asm/nab_mem.s),)
+ARM_ASM = obj/nab_mem.o
+obj/nab_mem.o: $(NABGCC)/sys/asm/nab_mem.s obj/.tree-stamp
+	@mkdir -p obj
+	$(CC) $(ARM_CPU) -x assembler-with-cpp -c $< -o $@
+endif
+else
+LINK = $(CC) $(SAN)
+LINK_POST = -lm
+endif
 
 # No VPATH, and that is deliberate. A nabgcc tree contains two files called
 # rt2501usb_buffer.c and two called usbhcore.c: the real driver under src/usb,
@@ -179,8 +235,8 @@ $(foreach s,$(SRC),$(eval $(call emulator_compile,$(s))))
 WIFI_OBJ = $(addprefix obj/,$(notdir $(FW:.c=.o) $(SIM:.c=.o))) obj/wifi_main.o
 VM_OBJ   = $(addprefix obj/,$(notdir $(FW:.c=.o) $(SIM:.c=.o) $(VM:.c=.o)))
 
-$(TARGET): $(WIFI_OBJ)
-	$(CC) $(SAN) -o $@ $(WIFI_OBJ) -lm
+$(TARGET): $(WIFI_OBJ) $(ARM_ASM)
+	$(LINK) -o $@ $(LINK_PRE) $(WIFI_OBJ) $(ARM_ASM) $(LINK_POST)
 
 # The signature gate is watched from vm_main.c through a linker wrap, so the
 # heap and (--crypto-time) the crypto's cost on the rabbit are in the transcript;
@@ -188,7 +244,7 @@ $(TARGET): $(WIFI_OBJ)
 # the firmware's own sources. GNU ld only; macOS's linker has no --wrap and
 # the wrapper then simply goes unused.
 ifeq ($(shell uname -s),Linux)
-VM_LDFLAGS = -Wl,--wrap=nab_verify_sig -Wl,--wrap=crypto_scalarmult_curve25519_tweet
+VM_LDFLAGS = -Wl,--wrap=nab_verify_sig -Wl,--wrap=crypto_scalarmult_curve25519_tweet $(PQ_WRAP)
 # Only when nab_ecdsa.c is linked: a step list without the https steps (the
 # emulator image's default) failed to link on the wrapper (2026-11-14).
 ifdef HAS_ECDSA
@@ -196,8 +252,14 @@ VM_LDFLAGS += -Wl,--wrap=nab_ecdsa_verify
 endif
 endif
 
-$(VM_TARGET): $(VM_OBJ)
-	$(CC) $(SAN) $(VM_LDFLAGS) -o $@ $(VM_OBJ) -lm
+$(VM_TARGET): $(VM_OBJ) $(ARM_ASM)
+	$(LINK) $(VM_LDFLAGS) -o $@ $(LINK_PRE) $(VM_OBJ) $(ARM_ASM) $(LINK_POST)
+
+# What the ARM build is for, read off the binary and not off the flags:
+# the five functions are nab_mem.s's (280 bytes, ARM state), poly_block is
+# in ARM state, and the file is an ARMv4T program.
+arm-check: $(VM_TARGET)
+	@tools/arm-check.sh $(VM_TARGET)
 
 # The bytecode as a C array. Regenerated whenever the image changes *or the
 # path does*: the stamp holds the last BYTECODE compiled in, because without
@@ -271,4 +333,4 @@ asan:
 clean:
 	rm -rf obj $(TARGET) $(VM_TARGET)
 
-.PHONY: all vm check asan clean FORCE
+.PHONY: all vm check asan clean arm-check FORCE

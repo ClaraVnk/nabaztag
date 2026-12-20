@@ -330,6 +330,18 @@ int nab_tls_overflow(void)
 
 /* --- ClientHello ------------------------------------------------------------ */
 
+#ifdef NAB_TLS_PSK_DHE
+#ifndef NAB_TLS_CERTS
+#error "psk_dhe needs tls_certs: its X25519 and key_share code"
+#endif
+/* psk_dhe (2026-12-13): the X25519 secret of the next PSK handshake, set by
+   the caller from the entropy pool just before nab_tls_start, which takes
+   it and wipes it here. With psk_ke alone, the adoption key decrypted every
+   recorded session, microphone included; with psk_dhe_ke a key taken from
+   the Terrier's base later opens none of them. */
+uint8_t nab_tls_dhe_secret[32];
+#endif
+
 int nab_tls_start(const uint8_t psk[NAB_TLS_PSK],
                   const uint8_t *identity, uint32_t idlen,
                   const uint8_t random[32], uint8_t *out, uint32_t cap)
@@ -345,6 +357,9 @@ int nab_tls_start(const uint8_t psk[NAB_TLS_PSK],
   if (idlen == 0 || idlen > 32) return 0;
   /* 4 header + 2 + 32 + 1 + 4 + 2 + extensions (7 + 6 + 5 + (4 + 2 + 2 + idlen + 4 + 2 + 1 + 32)) */
   n = 5 + 4 + 2 + 32 + 1 + 4 + 2 + 2 + 7 + 6 + 5 + 4 + 2 + 2 + idlen + 4 + 2 + 1 + 32;
+#ifdef NAB_TLS_PSK_DHE
+  n += 8 + 42;                                    /* supported_groups, key_share */
+#endif
   if (cap < n) return 0;
 
   /* 7.1: Early Secret and the binder key, before the message exists. */
@@ -367,8 +382,23 @@ int nab_tls_start(const uint8_t psk[NAB_TLS_PSK],
   ext = m + 47;
   /* supported_versions (4.2.1): TLS 1.3 only */
   put16(ext, 0x002b); put16(ext + 2, 3); ext[4] = 2; ext[5] = 3; ext[6] = 4; ext += 7;
+#ifdef NAB_TLS_PSK_DHE
+  /* psk_key_exchange_modes (4.2.9): psk_dhe_ke alone, so no server can
+     fall back to psk_ke; then supported_groups and our X25519 key_share. */
+  put16(ext, 0x002d); put16(ext + 2, 2); ext[4] = 1; ext[5] = 1; ext += 6;
+  put16(ext, 0x000a); put16(ext + 2, 4); put16(ext + 4, 2); put16(ext + 6, 0x001d); ext += 8;
+  put16(ext, 0x0033); put16(ext + 2, 38); put16(ext + 4, 36); put16(ext + 6, 0x001d); put16(ext + 8, 32);
+  {
+    static const uint8_t nine[32] = {9};
+    memcpy(T.eph, nab_tls_dhe_secret, 32);
+    memset(nab_tls_dhe_secret, 0, sizeof nab_tls_dhe_secret);
+    crypto_scalarmult_curve25519_tweet(ext + 10, T.eph, nine);
+  }
+  ext += 42;
+#else
   /* psk_key_exchange_modes (4.2.9): psk_ke */
   put16(ext, 0x002d); put16(ext + 2, 2); ext[4] = 1; ext[5] = 0; ext += 6;
+#endif
   /* max_fragment_length (RFC 6066 4): 2^12 */
   put16(ext, 0x0001); put16(ext + 2, 1); ext[4] = 4; ext += 5;
   /* pre_shared_key (4.2.11), last */
@@ -403,6 +433,9 @@ static int on_server_hello(const uint8_t *m, uint32_t n)
 {
   static const uint8_t hrr[8] = { 0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11 };
   uint32_t p, extlen, saw_version = 0, saw_psk = 0;
+#ifdef NAB_TLS_PSK_DHE
+  uint32_t saw_share = 0;
+#endif
   uint8_t derived[32], ikm[32];
   if (T.srv_keys) return fail(A_UNEXPECTED_MESSAGE);
   /* legacy_version, random, session id echo (empty, as ours), suite, compression */
@@ -436,13 +469,20 @@ static int on_server_hello(const uint8_t *m, uint32_t n)
       if (len != 2 || m[p] != 3 || m[p + 1] != 4) return fail(A_PROTOCOL_VERSION);
       saw_version = 1;
 #ifdef NAB_TLS_CERTS
-    } else if (type == 0x0033 && T.certs) {       /* key_share: X25519, 32 bytes (4.2.8) */
+    } else if (type == 0x0033
+#ifndef NAB_TLS_PSK_DHE
+               && T.certs
+#endif
+               ) {                                /* key_share: X25519, 32 bytes (4.2.8) */
       static const uint8_t zero[32] = {0};
       if (len != 36 || get16(m + p) != 0x001d || get16(m + p + 2) != 32)
         return fail(A_ILLEGAL_PARAMETER);
       crypto_scalarmult_curve25519_tweet(ikm, T.eph, m + p + 4);
       memset(T.eph, 0, sizeof T.eph);
       if (ct_eq(ikm, zero, 32)) return fail(A_ILLEGAL_PARAMETER);   /* a low-order point */
+#ifdef NAB_TLS_PSK_DHE
+      if (!T.certs) saw_share = 1; else
+#endif
       saw_psk = 1;                                /* the key exchange this mode needs */
 #endif
     } else if (type == 0x0029
@@ -460,6 +500,9 @@ static int on_server_hello(const uint8_t *m, uint32_t n)
     p += len; extlen -= len;
   }
   if (extlen || !saw_version || !saw_psk) return fail(A_ILLEGAL_PARAMETER);
+#ifdef NAB_TLS_PSK_DHE
+  if (!T.certs && !saw_share) return fail(A_ILLEGAL_PARAMETER);   /* psk_ke: refused */
+#endif
 
   /* 7.1: Handshake Secret = HKDF-Extract(Derive-Secret(Early, "derived",
      ""), 0^32) -- no (EC)DHE, so the IKM is a hash length of zeros -- then
