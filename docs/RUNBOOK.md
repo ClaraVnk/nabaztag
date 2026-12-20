@@ -117,6 +117,7 @@ By hand, as before:
 make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
 make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
+make -C firmware-arm/tests kx-commit    # adoption v3 (kx_commit): the commitment, both nonces, against OpenSSL
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
 make -C firmware-arm/tests SAN= tls-interop-dhe # psk_dhe_ke with an X25519 share; the Python half needs Python 3.13 (python:3.13-alpine with gcc musl-dev make openssl binutils)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
@@ -415,6 +416,29 @@ tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4
 The add-on's own suite holds the same exchange to OpenSSL's ML-KEM-768 and
 the firmware's vectors: `cd nabaztag-violet && python3 -m unittest discover
 -s tests` (Python 3.13 for TLS; the CI's addon.yml runs it).
+
+### Adoption v3: commit-then-reveal (`kx_commit`, 2026-12-20)
+
+The colours a party in the middle can no longer match
+(docs/ADOPTION-KEY.md "Adoption v3"). The attack on v2 and on v3, the C
+against OpenSSL, then the image in the emulator, with its control:
+
+```sh
+python3 firmware-arm/tools/kx-grind.py      # v2: matched every time (~32,768 encapsulations); v3: no match
+make -C firmware-arm/tests kx-commit        # nab_kx_derive_commit + the VM flow, the Terrier's vector
+./build.sh --mode naboot-1.2.1.8 --remote <dev-vm> --runtime podman
+podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8) \
+  -t emu-kx3 -f firmware-arm/emulator/Containerfile .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/kx3 --emulator emu-kx3 --elf ../bin/naboot-1.2.1.8/Nab.elf \
+  --modes "commit badreveal v2only on off" --v3 [--terrier <image of core/kx-commit>] [--addon]
+#   PASS commit: kept, the belly shows the warren's colours, the exchange was v3
+#   PASS badreveal, v2only, on, off: no key kept by the rabbit
+#   PASS terrier / addon: adoption v3, committed, same key and colours; renewals unchanged
+# the control: the same run on main's image and emulator (--modes "on v2only" --v3)
+# FAILs: main keeps the key a warren answered without a commitment (2026-12-20:
+# "FAIL on: a key was kept", "FAIL v2only: a key was kept"). Size: 123,884 bytes (+640).
+```
 
 The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case
 `naboot_encaps` (size, instructions, the longest stretch between two

@@ -150,6 +150,39 @@ def derive_hybrid(priv: bytes, peer_pub: bytes, rabbit_pub: bytes, warren_pub: b
     return okm[:32], [(bits >> (3 * (LEDS - 1 - i))) & 7 for i in range(LEDS)]
 
 
+# Adoption v3 (Naboot kx_commit, 2026-12-20, as Le Terrier): in v2 a party
+# in the middle reads the rabbit's ciphertext, then grinds the one it sends
+# us until our colours are the rabbit's (32,768 encapsulations on average).
+# We commit to a nonce before the rabbit sends its own with the ciphertext,
+# reveal it in the answer, and both nonces go into the info: one try in
+# 32,768 again. firmware-arm/docs/ADOPTION-KEY.md, "Adoption v3".
+COMMIT_SALT = b"nabaztag adoption v3"
+COMMIT_LABEL = b"nabkx3 commit"
+NONCE_LEN = 32
+
+
+def commitment(nonce: bytes) -> bytes:
+    """What the warren sends before the rabbit's nonce: SHA-256 of its own."""
+    return hashlib.sha256(COMMIT_LABEL + nonce).digest()
+
+
+def derive_commit(priv: bytes, peer_pub: bytes, rabbit_pub: bytes, warren_pub: bytes,
+                  mlkem_secret: bytes, ek: bytes, ct: bytes, rabbit_nonce: bytes,
+                  warren_nonce: bytes) -> tuple[bytes, list[int]]:
+    """derive_hybrid with the rabbit's then the warren's nonce in the info."""
+    shared = x25519(priv, peer_pub)
+    if not any(shared):
+        raise LowOrderPoint("the peer's public key is a low-order point")
+    if len(mlkem_secret) != 32 or len(rabbit_nonce) != NONCE_LEN or len(warren_nonce) != NONCE_LEN:
+        raise ValueError("the ML-KEM secret and the nonces are 32 bytes")
+    info = (b"nabkx3" + rabbit_pub + warren_pub
+            + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest()
+            + rabbit_nonce + warren_nonce)
+    okm = hkdf(36, COMMIT_SALT, shared + mlkem_secret, info)
+    bits = (okm[32] << 8) | okm[33]
+    return okm[:32], [(bits >> (3 * (LEDS - 1 - i))) & 7 for i in range(LEDS)]
+
+
 def derive_rekey(old_key: bytes, mlkem_secret: bytes, ek: bytes, ct: bytes) -> bytes:
     """A rabbit adopted with X25519 alone renews its key (kxRenew): the old
     key, which authenticates the request, hashed with an ML-KEM-768 secret.

@@ -87,6 +87,11 @@ obj/nab_mlkem.o obj/nab_kx.o obj/nab_kx_vm.o obj/nab_tls_vm.o: CFLAGS += -DNAB_K
 obj/vm_main.o: CFLAGS += -DNAB_KX_PQ
 PQ_WRAP = -Wl,--wrap=nab_mlkem_encaps
 endif
+# kx_commit (2026-12-20): adoption v3's commit-then-reveal, when the tree's
+# Makefile was given it, as the firmware's objects are.
+ifneq ($(shell grep -s -l NAB_KX_COMMIT $(NABGCC)/Makefile),)
+obj/nab_kx.o obj/nab_kx_vm.o: CFLAGS += -DNAB_KX_COMMIT
+endif
 # resetInfo (crash_report) reads the reset counters; see stubs/counters.c.
 VM += stubs/counters.c
 # TLS on the XMPP connection (tlsStart..tlsClose), for a VM running a
