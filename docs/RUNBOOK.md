@@ -1326,6 +1326,19 @@ network open, DHCP, "Starting...". The first join carried no traffic until
 the dongle was plugged in again. The native firmware must keep Violet's
 configuration pages, or save and restore them, before it is tried again.
 
+### A Nabaztag v1 on a WPA2/WPA3 network: the ESP32-C3 relay
+
+`firmware-arm/v1-relay/` (README.md there). Nothing flashed in the rabbit:
+an ESP32-C3 SuperMini beside it joins the house network and offers the
+rabbit a cell of its own, which reaches the Terrier and nothing else.
+
+    sh firmware-arm/v1-relay/test/run.sh     # the rules on the host, and their control
+    sh firmware-arm/v1-relay/build.sh        # the image (dev VM), with the hook check
+    sh firmware-arm/v1-relay/flash.sh        # by USB; then on its port: wifi SSID PASSWORD
+    sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU)
+
+Then the rabbit's setup page (above): network `terrier-XXXX`, open.
+
 ### A Nabaztag v1's serial log on a Raspberry Pi
 
 `firmware-arm/v1-serial/` (README there): two jumpers from the v1's header J3
