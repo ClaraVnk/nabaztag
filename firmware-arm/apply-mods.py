@@ -10169,6 +10169,18 @@ def patch_boot_https(root: Path) -> None:
          "\tlet cuturl url ->[host port path] in\n"
          "\tlet if port==80 && !strcmp host BOOT_HTTPS_HOST then BOOT_HTTPS_PORT else port -> port in\t// boot_https",
          "httprequest's cuturl"),
+        # The pinned host never through the proxy: the proxy's port is not
+        # 443, so its requests (kx.jsp, bc.jsp) took the plain path, in clear
+        # to whoever set the proxy (review, 2026-12-20).
+        ("\tlet if confGetProxy then strcatlist \"http://\"::host::\":\"::(itoa port)::path::nil else path -> path in\n",
+         "\tlet confGetProxy && strcmp host BOOT_HTTPS_HOST -> proxied in\t// boot_https\n"
+         "\tlet if proxied then strcatlist \"http://\"::host::\":\"::(itoa port)::path::nil else path -> path in\n",
+         "httprequest's proxy path"),
+        ("\tlet if confGetProxy then webip confGetProxyip else host -> host in\n"
+         "\tlet if confGetProxy then confGetProxyport else port -> port in\n",
+         "\tlet if proxied then webip confGetProxyip else host -> host in\n"
+         "\tlet if proxied then confGetProxyport else port -> port in\n",
+         "httprequest's proxy host and port"),
     ):
         if t.count(old) != 1:
             sys.exit(f"FAIL {q}: expected one {what}, found {t.count(old)}")
@@ -10354,6 +10366,13 @@ def patch_owner_unlock(root: Path) -> None:
         sys.exit(f"FAIL {q}: the signed-image guard is not there once")
     t = t.replace(a, "              &&(nab_fw_verified((const unsigned char*)VSTARTBIN(firmware),VSIZEBIN(firmware))\n"
                      "                 ||(nab_boot_button&&push_button_value()))   /* owner_unlock */\n", 1)
+    # The unlock is the boot's only: the bytecode the boot starts (the
+    # runtime, after a set-up with the head held) must not flash an unsigned
+    # image at a press of the head (review, 2026-12-20).
+    a = "          loaderInit(q);\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: OPbytecode's loaderInit not found once")
+    t = t.replace(a, a + "          nab_boot_button=0;   /* owner_unlock: the boot's only */\n", 1)
     t = t.replace("#include <string.h>\n", "#include <string.h>\nextern uint8_t nab_boot_button;\n"
                   "extern uint8_t push_button_value(void);\n", 1)
     write_flat(q, t, nl)
@@ -11100,7 +11119,11 @@ def patch_config_presence(root: Path) -> None:
         "fun newserver args=\n"
         "\tif args==nil then 0\n"
         "\telse let hd args->[n v] in\n"
-        f"\tif n=='a' && (strcmp v {offered}) then 1 else newserver tl args;;\n"
+        f"\tif n=='a' && (strcmp v {offered}) then 1\n"
+        # A proxy switched on is a new server too: every request, the key
+        # exchange's included, went to it in clear (review, 2026-12-20).
+        "\telse let strget v 0 -> c in if n=='c' && c!=nil && c!='0' then 1\n"
+        "\telse newserver tl args;;\n"
         "fun needhead args= if newserver args then (if headarmed then 0 else 1) else 0;;\n"
         + at), 1)
     # The config-mode branch of `loop`, as strip_factory_test leaves it: the
