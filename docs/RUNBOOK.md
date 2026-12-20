@@ -1370,6 +1370,30 @@ A build not released yet is the update when its key's directory is mounted
 on `/key` (`podman run --rm -v ~/lapinlibre-work/usbkey:/key:ro,Z
 karotz-ota-live`): the rabbit runs the released image and updates to it.
 
+`OTA_STAGE=boot` is the update as the client stages it from 0.1.30 (patch
+0012, Terrier OS review 2026-12-20): with the whole system running, phase 1
+puts the package in place, adds init's first line for its
+`boot-install.sh`, marks it `staged` and reboots; the next start installs it
+from that line, before `startup.sh`; the boot after runs phase 2. The package
+is put in place once everything runs, in both modes, as the client
+downloads it: a client from 0.1.19 removes a package it finds at its start.
+`--build-arg TOS=1.0.2 --build-arg TOS_SHA=<its sha256>` runs 1.0.2 as the
+rabbit's system before the update.
+
+    podman build -t karotz-ota-live --build-arg TOS=1.0.2 --build-arg TOS_SHA=d7433845e5962dfd633616cc52141ad25badd68958d3225efa82bb2e70d36df2 \
+      -f firmware-arm/emulator/karotz/ota-live/Containerfile .
+    podman run --rm -e OTA_STAGE=boot -v <key built with patch 0012>:/key:ro,Z karotz-ota-live
+    # 2026-12-20, from 1.0.2 to a build with 0001-0012: staged while the client
+    #   and the controller ran; "boot-install: installing build 9195b29d1100dae1
+    #   at the start (try 1 of 2); daemons running: []"; the next start's linuxrc
+    #   "build ... already runs"; the eleven checks of phase 2 and "the install ran
+    #   at the start, no daemon running", "init's line is gone", "no second try
+    #   armed": 17 LIVE-PASS, no LIVE-FAIL. The control, the same run without
+    #   OTA_STAGE: the install runs beside the client and the controller (LIVE-PS).
+
+The kernel goes without BFQ: Alpine 3.25's arm-none-eabi-gcc 16.2 dies on
+the BFQ scheduler (internal compiler error, 2026-12-20).
+
 ### Linux 6.1 for the Karotz: the size
 
 Step 1 of `docs/TERRIER-OS-KERNEL.md`: does a useful 6.1 fit the Karotz's
@@ -2051,6 +2075,24 @@ proofs, all without a rabbit:
     # 2026-12-20: test-patches "11 patches apply to 1a643b9"; the four PASS; without
     # 0008, 0010 or 0011 their test FAILs. (Behind a git config that rewrites https to ssh:
     # GIT_CONFIG_GLOBAL=/dev/null in front.)
+    karotz/lapinlibre/test-boot-install.sh      # patch 0012, the key's boot-install.sh
+    # 2026-12-20: "PASS: staged -> installed once, init's line out, the table kept; a stop at
+    # the checks is not retried; a stop after the flash is retried once by linuxrc; a stick or
+    # nothing staged installs nothing"; without 0012 "FAIL: the key has no boot-install.sh"
+    karotz/lapinlibre/test-flash-order.sh       # what a power cut leaves, in both write orders
+    # 2026-12-20: 6 of 8 cuts dead in both orders (1.0.x->1.0.y); 7 against 6 for 0.x->1.0;
+    # 0011's stop leaves old+old only in the shipped order: the order stays (patches/README.md)
+
+The whole image with the patches, on the dev VM (`LL_WORK_DIR` a copy of the
+last build's, so only what changed is rebuilt):
+
+    LL_WORK_DIR=$HOME/<copy> sh karotz/lapinlibre/build.sh
+    # 2026-12-20, 0001-0011 (main after #333): BUILD-OK; multimedia-daemon (patch
+    #   0010's C change) carries /usr/etc/conf/mpd_admin_password; llvm-readelf -A:
+    #   the 60 ELF files of /usr/karotz/bin and /usr/bin all "ARM v4T". Installed by
+    #   ota-live from 1.0.2 (the install beside everything, as today): 13 LIVE-PASS,
+    #   its root filesystem booted with the daemons, the controller and the client.
+    #   0001-0012: the key carries boot-install.sh; ota-live OTA_STAGE=boot (its section).
 
 The second is the measure behind patch 0001: BusyBox inetd refuses the
 connection past its count and pauses the service for ten minutes, and the

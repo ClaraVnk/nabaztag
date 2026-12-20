@@ -16,6 +16,11 @@
 #   podman run --rm karotz-ota-live
 #   podman run --rm -v <a built key dir>:/key:ro,Z karotz-ota-live   # a build not released yet:
 #       the rabbit runs the released image, and updates to that key's build
+#   podman run --rm -e OTA_STAGE=boot -v <key with boot-install.sh>:/key:ro,Z karotz-ota-live
+#       the update as the client stages it from 0.1.30 (patch 0012): staged while
+#       everything runs, installed by init's first line at the next start
+#   --build-arg TOS=1.0.2 --build-arg TOS_SHA=<its .sha256>: another released image
+#       as the rabbit's system before the update
 FROM docker.io/library/alpine:3.25 AS kernel
 RUN apk add --no-cache build-base gcc-arm-none-eabi binutils-arm-none-eabi \
         bc bison flex perl xz openssl-dev elfutils-dev linux-headers
