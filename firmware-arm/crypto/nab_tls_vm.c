@@ -18,6 +18,7 @@
 extern uint8_t nab_kx_key[NAB_KX_KEY];
 extern uint8_t nab_kx_key_set;
 extern void ieee80211_rng_bytes(uint8_t *out, uint32_t len);
+extern int ieee80211_rng_key_bytes(uint8_t *out, uint32_t len);
 
 /** -1 without a key; otherwise nab_tls_state. */
 int nab_tls_vm_state(void)
@@ -42,6 +43,28 @@ int nab_tls_vm_start(const uint8_t *identity, uint32_t idlen, uint8_t *out, uint
   if (!nab_kx_key_set) return 0;
   nab_tls_psk(psk, nab_kx_key);
   ieee80211_rng_bytes(rnd, sizeof rnd);
+#ifdef NAB_TLS_PSK_DHE
+  /* The ephemeral secret is a secret: a key draw once the pool is ready
+     (it was ungated, review 2026-12-20); before that, ungated -- the PSK
+     still authenticates, only forward secrecy is weaker on that boot. */
+  if (!ieee80211_rng_key_bytes(nab_tls_dhe_secret, sizeof nab_tls_dhe_secret))
+    ieee80211_rng_bytes(nab_tls_dhe_secret, sizeof nab_tls_dhe_secret);
+#endif
+#ifdef NAB_KX_PQ
+  /* adoption_pq: a key renewed with ML-KEM is named "<mac>.pq", so the
+     Terrier, which keeps both until then, knows which this rabbit holds. */
+  {
+    extern uint8_t nab_kx_pq;
+    uint8_t id[64];
+    if (nab_kx_pq && idlen + 3 <= sizeof id) {
+      memcpy(id, identity, idlen);
+      memcpy(id + idlen, ".pq", 3);
+      n = nab_tls_start(psk, id, idlen + 3, rnd, out, cap);
+      memset(psk, 0, sizeof psk);
+      return n;
+    }
+  }
+#endif
   n = nab_tls_start(psk, identity, idlen, rnd, out, cap);
   memset(psk, 0, sizeof psk);
   return n;

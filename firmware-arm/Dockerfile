@@ -2,26 +2,47 @@
 # Target SoC: OKI ML67Q4051 (ARM7TDMI). Output: firmware0.0.0.13.sim ready to
 # upload via the rabbit's config-mode page (no opening required).
 
-# Debian, the one exception to the Alpine-or-Rocky rule, and pinned by digest:
-# this image is the compiler of every signed release. bookworm's gcc 12.2 and
-# newlib 3.3 are what `releases/README.md` rebuilds byte-identically from;
-# Rocky 10 ships gcc 14.1 and newlib 4.5 (measured 2026-11-12), which make
-# another binary, in a flash with 3.4 KB to spare. Nothing here runs in
-# production -- only the signed image leaves. A toolchain change is a firmware
-# change: done by hand, measured for size, proven in the emulator.
-FROM docker.io/library/debian:bookworm@sha256:366a6da5efcceffbaa19c560a101b97b87a1a9664eeeac8bc3d24395ddbf14f3
+# Rocky 9 and Arm's own GNU Toolchain 12.2.Rel1 (2026-12-20; Debian before,
+# the one exception to the Alpine-or-Rocky rule). This image is the compiler
+# of every signed release, so it had to give the same binary: Debian
+# bookworm's gcc-arm-none-eabi is a rebuild of that same Arm 12.2.rel1
+# source, and Rocky's own gcc 11/14 or Alpine's 12.2.0 are not (Alpine: other
+# code for __aeabi_lmul, 1709 bytes differ). With Arm's tarball the C code
+# comes out identical; libgcc differs in one way, Arm built it with
+# -ffunction-sections, so __muldi3 sat in .text.__muldi3 and was placed after
+# the other libgcc members, moving everything behind it -- renamed back to
+# .text below. What remains is the order of the 22 ARM/Thumb veneers the
+# linker emits (Debian's libgcc objects carry debug sections, which change
+# the input-section numbers bfd names its stubs by): every function at the
+# same address, the same instructions to the same targets, 829 bytes of
+# branch offsets and veneers in another order. tools/cmp-builds.sh shows it
+# on two Nab.elf. Releases built before this change rebuild byte-identically
+# with the Debian image of their commit (git show <commit>:firmware-arm/Dockerfile).
+# Nothing here runs in production -- only the signed image leaves. A
+# toolchain change is a firmware change: done by hand, measured for size,
+# proven in the emulator.
+FROM quay.io/rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
 
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      gcc-arm-none-eabi \
-      libnewlib-arm-none-eabi \
-      build-essential \
-      g++-multilib \
-      php-cli \
-      python3 \
-      git \
-      ca-certificates \
-      make \
- && rm -rf /var/lib/apt/lists/*
+# The 32-bit C and C++ libraries build mtl_linux (-m32); Python 3.11 because
+# apply-mods.py needs 3.10+ (Rocky 9's python3 is 3.9).
+RUN dnf -y install --setopt=install_weak_deps=False \
+      gcc gcc-c++ make glibc-devel.i686 libstdc++-devel.x86_64 libstdc++-devel.i686 \
+      php-cli python3.11 git xz \
+ && ln -s /usr/bin/python3.11 /usr/local/bin/python3 \
+ && dnf clean all && rm -rf /var/cache/dnf
+
+# The checksum is Arm's (the .sha256asc next to the tarball).
+ARG ARM_TC=arm-gnu-toolchain-12.2.rel1-x86_64-arm-none-eabi
+ARG ARM_TC_SHA256=84be93d0f9e96a15addd490b6e237f588c641c8afdf90e7610a628007fc96867
+RUN curl -sSLf -o /tmp/tc.tar.xz https://developer.arm.com/-/media/Files/downloads/gnu/12.2.rel1/binrel/$ARM_TC.tar.xz \
+ && echo "$ARM_TC_SHA256  /tmp/tc.tar.xz" | sha256sum -c - \
+ && tar -xJf /tmp/tc.tar.xz -C /opt && rm /tmp/tc.tar.xz
+ENV PATH=/opt/$ARM_TC/bin:$PATH
+# __muldi3 back in .text, where Debian's libgcc has it (see above).
+RUN L=$(arm-none-eabi-gcc -print-libgcc-file-name) && cd /tmp \
+ && arm-none-eabi-ar x "$L" _muldi3.o \
+ && arm-none-eabi-objcopy --rename-section .text.__muldi3=.text _muldi3.o \
+ && arm-none-eabi-ar r "$L" _muldi3.o && rm _muldi3.o
 
 ARG NABGCC_COMMIT=2c05b53fe4b17506cfff6570b9f1624ff7c2cdc3
 ARG MTL_LINUX_COMMIT=7e557a15373523f819e49d57e7a9c5419327b651
@@ -62,9 +83,18 @@ COPY crypto/p256.c crypto/p256.h crypto/sha256.c crypto/sha256.h \
      crypto/nab_rng.c crypto/nab_rng.h \
      crypto/nab_pki.h crypto/nab_bn.c crypto/nab_rsa.c crypto/nab_ecdsa.c \
      crypto/nab_x509.c crypto/nab_sha384.c crypto/chachapoly.c crypto/chachapoly.h \
-     crypto/nab_https_vm.c \
+     crypto/nab_https_vm.c crypto/nab_mlkem.c crypto/nab_mlkem.h \
+     crypto/nab_slh.c crypto/nab_slh.h crypto/nab_mem.s \
      /build/sae-crypto/
+# adoption_pq (2026-12-04): mlkem-native v2.1.0, beside the tree as
+# apply-mods.py looks for it; only the modes with adoption_pq compile it.
+COPY vendor/mlkem-native /build/mlkem-native
 COPY keys/signing_pubkey.h          /build/nabgcc/inc/signing_pubkey.h
+# verify_slh (2026-12-10): the second public key (SLH-DSA-SHAKE-128s, the
+# release one; the emulator builds with keys/slh_pubkey.test.h). Only the
+# modes with verify_slh read it.
+ARG SLH_PUBKEY=keys/slh_pubkey.h
+COPY ${SLH_PUBKEY}                  /build/nabgcc/inc/slh_pubkey.h
 # boot_https: the root the bootloader trusts for its warren (ISRG Root X2),
 # and the warren. The emulator proof passes its own test root and host.
 ARG BOOT_ANCHOR=keys/boot_anchor.der

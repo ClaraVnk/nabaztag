@@ -1,0 +1,127 @@
+# The rabbit emulator as an ARMv4T program, run under qemu-arm (2026-12-15).
+#
+# The host emulator (Containerfile) compiles the firmware's C for x86-64: it
+# cannot see crypto/nab_mem.s (assembly) nor a function in ARM state
+# (poly_arm), and it took our crypto from ../crypto, not from the tree
+# apply-mods.py patched. This one builds the same sources with
+# arm-none-eabi-gcc for the ARM7TDMI -- Thumb with interworking, as the image
+# is compiled -- takes the crypto from the patched tree (NAB_EMU_TREE), links
+# the tree's nab_mem.s in front of the C library, and runs the result under
+# qemu-arm's user mode. tools/arm-check.sh reads the binary to say so.
+#
+#   podman build -f firmware-arm/emulator/Containerfile.arm -t emu-arm-<mode> \
+#     --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py --tree <mode>) .
+#
+# The proof tools run it as they run the host one (xmpp-tls-proof.sh
+# --emulator emu-arm-<mode>): NAB_EMU_ARM makes their `make ... vm` build for
+# ARM, NAB_EMU_RUN puts tools/arm-run.sh (qemu-arm) in front of the binary.
+#
+# Not the release's compiler: Alpine's arm-none-eabi-gcc (16.2), where the
+# image is built with 12.2.1 (tests/arm-crypto.sh runs the image's own
+# objects by that one). The C library is musl, built here for ARMv4T; the
+# image has newlib. Neither is under test: nab_mem.s replaces the five
+# functions in both.
+#
+# BREAK_MEM=1 is the control: one instruction of nab_mem.s wrong (memcpy's
+# word loop counts 4 where it moves 8, as tests/arm-mem.sh CONTROL=1). A
+# proof that still passes on that image proves nothing about the assembly.
+FROM docker.io/library/alpine:3.25
+
+ARG MOD_STEPS=vbc,vinterp,stdlib,x25519_wdt,sign_open_alias,verify_wdt,vm_bounds,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,eapol_replay,audio_halfduplex,extbss,no_libc_malloc
+
+RUN apk add --no-cache bash python3 make git diffutils wget \
+        gcc-arm-none-eabi binutils-arm-none-eabi qemu-arm
+
+# musl 1.2.5 for the ARM7TDMI: ARM state with interworking, static only.
+# The bare-metal compiler builds it; qemu-arm gives it Linux's system calls.
+ARG MUSL_VERSION=1.2.5
+ARG MUSL_SHA256=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+RUN cd /tmp && wget -q https://musl.libc.org/releases/musl-$MUSL_VERSION.tar.gz \
+ && echo "$MUSL_SHA256  musl-$MUSL_VERSION.tar.gz" | sha256sum -c - \
+ && tar xzf musl-$MUSL_VERSION.tar.gz && cd musl-$MUSL_VERSION \
+ && CC="arm-none-eabi-gcc -mcpu=arm7tdmi -marm -mthumb-interwork" CROSS_COMPILE=arm-none-eabi- \
+      ./configure --target=arm-linux-musleabi --prefix=/opt/musl-armv4t --disable-shared >/dev/null \
+ && make -j"$(nproc)" >/dev/null 2>&1 && make install >/dev/null \
+ && cd /tmp && rm -r musl-$MUSL_VERSION musl-$MUSL_VERSION.tar.gz
+
+WORKDIR /build
+# nabgcc and its mtl/mtl_linux compiler are vendored in the repo at the commits
+# named above (firmware-arm/vendor/, see its README), so the image builds with
+# no network and survives the upstream repositories disappearing.
+COPY firmware-arm/vendor/nabgcc /build/nabgcc
+
+# nabgcc's src/net/aes128.c is a stub: every function is empty, while
+# eapol.c calls it to unwrap the WPA2 group key. The emulator must use the
+# real one or it would be testing nothing.
+COPY firmware-arm/crypto/aes128.c /build/nabgcc/src/net/aes128.c
+COPY firmware-arm/crypto/aes128.h /build/nabgcc/inc/net/aes128.h
+
+# Run the same modifications the flashed firmware gets, so a fix can be tried
+# here before it costs a power cycle.
+# The SAE crypto, staged where patch_wpa3_sae expects to find it: outside
+# the nabgcc tree, so that step lists without wpa3_sae do not compile it.
+COPY firmware-arm/crypto/p256.c firmware-arm/crypto/p256.h \
+     firmware-arm/crypto/sha256.c firmware-arm/crypto/sha256.h \
+     firmware-arm/crypto/cmac.c firmware-arm/crypto/cmac.h \
+     firmware-arm/crypto/sae.c firmware-arm/crypto/sae.h \
+     firmware-arm/crypto/nab_kx.c firmware-arm/crypto/nab_kx.h \
+     firmware-arm/crypto/nab_kx_vm.c \
+     firmware-arm/crypto/nab_tls.c firmware-arm/crypto/nab_tls.h \
+     firmware-arm/crypto/nab_tls_vm.c \
+     firmware-arm/crypto/nab_rng.c firmware-arm/crypto/nab_rng.h \
+     firmware-arm/crypto/nab_pki.h firmware-arm/crypto/nab_bn.c firmware-arm/crypto/nab_rsa.c \
+     firmware-arm/crypto/nab_ecdsa.c firmware-arm/crypto/nab_x509.c firmware-arm/crypto/nab_sha384.c \
+     firmware-arm/crypto/chachapoly.c firmware-arm/crypto/chachapoly.h firmware-arm/crypto/nab_https_vm.c \
+     firmware-arm/crypto/nab_mlkem.c firmware-arm/crypto/nab_mlkem.h \
+     firmware-arm/crypto/nab_slh.c firmware-arm/crypto/nab_slh.h firmware-arm/crypto/nab_sig.c \
+     firmware-arm/crypto/nab_mem.s \
+     /build/sae-crypto/
+# adoption_pq (2026-12-04): mlkem-native, where apply-mods.py and the
+# emulator's Makefile (../vendor/mlkem-native) both look for it.
+COPY firmware-arm/vendor/mlkem-native /build/vendor/mlkem-native
+
+# TweetNaCl goes where the firmware Dockerfile puts it, so sign_open_alias
+# patches the copy this build compiles and not a vendored one it never sees.
+COPY firmware-arm/upstream/tweetnacl/tweetnacl.c /build/nabgcc/src/crypto/tweetnacl.c
+COPY firmware-arm/upstream/tweetnacl/tweetnacl.h /build/nabgcc/inc/tweetnacl.h
+# Two changes the emulator needs and the hardware does not: a simulated
+# register window, because a host cannot write to 0xB8000000, and one trace in
+# the interpreter. Both are compiled out when _NAB_SIM is absent.
+COPY firmware-arm/emulator/patches /build/patches
+RUN cd /build/nabgcc \
+ && git apply /build/patches/sim-mmio.patch \
+ && git apply /build/patches/opnetauth-trace.patch
+
+# After the two patches above, not before: the vinterp and vm_bounds steps
+# rewrite vinterp.c with one line ending, and a diff taken against the
+# original no longer applies to the rewritten file.
+COPY firmware-arm/apply-mods.py /build/apply-mods.py
+# boot_https builds its anchor from keys/ (the proof's own root, for
+# tools/boot-https-proof.sh: BOOT_ANCHOR_FILE=proof_boot_anchor.der).
+COPY firmware-arm/keys               /build/keys
+# verify_slh: the SLH-DSA key the VM checks with, the test one by default.
+ARG SLH_PUBKEY=slh_pubkey.test.h
+RUN cp /build/keys/$SLH_PUBKEY /build/nabgcc/inc/slh_pubkey.h
+ARG BOOT_ANCHOR_FILE=boot_anchor.der
+RUN NAB_SIM=1 NAB_BOOT_ANCHOR=/build/keys/$BOOT_ANCHOR_FILE python3 /build/apply-mods.py --steps "$MOD_STEPS" /build/nabgcc
+
+COPY firmware-arm/crypto             /build/crypto
+# The VM target compiles crypto/nab_sig.c, which includes tweetnacl.h, and the
+# public key the verifier is built around. Neither was copied in, so the
+# documented `./run.sh --vm` could not build in a clean container.
+COPY firmware-arm/upstream           /build/upstream
+COPY firmware-arm/emulator           /build/emulator
+# The SAE known-answer vectors: the virtual AP checks its own H2E against
+# them before every run (src/vaph2e.c).
+COPY firmware-arm/tests/vectors_h2e.h /build/tests/vectors_h2e.h
+COPY nabaztag-violet/bootcode.hybrid /build/bootcode.hybrid
+
+ARG BREAK_MEM=
+RUN if [ -n "$BREAK_MEM" ]; then f=/build/nabgcc/sys/asm/nab_mem.s \
+ && awk '!done && /subs    r2, r2, #8/ { sub(/#8/, "#4"); done = 1 } { print }' $f > /tmp/broken.s \
+ && ! cmp -s $f /tmp/broken.s && cp /tmp/broken.s $f && echo "nab_mem.s broken on purpose"; fi
+
+WORKDIR /build/emulator
+ENV NAB_EMU_ARM=1 NAB_EMU_TREE=1 NAB_EMU_RUN=/build/emulator/tools/arm-run.sh
+RUN make NABGCC=/build/nabgcc BYTECODE=/build/bootcode.hybrid vm
+CMD ["tools/arm-check.sh", "rabbit-vm"]

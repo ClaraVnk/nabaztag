@@ -76,6 +76,12 @@ static int flush_pending(int fd)
   return n ? send_all(fd, out, n) : 0;
 }
 
+#ifdef NAB_TLS_PSK_DHE
+/* tweetnacl's key-pair helpers want it; this client draws from /dev/urandom. */
+void randombytes(unsigned char *x, unsigned long long n);
+void randombytes(unsigned char *x, unsigned long long n) { memset(x, 0, (size_t)n); }
+#endif
+
 int main(int argc, char **argv)
 {
   uint8_t psk[32], random[32], buf[8192], *msg_out;
@@ -104,6 +110,13 @@ int main(int argc, char **argv)
   if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) { perror("connect"); return 1; }
   freeaddrinfo(res);
 
+#ifdef NAB_TLS_PSK_DHE
+  {                                   /* psk_dhe: the ephemeral secret, from the OS */
+    FILE *ur = fopen("/dev/urandom", "rb");
+    if (!ur || fread(nab_tls_dhe_secret, 1, 32, ur) != 32) { fprintf(stderr, "urandom\n"); return 1; }
+    fclose(ur);
+  }
+#endif
   n = nab_tls_start(psk, (const uint8_t *)identity, (uint32_t)strlen(identity), random, buf, sizeof buf);
   if (n <= 0) { fprintf(stderr, "nab_tls_start refused\n"); return 1; }
   printf("client: ClientHello %d bytes, identity '%s'\n", n, identity);

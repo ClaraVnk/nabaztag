@@ -7,7 +7,9 @@
 # leaves the Mac: it lives at ~/.nabaztag/signing_key.bin and is used locally
 # by signing/sign_sim.py to wrap the unsigned .sim after build.
 #
-# Usage (--remote is REQUIRED — there is deliberately no default):
+# Usage (--remote is REQUIRED — there is deliberately no default; `--remote
+# local` builds right here, for the release workflow's own runner, never on a
+# Mac or the Home Assistant host):
 #   ./build.sh --mode lean    --remote user@dev-vm --runtime podman   # the shipped stable
 #   add --sign to sign it with the local key (only for an image to ship)
 #   ./build.sh --mode minimal --remote user@dev-vm --runtime podman   # rescue / parachute
@@ -52,7 +54,14 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TAG="nab-firmware-build:$MODE"
 REMOTE_DIR="/tmp/nab-firmware-build-$MODE"
+LOCAL=""
+[ "$REMOTE" = local ] && LOCAL=1 && REMOTE_DIR="$HERE"
+# One way to run a command where the build happens: over SSH, or here.
+rsh() {
+  if [ -n "$LOCAL" ]; then bash -c "$1"; else "${SSH[@]}" "$REMOTE_HOST" "$1"; fi
+}
 
+if [ -z "$LOCAL" ]; then
 echo ">> shipping build context to $REMOTE_HOST:$REMOTE_DIR"
 "${SSH[@]}" "$REMOTE_HOST" "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR"
 "${SCP[@]}" "$HERE/Dockerfile" "$HERE/apply-mods.py" "$REMOTE_HOST:$REMOTE_DIR/"
@@ -63,6 +72,7 @@ echo ">> shipping build context to $REMOTE_HOST:$REMOTE_DIR"
 # nabgcc keeps symlinks to files its build generates (src/bc.c), which scp
 # refuses to copy while they dangle.
 COPYFILE_DISABLE=1 tar -C "$HERE" -cf - vendor | "${SSH[@]}" "$REMOTE_HOST" "tar -xf - -C $REMOTE_DIR"
+fi
 
 echo ">> building image on $REMOTE_HOST ($RUNTIME)"
 # Stream the build log + propagate the build exit code (so a build failure
@@ -82,11 +92,13 @@ BOOT_ARGS="--build-arg BOOT_FLOOR=${BOOT_FLOOR:-$(date -u +%Y%m%d%H%M)}"
 [ -n "${BOOT_ANCHOR:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg BOOT_ANCHOR=$BOOT_ANCHOR"
 [ -n "${BOOT_HTTPS_HOST:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg BOOT_HTTPS_HOST=$BOOT_HTTPS_HOST"
 [ -n "${KX_HTTPTIMEOUT:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg KX_HTTPTIMEOUT=$KX_HTTPTIMEOUT"
+# verify_slh's public key (Dockerfile SLH_PUBKEY): the test key unless named.
+[ -n "${SLH_PUBKEY:-}" ] && BOOT_ARGS="$BOOT_ARGS --build-arg SLH_PUBKEY=$SLH_PUBKEY"
 # REMOTE_LOCK=~/heavy.lock: the build waits its turn behind `flock` on the
 # remote. Two builds at once froze the shared dev VM on 2026-11-17.
 LOCK=""
 [ -n "${REMOTE_LOCK:-}" ] && LOCK="flock $REMOTE_LOCK "
-if ! "${SSH[@]}" "$REMOTE_HOST" "set -o pipefail; cd $REMOTE_DIR && $LOCK$RUNTIME build --build-arg MODE=$MODE --build-arg BUILD_MARK=$BUILD_MARK $BOOT_ARGS -t $TAG . 2>&1; exit \${PIPESTATUS[0]}" > "$LOGFILE"; then
+if ! rsh "set -o pipefail; cd $REMOTE_DIR && $LOCK$RUNTIME build --build-arg MODE=$MODE --build-arg BUILD_MARK=$BUILD_MARK $BOOT_ARGS -t $TAG . 2>&1; exit \${PIPESTATUS[0]}" > "$LOGFILE"; then
   echo "!! $RUNTIME build FAILED on $REMOTE_HOST — last 80 lines:" >&2
   tail -80 "$LOGFILE" >&2
   echo "(full log at $LOGFILE)" >&2
@@ -101,7 +113,7 @@ mkdir -p "$OUTDIR"
 # stale .signed.sim must not survive next to a fresh unsigned .sim — that
 # pair looks current and is exactly how an old signature gets published.
 rm -f "$OUTDIR/firmware0.0.0.13.signed.sim" "$HERE/bin/naboot-${MODE}.signed.sim"
-if ! "${SSH[@]}" "$REMOTE_HOST" "$LOCK$RUNTIME run --rm $TAG" | tar -xv -C "$OUTDIR/"; then
+if ! rsh "$LOCK$RUNTIME run --rm $TAG" | tar -xv -C "$OUTDIR/"; then
   echo "!! extracting the artifact tar FAILED — nothing signed, nothing stale left" >&2
   exit 1
 fi
@@ -114,10 +126,22 @@ fi
 # name (naboot-<mode>.signed.sim) so any file is recognizable out of context.
 if [ -z "$SIGN" ]; then
   echo ">> not signed (no --sign): bin/$MODE/ holds the UNSIGNED .sim only"
-elif [ -f "$HOME/.nabaztag/signing_key.bin" ]; then
+elif [ -f "${SIGNING_KEY:-$HOME/.nabaztag/signing_key.bin}" ]; then
   echo ">> signing .sim with local Ed25519 key"
   python3 "$HERE/signing/sign_sim.py" "$OUTDIR/firmware0.0.0.13.sim" \
+    --priv "${SIGNING_KEY:-$HOME/.nabaztag/signing_key.bin}" \
     -o "$OUTDIR/firmware0.0.0.13.signed.sim"
+  # The second signature (verify_slh, 2026-12-10), when its key is here:
+  # OpenSSL 3.5 or later. The release workflow adds it in a Rocky 10
+  # container instead (the runner's OpenSSL is 3.0).
+  SLH_KEY=${SLH_KEY:-$HOME/.nabaztag/naboot_slh_key.pem}
+  if [ -f "$SLH_KEY" ]; then
+    echo ">> adding the SLH-DSA signature"
+    python3 "$HERE/signing/sign_sim.py" --add-slh --slh-key "$SLH_KEY" \
+      -o "$OUTDIR/firmware0.0.0.13.signed.sim.slh" "$OUTDIR/firmware0.0.0.13.signed.sim"
+    mv "$OUTDIR/firmware0.0.0.13.signed.sim.slh" "$OUTDIR/firmware0.0.0.13.signed.sim"
+    python3 "$HERE/signing/verify_sim.py" --slh-header "$HERE/keys/slh_pubkey.h" "$OUTDIR/firmware0.0.0.13.signed.sim"
+  fi
   python3 "$HERE/signing/verify_sim.py" "$OUTDIR/firmware0.0.0.13.signed.sim"
   cp "$OUTDIR/firmware0.0.0.13.signed.sim" "$HERE/bin/naboot-${MODE}.signed.sim"
   echo ">> also available as bin/naboot-${MODE}.signed.sim"

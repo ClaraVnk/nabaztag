@@ -11,10 +11,14 @@
 # behind a login; SDCC is GPL, pins by version and knows the PIC18LF6525
 # (device/non-free: Microchip's register headers, usable, not GPL). Size
 # is what matters on 48 KB; SDCC's pic16 code is measured in DESIGN.md.
-FROM docker.io/library/alpine:3.21
+FROM docker.io/library/alpine:3.25
 RUN apk add --no-cache build-base bison flex boost-dev zlib-dev curl bash python3 \
     && mkdir -p /build
 WORKDIR /build
+# Alpine 3.25's GCC 15 compiles C23 by default, where false is a keyword:
+# gputils 1.5.2's own enum { false, true } stops it (2026-12-20, after
+# Renovate's alpine 3.21 -> 3.25, #296). Both are built as C17.
+ENV CFLAGS="-O2 -std=gnu17"
 ARG GPUTILS_VER=1.5.2
 ARG GPUTILS_SHA256=8fb8820b31d7c1f7c776141ccb3c4f06f40af915da6374128d752d1eee3addf2
 ARG SDCC_VER=4.5.0

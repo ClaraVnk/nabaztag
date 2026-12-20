@@ -32,7 +32,9 @@
  *   the hard interrupt).
  * - The PWM channels come from a lookup in the board file (pwm_get), not
  *   from pwm_request() by number; the queues and status take a spinlock.
- * - The button's interrupt is shared: gpio-keys holds GPF0 as well.
+ * - The button's interrupt is its own, not shared: a second claimer of GPF0
+ *   (gpio-keys did, until nabaztag #302) turns the pin back into an input
+ *   and the button goes silent, so that now fails at boot instead.
  * - The encoders' trigger is left as the bootloader set it, as 2.6.32 did
  *   (request_irq without a trigger type). Not yet measured on Gengar.
  */
@@ -126,7 +128,7 @@ static int rabbit_button_probe(struct platform_device *pdev)
 	if (irq < 0)
 		return irq;
 	ret = devm_request_irq(&pdev->dev, irq, rabbit_button_irq,
-			       IRQF_SHARED | IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+			       IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
 			       RABBIT_BUTTON_NAME, pdev);
 	if (ret)
 		return ret;

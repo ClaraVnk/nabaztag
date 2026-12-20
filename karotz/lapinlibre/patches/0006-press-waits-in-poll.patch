@@ -1,0 +1,21 @@
+diff --git a/image/core/rootfs/karotz/scripts/hotspot.sh b/image/core/rootfs/karotz/scripts/hotspot.sh
+index fa70963..b310ced 100755
+--- a/image/core/rootfs/karotz/scripts/hotspot.sh
++++ b/image/core/rootfs/karotz/scripts/hotspot.sh
+@@ -70,8 +70,15 @@ press() {
+     n=0
+     first=0
+     up=0
++    # Terrier OS: the driver's read() never blocks, so dd in a loop spun: 56 s of CPU in 322 s
++    # (nabaztag #302, 2026-12-03), and still 42% with a 30 ms usleep between tries, a process
++    # per try. The device opened once and read by ash's own read, whose -t waits in poll() until
++    # the driver has a byte: 0% of the CPU while nobody presses, and a kill ends it at once.
++    while [ ! -r $BUTTON ]; do sleep 5; done
++    exec 3< $BUTTON
+     while :; do
+-        b=$(dd if=$BUTTON bs=1 count=1 2> /dev/null) || { sleep 5; continue; }
++        b=
++        read -r -n 1 -t 60 b <&3 || [ -n "$b" ] || continue
+         t=$(cs)
+         if [ "$b" = 1 ]; then
+             up=$t

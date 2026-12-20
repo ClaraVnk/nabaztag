@@ -497,6 +497,9 @@ int main(int argc, char **argv)
   printf("reconnections       %d\n", reconnections);
   printf("frames tx / rx      %u / %u\n", vap_stats.tx_frames, vap_stats.rx_frames);
   printf("  transmitted into the void %u\n", vap_stats.tx_unheard);
+  printf("  sent at 1/2/5.5/11/6/9/12/18/24/36/48/54 Mb/s");
+  for(int r = 0; r < 12; r++) printf(" %u", vap_stats.tx_at_rate[r]);
+  printf("\n");
   printf("beacons             %u\n", vap_stats.beacons_sent);
   printf("probe responses     %u\n", vap_stats.probe_responses);
   printf("auth / assoc resp   %u / %u\n", vap_stats.auth_responses,
