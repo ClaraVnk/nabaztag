@@ -37,7 +37,8 @@ run() {   # run NAME SECONDS HEX-ARGS... -- ARGS...
       --ears 5 10 --after 2 > "$OUT/$name.warren" 2>&1 &
     w=$!
     sleep 1
-    # shellcheck disable=SC2086   (z, shared: four runs write there at once)
+    # z, shared: four runs write there at once
+    # shellcheck disable=SC2086
     podman run --rm --network host -v "$OUT":/out:z nabaztag-v1-card nabv1 $hex --warren 127.0.0.1 \
       --port80 $port --seconds "$secs" --bus-log /out/$name.csv "$@" > "$OUT/$name.log" 2>&1 || true
     kill $w 2>/dev/null || true
@@ -51,7 +52,8 @@ run poll-1.4b 90 $H14 --
 run linkdown-2.0b 140 $H20 -- --link-down 30 0
 # shellcheck disable=SC2086
 run linkdown-1.4b 140 $H14 -- --link-down 30 20 --link-back 5
-# shellcheck disable=SC2086   (the second --port80 wins: nothing listens there)
+# the second --port80 wins: nothing listens there
+# shellcheck disable=SC2086
 run refused-1.4b 140 $H14 -- --port80 $((BASE + 99)) --link-down 30 20 --link-back 5
 wait
 grep -h "tc=" "$OUT"/poll-*.warren | sort | uniq -c

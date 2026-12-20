@@ -170,7 +170,7 @@ DHCP, DNS for p.nabaztag.com, three polls, the 34 KB program taken
 | control: DATA0 bytes high first | | FAIL |
 
 The firmware for the Pico 2 W (`pico/`, Pico SDK 2.2.0 in an Alpine
-container) builds to `pico/build/v1card.uf2`; `build.sh` fails if a
+container) builds to pico/build/v1card.uf2 (a build output, not in git); `build.sh` fails if a
 function core 1 runs sits in flash:
 
 ```
