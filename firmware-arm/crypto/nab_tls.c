@@ -432,7 +432,7 @@ int nab_tls_start(const uint8_t psk[NAB_TLS_PSK],
 static int on_server_hello(const uint8_t *m, uint32_t n)
 {
   static const uint8_t hrr[8] = { 0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11 };
-  uint32_t p, extlen, saw_version = 0, saw_psk = 0;
+  uint32_t p, extlen, saw_version = 0, saw_psk = 0, seen = 0;
 #ifdef NAB_TLS_PSK_DHE
   uint32_t saw_share = 0;
 #endif
@@ -465,6 +465,14 @@ static int on_server_hello(const uint8_t *m, uint32_t n)
     uint32_t type = get16(m + p), len = get16(m + p + 2);
     p += 4; extlen -= 4;
     if (len > extlen) return fail(A_DECODE_ERROR);
+    /* Each extension once (RFC 8446 4.2). A second key_share ran X25519
+       again with the secret the first one had already wiped: a shared
+       secret of zeros' making (review, 2026-12-20). */
+    {
+      uint32_t bit = type == 0x002b ? 1 : type == 0x0033 ? 2 : type == 0x0029 ? 4 : 0;
+      if (seen & bit) return fail(A_ILLEGAL_PARAMETER);
+      seen |= bit;
+    }
     if (type == 0x002b) {                         /* supported_versions: 0x0304 */
       if (len != 2 || m[p] != 3 || m[p + 1] != 4) return fail(A_PROTOCOL_VERSION);
       saw_version = 1;

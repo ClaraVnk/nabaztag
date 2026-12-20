@@ -307,6 +307,15 @@ NO_BUILD=1 tools/config-presence.sh ../bin/naboot-1.2.1.0/Nab.elf   # S-6: who m
 # the control: the base image's Nab.elf (before config_presence) takes the stranger's server
 # 2026-11-19: a press of the head arms a minute (config-server-head: the save 30 s
 # after the press is taken; config-server-head-late: 70 s after, refused)
+# 2026-12-20: config-proxy-nohead, a proxy switched on with no press: refused
+# (naboot-1.2.1.8 on main, the control: saved, FAIL)
+# 2026-12-20: config-reset-nohead, /r and /d with no press: refused (main: reset, FAIL);
+# the upload (/c) needs a press too, five minutes for it. With a signed .sim and the
+# image's VM built with owner_unlock (STEPS=$(python3 tools/emu-steps.py --tree
+# naboot-1.2.1.8),owner_unlock, EMU_TREE=1):
+#   SCENARIO=scenarios/vm/config-upload-nohead.txt tools/config-upload.sh ... # verifySig 0 calls, no flash
+#   SCENARIO=scenarios/vm/config-upload.txt tools/config-upload.sh ...        # press first: verifySig reached
+#   SCENARIO=scenarios/vm/owner-unlock.txt / owner-unlock-nopress.txt        # unsigned: 1 write / 0
 NO_BUILD=1 tools/noserver-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # boot_noserver: the belly with the Wi-Fi up and no warren
 STEPS=$(python3 tools/emu-steps.py naboot-1.2.1.0) tools/diag-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # wifi_diag + boot_diag: the line in flash at 1024, &dg= on the next boot, cleared after
 # the control: the image before the step shows amber and green only (its refused run FAILs)

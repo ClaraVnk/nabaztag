@@ -1,0 +1,17 @@
+# A signed image uploaded through the config page with no press of the head
+# (config_presence, 2026-12-20): the page refuses it before httpflash, so
+# verifySig is never called and nothing is flashed. Run with a signed .sim:
+#
+#   tools/config-upload.sh ../bin/naboot-1.2.1.8/Nab.elf <signed.sim>
+#   (SCENARIO=scenarios/vm/config-upload-nohead.txt)
+#
+# Expect "verifySig 0 calls" and "flash writes 0"; config-upload.txt, the
+# same upload after a press, reaches verifySig.
+
+config-mode
+ap 02:00:5e:10:00:01 Terrier 6 open -52
+tick 50
+stop 240000
+
+at 9000   upload
+at 230000 expect-no-reset
