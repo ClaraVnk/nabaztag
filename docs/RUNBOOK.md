@@ -2076,7 +2076,7 @@ last build's, so only what changed is rebuilt):
     #   the 60 ELF files of /usr/karotz/bin and /usr/bin all "ARM v4T". Installed by
     #   ota-live from 1.0.2 (the install beside everything, as today): 13 LIVE-PASS,
     #   its root filesystem booted with the daemons, the controller and the client.
-    #   0001-0012: the key carries boot-install.sh; ota-live OTA_STAGE=boot, below.
+    #   0001-0012: the key carries boot-install.sh; ota-live OTA_STAGE=boot (its section).
 
 The second is the measure behind patch 0001: BusyBox inetd refuses the
 connection past its count and pauses the service for ten minutes, and the
