@@ -66,6 +66,9 @@ emu += ["rate_12_18"]
 # kx_commit (2026-12-20): kxEncap and kxFinish take the commitment and its
 # reveal in the VM, as in the image.
 emu += ["kx_commit"]
+# verify_inplace (2026-12-20): the tree's tweetnacl.c, nab_sig.c and
+# vinterp.c, so the VM's verifySig allocates no scratch, as the image's.
+emu += ["verify_inplace"]
 # --tree (2026-12-15): for an emulator built with NAB_EMU_TREE, which takes
 # our crypto from the patched tree: the steps that rewrite those files, and
 # the two only an ARM build sees (Containerfile.arm). Without the flag the
