@@ -124,8 +124,15 @@ for mode in $MODES; do
         || verdict FAIL "$mode: belly '$got' against '$exp'"
       ;;
     0)
-      [ "$flag" = - ] && [ -z "$want" ] \
-        && verdict PASS "$mode: no key kept" || verdict FAIL "$mode: a key was kept (flag $flag)"
+      # off under --v3: a warren before v2 keeps its X25519 key on the GET,
+      # whatever the rabbit does next; what counts is that the rabbit keeps none.
+      if [ $mode = off ] && [ -n "$V3" ]; then
+        [ "$flag" = - ] && verdict PASS "$mode: no key kept by the rabbit (the old warren keeps its own)" \
+          || verdict FAIL "$mode: the rabbit kept a key (flag $flag)"
+      else
+        [ "$flag" = - ] && [ -z "$want" ] \
+          && verdict PASS "$mode: no key kept" || verdict FAIL "$mode: a key was kept (flag $flag)"
+      fi
       ;;
   esac
   [ $mode = commit ] && [ -n "$V3" ] && { grep -q 'adoption v3 (commit-then-reveal)' "$OUT/warren-commit.log" \

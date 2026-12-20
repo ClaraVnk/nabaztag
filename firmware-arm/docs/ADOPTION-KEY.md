@@ -439,7 +439,7 @@ the warren keeps one pending key per rabbit.
   rabbit's key, `e=`) has the same weakness and is not changed here.
 - Renewal (kxRenew) is unchanged: authenticated by the old key, no colours.
 
-Cost: naboot-1.2.1.8 with kx_commit, see the RUNBOOK. Proofs:
+Cost: naboot-1.2.1.8 with kx_commit is 123,884 bytes (+640; 3,092 left of 126,976). Proofs:
 
     make -C firmware-arm/tests kx-commit        # nab_kx_derive_commit and the VM flow, against OpenSSL
     python3 firmware-arm/tools/kx-grind.py      # the attack on v2, and on v3
