@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.0
+
+- **Adoption v3: the colours can no longer be matched by a party in the
+  middle.** A Naboot rabbit built with `kx_commit` asks `kx.jsp?v=3`: the
+  add-on commits to a nonce before the rabbit sends its own with the
+  ciphertext, and reveals it after; both go into the key and the colours.
+  In v2 whoever sat between the rabbit and the add-on could pick its
+  ciphertext after seeing the rabbit's and match the five colours in
+  seconds. Such a rabbit refuses an add-on before this version (it boots
+  without a key); rabbits on an older Naboot adopt as before.
+
+## 0.20.0
+
+- **Post-quantum adoption, as on Le Terrier.** A Naboot rabbit built with
+  `adoption_pq` gets the hybrid X25519 + ML-KEM-768 key exchange
+  (`kx.jsp?v=2`, then the ciphertext's POST); before, it fell back to
+  X25519 alone here. A rabbit adopted with X25519 alone renews its key with
+  ML-KEM-768 on its next boot (`kx.jsp?r=1`), proved by a TLS handshake on
+  `<mac>.pq` before the old key is dropped. ML-KEM-768 in pure Python
+  (`mlkem.py`, Le Terrier's), held to OpenSSL 3.5 and the firmware's vectors.
+
 ## 0.19.1
 
 - **The add-on starts again on a current Home Assistant.** Its base image

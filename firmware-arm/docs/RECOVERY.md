@@ -157,7 +157,7 @@ directly (bit-bang) with **F/F Dupont wires**.
    *modernized* setup page (`page_a`), unless this is the first flash — in
    which case you still see the 2006 UI.
 5. Click **firmware upgrade** → `page_u` → upload
-   `../releases/naboot-1.2.1.4.signed.sim`. (`full` is not shipped — see above.
+   `../releases/naboot-1.2.1.7-slh.signed.sim`. (`full` is not shipped — see above.
    The old `naboot-stable` is archived in `../releases/archive/`.)
 6. **Do not power off during the flash** (~30 s). When done, the rabbit
    reboots on its own.
@@ -173,7 +173,7 @@ directly (bit-bang) with **F/F Dupont wires**.
 
 If the rabbit boots into `full` but the modernized config-mode UI misbehaves
 (broken form, can't re-upload), enter config mode again (head button + power)
-and upload the release (`../releases/naboot-1.2.1.4.signed.sim`) again. The
+and upload the release (`../releases/naboot-1.2.1.7-slh.signed.sim`) again. The
 old `minimal` build, which put back the 2006 setup UI, is archived in
 `../releases/archive/`: it never ran on a rabbit and cannot take an update
 from the Terrier afterwards.
@@ -216,8 +216,11 @@ The rabbit now runs **Naboot**. From this point on:
 ## Recovery key facts
 
 * **Private signing key:** `~/.nabaztag/signing_key.bin` on the maintainer's
-  machine only (chmod 600). Never copied anywhere. If lost, future OTAs are dead in the
-  water — keep a backup somewhere safe.
+  machine (chmod 600), backed up in her password manager and OpenBao, and since
+  2026-12-10 the secret `NABOOT_SIGNING_SEED_HEX` of this repo's `release`
+  environment (main and release tags only, read by `release-naboot` alone). A
+  secret cannot be read back: it is no backup. If every copy is lost, future
+  OTAs are dead in the water.
 * **Public key:** `firmware-arm/keys/signing_pubkey.h`, committed to the
   repo, embedded in the firmware. Public, no secrecy required.
 * **Both builds are reproducible** from the pinned upstream commits

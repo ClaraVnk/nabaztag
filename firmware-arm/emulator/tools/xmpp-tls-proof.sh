@@ -247,7 +247,7 @@ boot() {  # boot <label> <eeprom-name> [scenario]
       # bytes at 208 (main.mtl GetXmppPassword).
       python3 -c \"p='/host/$2.eeprom'; b=bytearray(open(p,'rb').read()); b[208:221]=b'd'+b'emulatorpass'; open(p,'wb').write(b)\"
     fi
-    /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1" > "$OUT/vm-$1.log" 2>&1
+    \$NAB_EMU_RUN /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1" > "$OUT/vm-$1.log" 2>&1
   echo "== boot $1: vm exit $?  $(grep -a 'final state' "$OUT/vm-$1.log" | head -1)"
   grep -a "gw: the rabbit opened" "$OUT/vm-$1.log" | grep -v ":$HTTP$\|:$MITM$" | sed 's/^/   /' | head -6
   grep -a "rfid:" "$OUT/vm-$1.log" | sed 's/^/   /' | head -4
@@ -288,7 +288,10 @@ if [ -n "$OTA" ]; then
     for pid in $(ss -ltnpH "sport = :$GH" 2>/dev/null | grep -o "pid=[0-9]*" | cut -d= -f2); do kill "$pid"; done
     # Python's server, not openssl s_server -WWW: that one answers without a
     # Content-Length, which the binary path rightly refuses; GitHub sends it.
-    ( cd "$OUT/gh" && cat leaf.pem inter.pem > chain.pem && python3 -c "
+    # exec: $! is then Python's own PID, so the kill at the end reaches it.
+    # Without it the server outlived the run (2026-12-10) and held the
+    # heavy.lock of a flock-wrapped proof open, so every later job waited.
+    ( cd "$OUT/gh" && cat leaf.pem inter.pem > chain.pem && exec python3 -c "
 import http.server, ssl, sys
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain('chain.pem', 'key.pem')

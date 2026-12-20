@@ -59,6 +59,12 @@ ap 02:00:5e:10:00:01 Terrier 6 open -52
 tick 50
 stop 240000
 
-at 5000   upload
+# 2026-12-20: an upload is taken within five minutes of a press of the head
+# (config_presence), signed or not: a stranger on the access point flashed
+# any signed image, an old release among them. The press comes once the
+# access point is up (6 s): before that the config loop is not reading it.
+at 7000   button down
+at 8000   button up
+at 9000   upload
 at 230000 expect-flash
 at 230000 expect-no-reset

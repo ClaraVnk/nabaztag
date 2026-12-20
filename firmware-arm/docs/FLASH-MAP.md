@@ -314,3 +314,138 @@ under qemu-arm at `-Os`, equal instruction counts on every secret
 (`firmware-arm/tools/cost/ct-levers.sh`), the host suites at `-Os`, and the emulator
 proofs against the production Terrier image and a Caddy, each with `-tel`
 as the control.
+
+## 1.2.1.8-space: 3 392 bytes, nothing the rabbit does differently (2026-12-15)
+
+Naboot 1.2.1.8 is 126 080 bytes, 896 spare. Rebuilt unsigned on the dev VM
+(`BUILD_MARK=2612150000 BOOT_FLOOR=202612150000`), its `Nab.elf` read with
+`nm` and `firmware-arm/tools/size-levers.sh`. `--gc-sections` is on: a
+function nothing references is already gone, so what is left to find is
+data wider than its values, library code written for speed, and code the
+compiler makes larger than it need be.
+
+`--mode naboot-1.2.1.8-space` is 1.2.1.8 plus six steps, three then three:
+
+| Step | What | Before | After | Saved |
+|---|---|---|---|---|
+| `tweetnacl_small_consts` | D, D2, X, Y, I as 16-bit limbs; 0, 1 and 121665 written, not stored; L as bytes | 1 280 of constants | 192 + two helpers | 972 (tweetnacl.o 6 259 → 5 287) |
+| `small_mem` | memcpy, memmove, memset, memcmp, strchr by hand, ARM state (`firmware-arm/crypto/nab_mem.s`) | 1 372 (newlib) | 280 | 1 092 |
+| `poly_arm` | Poly1305's block in ARM state: 25 UMULL/UMLAL where Thumb called `__aeabi_lmul` 25 times | 754 | 564 + 20 of veneers | 170 |
+| *Image after these three* | | *126 080* | *123 872* | *2 208* |
+| `shared_zero32` | one `nab_zero32[32]` and one `nine[32]` for nab_tls.c's four and two, and ieee80211.c's run of zeros | 224 | 64 | 168 |
+| `aes_one_schedule` | `aes128_encrypt_block` expands its key with `aes128_dec_init`; InvMixColumns is MixColumns after two `xtime`, so no `gmul` | 998 | 830 | 168 |
+| `rate_tables` | ieee80211.c's three switch statements (two jump tables of 33 pointers in .rodata) and twelve tests as two tables of twelve bytes | 392 + 556 of tables + inlined copies | 80 + 24 | 836 |
+| **Image** | | **126 080** (896 spare) | **122 688** (4 288 spare) | **3 392** |
+
+The last three are counted on the built image, symbol by symbol (`nm -S`
+on the ELF before and after, and the unnamed .rodata between
+`ptk_prefix` and its neighbour): 1 172, and 12 of alignment. Their image
+is 1 184 bytes smaller than the first three's.
+
+The bytecode (24 700 bytes) and the radio's firmware are the same bytes in
+both images; every C file but tweetnacl.c, chachapoly.c, nab_tls.c,
+aes128.c, cmac.c and ieee80211.c is compiled from the same source with the
+same flags. ieee80211.c is the radio's file: what `rate_tables` changes
+there is how four functions find the values they return, and
+`firmware-arm/tests/test_rate_tables.c` runs the old ones and the new ones on every
+input there is, 65 536 masks and 256 rates, the oddity included (12 and
+18 Mb/s have no RT2501 rate in `ieee80211_mask_to_rt2501rate` and fall to
+RT2501_RATE_1, before and after). The step refuses an ieee80211.c whose
+four functions are not the text it was proven on. The link moves every address, as any
+change does.
+
+Why these three and not -Os again: none changes what the radio, the USB
+host or the VM execute, except the five library functions, and those are
+not slower than newlib's on any workload counted (`firmware-arm/tests/arm-mem.sh`,
+instructions for 100 calls, ours / newlib's):
+
+| Workload | nab_mem.s | newlib |
+|---|---|---|
+| memcpy 240 bytes, on words | 31 603 | 44 803 |
+| memcpy 240 bytes, off a word | 198 603 | 199 603 |
+| memcpy 16 bytes | 9 203 | 12 603 |
+| memcpy 6 bytes, off a word | 11 403 | 12 403 |
+| memcmp 6 bytes, equal | 14 102 | 15 302 |
+| memset 240 bytes | 25 602 | 30 702 |
+| memmove 200 bytes up by 8 | 48 204 | 50 004 |
+
+What ran, and where (the RUNBOOK has the commands), 2026-12-15, on the
+image of the six steps:
+
+- the host suites, sanitizers on (Rocky 10): 59 suites, 160 lines ok, none
+  failed, on crypto/ as it is and again on the files as the mode compiles
+  them (`make space-crypto`, then `CRYPTO=/tmp/nab-space-crypto
+  TN_EXTRA=,tweetnacl_small_consts`). Among them `tn-consts` (RFC 7748,
+  RFC 8032, 300 random X25519, 480 signatures opened or refused alike),
+  `aes-one` (FIPS-197 C.1 both ways; 20 000 random keys and blocks, 2 000
+  key unwraps and CMACs, old files and new alike) and `rate-tables`
+  (65 536 masks through three functions, 256 rates, alike);
+- `tls-interop-dhe` against OpenSSL 3.5 and Python 3.13, 4 of 4, before and
+  on the mode's files;
+- `mods-matrix.py`: 1.2.1.8's tree is the same hash (c9038bd4) from main's
+  apply-mods.py and from this one;
+- on an ARM7TDMI model (qemu-arm), which the emulator is not: `arm-mem.sh`,
+  73 800 checks of the five functions against C references, none failed,
+  and its control (one constant wrong: 1 620 fail); `arm-crypto.sh`, the
+  image's own files compiled by the release's gcc 12.2.1: ChaCha20-Poly1305's
+  259 checks with `poly_block` in ARM state, the TweetNaCl comparison,
+  the AES comparison (2 000 random blocks, FIPS-197 both ways) and the
+  rate comparison in Thumb at -O1, every mask and every rate;
+- flashsim: the image reaches `main()` (4 924 instructions, as 1.2.1.8);
+  1.2.1.8 writes it (30 erases) and it writes 1.2.1.8 back (31), the
+  watchdog never more than 76 ms unfed, both boot;
+- the emulator (`xmpp-tls-proof.sh`, the Terrier's `core` image, the
+  runtime it serves, 7f29931d), 1.2.1.8 first as the control, then this
+  image with `rate_tables` in its ieee80211.c, the same lines in both: the
+  association, the hybrid key exchange, the owner's confirmation, TLS 1.3
+  PSK on the second boot, 1 challenge and 1 answer, the spoken clip played
+  from the session (5 504 bytes in both);
+- the same proof with `--ota` (the published naboot-1.2.1.7-slh.signed.sim,
+  `firmware-arm/emulator/scenarios/vm/xmpp-ota.txt`, `--speak-at 110`; emulators built with the
+  release's SLH key), 1.2.1.8 first: 126 964 bytes announced and received
+  in the session, `verifySig gate: signature OK`, the install started, in
+  both.
+
+- the emulator built as an ARMv4T program and run under qemu-arm
+  (`Containerfile.arm`: Thumb with interworking, the crypto from the
+  patched tree, `nab_mem.s` linked in front of the C library, `poly_block`
+  in ARM state; `firmware-arm/emulator/tools/arm-check.sh` reads all three off the binary):
+  the same proof and the same update, 1.2.1.8 first, the same lines as on
+  the host; and with one instruction of `nab_mem.s` wrong the emulator
+  crashes on both boots (exit 139, no challenge answered).
+
+Not proven: anything on hardware. The ARM-built emulator runs the
+assembly, the ARM-state function and the tree's crypto, but compiled by
+Alpine's gcc 16.2 on musl, where the image is built by gcc 12.2.1 on
+newlib (`arm-crypto.sh` runs the image's crypto objects by 12.2.1);
+neither emulator has a radio or a USB host; flashsim stops at `main()`.
+Nabazprout is the next step, by OTA, one click.
+
+### `naboot-1.2.1.8`: the same size (2026-12-16)
+
+`rate_12_18` gives 12 and 18 Mb/s their RT2501 rates, where Violet's code
+(and `rate_tables`, which kept it to the bit) sent them at 1 Mb/s. 122 688
+bytes, 4 288 spare: two bytes of `ieee80211_rt2501rate_tab` and the build
+mark are all that differ from `naboot-1.2.1.8-space`. On the emulator,
+access point at -76 and -78 dBm, the session binds and plays in both and
+one frame leaves at 18 (resp. 12) Mb/s where none did: the DNS query.
+Violet's bytecode sends ARP and TCP at the lowest rate whatever the
+signal; only its UDP follows it. The RUNBOOK has the runs.
+
+### What else was measured, largest first
+
+| Candidate | Bytes now | Would save | Risk |
+|---|---|---|---|
+| -Os on the VM alone (vinterp, vmem, vlog, vaudio, vnet, vloader) | 21 494 at -O1 | ~2 800 (objects) | hardware only: -Os failed three times, never tried file by file |
+| -Os on ieee80211.c / rt2501usb.c | 12 426 / 7 857 | 2 307 / 1 218 | where -Os broke the association; no |
+| `rf2528_only` (above) | | 1 192, measured | a rabbit with another radio chip loses Wi-Fi |
+| H2E out (`wpa3_h2e`: p256_sswu 552, sae_derive_pt 164, sae_commit_pt 142, hkdf_expand_48 132) | ~1 000 | ~1 000 | product: an H2E-only access point refuses the rabbit |
+| VM opcodes nothing compiles (CODEMORT #6) | | ~690 (2026-11-11) | a stock Violet runtime gets nil |
+| libgcc's division (`__udivsi3` 244, `__divsi3` 296, the two divmod 64, 4 veneers 32) | 636 | ~480 with a 40-instruction shift-and-subtract | slower per call, and `rt2501_make_tx_descriptor` divides for every frame sent |
+| ChaCha20's block by hand (`block`) | 592 | ~250 | medium: new assembly in every record of the session; slower if it works on memory |
+| poly_block by hand, UMLAL throughout | 564 | ~160 more | medium, for little |
+| SHA-512, SHA-256, Keccak, ML-KEM, P-256, the bignum by hand | 816, 424, 472, … | under 15 % each | high for the signature and adoption paths; `-Os` Thumb is already dense, and none is smaller in ARM state (size-levers.sh, part 2) |
+| c25519 in place of TweetNaCl (CODEMORT #8b) | | nothing now | TweetNaCl at -Os with small constants is 5 287 bytes, c25519 was 5 274 |
+
+RFID and I2C (about 2 300 bytes) are not dead: the Terrier reads tags in
+the session.

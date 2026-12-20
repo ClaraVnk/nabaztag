@@ -537,6 +537,23 @@ def check_size(bin_path: Path, r: Report) -> None:
              f"{size} of {INTROM_LENGTH} bytes, {INTROM_LENGTH - size} spare")
 
 
+def check_no_test_slh_key(build: Path, r: Report, repo: Path) -> None:
+    """verify_slh builds with keys/slh_pubkey.test.h until the release key
+    exists (2026-12-10). A rabbit flashed with it would accept anything the
+    throwaway key signs: fine in the emulator, never in a signed image."""
+    img, hdr = build / "Nab.bin", repo / "keys" / "slh_pubkey.test.h"
+    if not img.is_file() or not hdr.is_file():
+        return
+    body = hdr.read_text()
+    test_pk = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body.split("{", 1)[1]))
+    if len(test_pk) != 32 or test_pk not in img.read_bytes():
+        return
+    if sorted(build.glob("*.signed.sim")):
+        r.fail("no test key in a signed image", "the SLH-DSA TEST key is in Nab.bin")
+    else:
+        r.note("the SLH-DSA TEST key is in this image: emulator only, never sign it")
+
+
 def check_signature(build: Path, r: Report, key: Path | None) -> None:
     signed = sorted(build.glob("*.signed.sim"))
     if not signed:
@@ -603,6 +620,7 @@ def main() -> int:
     check_kept_sections(elf, r)
     check_reset_vector(build / "Nab.bin", r)
     check_size(build / "Nab.bin", r)
+    check_no_test_slh_key(build, r, repo)
     check_signature(build, r, args.key)
 
     print()

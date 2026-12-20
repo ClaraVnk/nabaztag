@@ -4,7 +4,7 @@
 #   tools/config-presence.sh <Nab.elf | boot.bc>
 #
 # Lifts the bootloader out of the image (bootbc.py) and boots it in config
-# mode four times, each on a copy of a config page that names the factory
+# mode six times, each on a copy of a config page that names the factory
 # server, a phone joined:
 #   config-server-nohead     a stranger sends a new server on /s.css, then on
 #                            the save: no press -> error page, nothing saved,
@@ -16,7 +16,13 @@
 #   config-server-head-late  the same press, the save 70 s later: too late,
 #                            error page, nothing saved, config mode;
 #   config-wifi-nohead       the ordinary save, the server the page offered,
-#                            no press: saved, the rabbit joins the network.
+#                            no press: saved, the rabbit joins the network;
+#   config-proxy-nohead      the offered server with a proxy switched on, no
+#                            press: error page, nothing saved, config mode
+#                            (2026-12-20: the proxy carried kx.jsp in clear);
+#   config-reset-nohead      /redirect (Windows opens it alone), /r, /d with
+#                            no press: no reset, no reboot, the server kept.
+# Every run must end with a server on the page: a blank one is a wipe.
 # The server field of each page is printed afterwards. Give 1.2.1.0's base
 # image (before config_presence) first as the control: its nohead run takes
 # the server and fails `expect-not RUN`; the hold-during-save cut of
@@ -54,7 +60,7 @@ python3 "$HERE/mkconf.py" --ssid Terrier --security open --server "$OFFERED" -o 
   || python3 "$HERE/mkconf.py" --ssid Terrier --security open -o "$WORK/base.eeprom"
 
 ok=1
-for s in config-server-nohead config-server-head config-server-head-late config-wifi-nohead; do
+for s in config-server-nohead config-server-head config-server-head-late config-wifi-nohead config-proxy-nohead config-reset-nohead; do
   mkdir -p "$WORK/$s"
   sed "s|<OFFERED>|$OFFERED|" "$HERE/scenarios/vm/$s.txt" > "$WORK/$s/scenario.txt"
   cp "$WORK/base.eeprom" "$WORK/$s/conf.eeprom"
@@ -77,6 +83,7 @@ for f in sys.argv[1:]:
     print(m.group(0).decode() if m else '?', end=' ')
 PY
 )
+  [ -n "$server" ] || status=FAIL   # a blank server is a wiped page
   printf '%-6s %-25s server=%-28s save answered: %s\n' "$status" "$s" "${server:-(blank)}" "${answer:-(nothing)}"
   grep -E 'FAIL|the head button|button 2' "$WORK/$s/run.log" | head -4 | sed 's/^/       /'
   [ "$status" = PASS ] || ok=0

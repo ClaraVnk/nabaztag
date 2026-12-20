@@ -23,6 +23,7 @@
 #endif
 
 extern void ieee80211_rng_bytes(uint8_t *out, uint32_t len);
+extern int ieee80211_rng_key_bytes(uint8_t *out, uint32_t len);
 
 #ifdef __ELF__
 #define SECTION_EXTBSS __attribute__((section(".extbss")))
@@ -71,10 +72,14 @@ int nab_https_vm_start(const uint8_t *host, uint32_t hostlen, const uint8_t *now
   }
   if (!n) return 0;
   nab_tls_anchors(anchors, n);
-  /* The random is public; the X25519 secret is not -- both from the
-     entropy pool (nab_rng.h), as the adoption key exchange draws its own. */
+  /* The random is public; the X25519 secret is not. Both came from the
+     pool ungated, the comment saying otherwise (review, 2026-12-20): the
+     secret is now a key draw once the pool is ready, and ungated only on a
+     first boot before it is -- where the server's certificate still holds
+     and only a passive listener who could predict the pool gains. */
   ieee80211_rng_bytes(rnd, sizeof rnd);
-  ieee80211_rng_bytes(secret, sizeof secret);
+  if (!ieee80211_rng_key_bytes(secret, sizeof secret))
+    ieee80211_rng_bytes(secret, sizeof secret);
   nab_tls_select(1);
   r = nab_tls_start_cert(h, t, rnd, secret, out, cap);
   nab_tls_select(0);
@@ -86,7 +91,13 @@ int nab_https_vm_in(const uint8_t *data, uint32_t len)
 {
   int r;
   nab_tls_select(1);
-  if (len) nab_tls_in(data, len);
+  /* A segment that did not fit ends the session with its own alert, as
+     tlsIn does since S-7: the short count was dropped here and the stream
+     desynchronised into bad_record_mac (review, 2026-12-20). */
+  if (len) {
+    int took = nab_tls_in(data, len);
+    if (took >= 0 && (uint32_t)took < len) nab_tls_overflow();
+  }
   r = nab_tls_next();
   nab_tls_select(0);
   return r;

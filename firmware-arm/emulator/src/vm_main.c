@@ -212,6 +212,7 @@ void sim_run_events(void)
       case SIM_EV_EXPECT_EAPOL_BADLEN:
       case SIM_EV_EXPECT_TKIP_REFUSED:
       case SIM_EV_EXPECT_SAE_REFUSED:
+      case SIM_EV_EXPECT_TX_RATE:
       case SIM_EV_AP_DATA:
       case SIM_EV_AP_REPLAY:
       case SIM_EV_EXPECT_REPLAY:
@@ -509,6 +510,10 @@ int main(int argc, char **argv)
   printf("final state         %s (radio %d)\n",
          sim_state_name(ieee80211_state), rt2501_state());
   printf("frames tx / rx      %u / %u\n", vap_stats.tx_frames, vap_stats.rx_frames);
+  printf("sent at Mb/s        1:%u 2:%u 5.5:%u 11:%u 6:%u 9:%u 12:%u 18:%u 24:%u 36:%u 48:%u 54:%u\n",
+         vap_stats.tx_at_rate[0], vap_stats.tx_at_rate[1], vap_stats.tx_at_rate[2], vap_stats.tx_at_rate[3],
+         vap_stats.tx_at_rate[4], vap_stats.tx_at_rate[5], vap_stats.tx_at_rate[6], vap_stats.tx_at_rate[7],
+         vap_stats.tx_at_rate[8], vap_stats.tx_at_rate[9], vap_stats.tx_at_rate[10], vap_stats.tx_at_rate[11]);
   printf("data rabbit / AP    %u / %u\n", vap_stats.data_from_sta,
          vap_stats.data_to_sta);
   printf("arp / dhcp / dns    %u / %u / %u\n", gw_stats.arp_requests,
@@ -600,6 +605,13 @@ void reset_uc(void)
 #define CRYPTO_MS_X25519   3000u
 #define CRYPTO_MS_ECDSA    3000u
 #define CRYPTO_MS_ED25519 12000u
+/* adoption_pq's ML-KEM-768 encapsulation: 4.2 M instructions against
+   X25519's 50.6 M (tools/cost naboot_encaps, 2026-12-04), at the X25519
+   model's rate. */
+#define CRYPTO_MS_MLKEM_ENC  250u
+/* verify_slh's SLH-DSA check: 0.91x Ed25519's instructions over the same
+   image (tools/cost slh_verify, 2026-12-10). */
+#define CRYPTO_MS_SLH     11000u
 static void crypto_charge(uint32_t ms, const char *what)
 {
   if(!crypto_time) return;
@@ -627,6 +639,9 @@ int __wrap_nab_verify_sig(const uint8_t *payload, size_t payload_len,
   ok = __real_nab_verify_sig(payload, payload_len, sig, scratch);
   sim_log("verifySig gate: %s", ok ? "signature OK" : "signature refused");
   crypto_charge(CRYPTO_MS_ED25519, "Ed25519 verify");
+#ifdef NAB_VERIFY_SLH
+  crypto_charge(CRYPTO_MS_SLH, "SLH-DSA verify");
+#endif
   return ok;
 }
 
@@ -659,6 +674,18 @@ int __wrap_crypto_scalarmult_curve25519_tweet(unsigned char *q, const unsigned c
   crypto_charge(CRYPTO_MS_X25519, "X25519");
   return r;
 }
+
+#ifdef NAB_KX_PQ   /* only linked with adoption_pq (Makefile) */
+int __real_nab_mlkem_encaps(uint8_t *ct, uint8_t *ss, const uint8_t *ek, const uint8_t *coins,
+                            uint8_t *scratch, uint32_t len);
+int __wrap_nab_mlkem_encaps(uint8_t *ct, uint8_t *ss, const uint8_t *ek, const uint8_t *coins,
+                            uint8_t *scratch, uint32_t len)
+{
+  int r = __real_nab_mlkem_encaps(ct, ss, ek, coins, scratch, len);
+  crypto_charge(CRYPTO_MS_MLKEM_ENC, "ML-KEM-768 encapsulation");
+  return r;
+}
+#endif
 
 #ifdef NAB_HAS_ECDSA   /* only linked with the https steps (Makefile) */
 int __real_nab_ecdsa_verify(int curve, const uint8_t *pub, uint32_t publen,

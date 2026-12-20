@@ -113,6 +113,12 @@ sleep 2
 rose s3c2440-i2c "$n" rfid "reader polled over I2C"
 rose s3c2440-uart "$u" uart "serial-daemon talking"
 
+# GPF0 is the button's alone: a second handler on it (gpio-keys' key_enter) left the pin a plain
+# input, and no press ever raised an interrupt (nabaztag #302, 2026-12-03).
+grep -q key_enter /proc/interrupts && fail button-irq "gpio-keys shares GPF0" || pass button-irq "GPF0 not shared"
+# PMF in software on the RT73 (rt73usb-mfp.patch): nohwcrypt on by default (nabaztag #301).
+[ "$(cat /sys/module/rt73usb/parameters/nohwcrypt 2>/dev/null)" = Y ] && pass wifi-pmf "rt73usb nohwcrypt=Y (BIP in software)" ||
+    fail wifi-pmf "rt73usb nohwcrypt not Y: no PMF"
 # Head button: a press waited for, only when asked.
 if [ "$BUTTON_WAIT" -gt 0 ]; then
     n=$(irq rabbit_button)
@@ -127,7 +133,11 @@ fi
 # The rest: bound to their devices.
 [ -c /dev/rabbit_power ] && pidof power >/dev/null && pass power "/dev/rabbit_power, power daemon up" || fail power "device or daemon"
 bound s3c2410-wdt && pass watchdog "bound (not opened)" || fail watchdog "not bound"
-if bound s3c2410-rtc && hwclock -r >/dev/null 2>&1; then pass rtc "bound, $(hwclock -r 2>&1 | head -1)"
-else fail rtc "not bound to s3c-rtc"; fi
+# Bound and readable are two things: a Karotz whose clock was never set (no battery keeps it)
+# has the driver bound and hwclock refusing, "hctosys: unable to read the hardware clock" at
+# boot. The check said "not bound" for both (nabaztag #303, 2026-12-03).
+if ! bound s3c2410-rtc; then fail rtc "not bound to s3c-rtc"
+elif hwclock -r >/dev/null 2>&1; then pass rtc "bound, $(hwclock -r 2>&1 | head -1)"
+else fail rtc "bound, but the clock does not read: never set? (hwclock -w once the time is right)"; fi
 bound s3c2440-usbgadget && pass gadget "bound (g_serial)" || fail gadget "not bound"
 echo "drivers: $ok ok, $bad failed"

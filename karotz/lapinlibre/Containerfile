@@ -4,9 +4,10 @@
 # exception to our Alpine-or-Rocky rule, asked by Clara (2026-11-19, "fais
 # ubuntu on sera sûr que ça marche"). Only the build host: nothing of Ubuntu
 # reaches the rabbit, which runs LapinLibre's own Buildroot system.
-FROM docker.io/library/ubuntu:24.04
+# By digest: the tag moves under a rebuild (Terrier OS review, 2026-12-20).
+FROM docker.io/library/ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 ARG LL_REPO=https://github.com/ClaraVnk/LapinLibre.git
-ARG LL_COMMIT=6539ef0
+ARG LL_COMMIT=1a643b9390824ced6a082276289ca124fba559d1
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates sudo python3 \
  && git clone "$LL_REPO" /ll && git -C /ll checkout -q "$LL_COMMIT" \
  && cd /ll && bash scripts/host-prereqs.sh --install \

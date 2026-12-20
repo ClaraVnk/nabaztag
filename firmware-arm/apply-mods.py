@@ -13,6 +13,7 @@ import argparse
 import datetime
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -453,6 +454,399 @@ def patch_x25519_wdt(root: Path) -> None:
     print(f"[ok]   {p}: X25519 kept, its ladder feeds the watchdog; nab_kx added")
 
 
+def patch_tweetnacl_small_consts(root: Path) -> None:
+    """TweetNaCl's constants at the width of their values (CODEMORT #8a).
+
+    A `gf` is sixteen 64-bit limbs, and TweetNaCl keeps its eight field
+    constants that way: 128 bytes each for values of 16 bits, gf0 128 bytes
+    of zeros; L, the group order, is 32 bytes held as 32 u64. 1,280 bytes
+    of flash for 192 of information (naboot-1.2.1.8-psk's Nab.elf, 2026-12-15).
+    Here D, D2, X, Y and I are u16[16], widened into a gf the function
+    already has free (gfc); 0 and 1 are written (gfi); 121665 sits in the
+    part of crypto_scalarmult's x[] that is idle during the ladder; L is
+    u8[32]. Every value and every operation on it is the same: the same
+    limbs enter the same M/A/Z. Tests: firmware-arm/tests,
+    `make TN_EXTRA=,tweetnacl_small_consts sign_open kx kx-pq
+    tls-interop-dhe`. After the other tweetnacl steps or before, either
+    way. Idempotent.
+    """
+    p = root / "src/crypto/tweetnacl.c"
+    t = p.read_text()
+    if "/* tweetnacl_small_consts */" in t:
+        print(f"[skip] {p}: constants already small")
+        return
+    block = re.search(r"static const gf\n  gf0,\n  gf1 = \{1\},\n  _121665 = \{0xDB41,1\},\n"
+                      r"((?:  (?:D|D2|X|Y|I) = \{[0-9a-fx, ]+\}[,;]\n){5})", t)
+    if not block:
+        sys.exit(f"FAIL {p}: the gf constants are not the shape tweetnacl_small_consts expects")
+    small = re.sub(r"^  (\w+) = ", r"  \1[16] = ", block.group(1), flags=re.M)
+    t = t.replace(block.group(0),
+                  "/* tweetnacl_small_consts */\ntypedef unsigned short u16;\nstatic const u16\n" + small +
+                  "sv gfc(gf o,const u16 *c) { int i; FOR(i,16) o[i]=c[i]; }\n"
+                  "sv gfi(gf o,int v) { int i; FOR(i,16) o[i]=0; o[0]=v; }\n", 1)
+    # (old, new, required): crypto_scalarmult is absent from an image
+    # without x25519_wdt, the rest is the signature check itself.
+    edits = [
+        ("    d[i]=a[i]=c[i]=0;\n  }\n  a[0]=d[0]=1;\n",
+         "    d[i]=a[i]=c[i]=x[i+16]=0;\n  }\n  a[0]=d[0]=1;\n  x[16]=0xDB41; x[17]=1; /* 121665 */\n", False),
+        ("    M(a,c,_121665);\n", "    M(a,c,x+16);\n", False),
+        ("  M(c, c, D2);\n", "  gfc(t, D2);\n  M(c, c, t);\n", True),
+        ("  set25519(p[0],gf0);\n  set25519(p[1],gf1);\n  set25519(p[2],gf1);\n  set25519(p[3],gf0);\n",
+         "  gfi(p[0],0);\n  gfi(p[1],1);\n  gfi(p[2],1);\n  gfi(p[3],0);\n", True),
+        ("  set25519(q[0],X);\n  set25519(q[1],Y);\n  set25519(q[2],gf1);\n  M(q[3],X,Y);\n",
+         "  gfc(q[0],X);\n  gfc(q[1],Y);\n  gfi(q[2],1);\n  M(q[3],q[0],q[1]);\n", True),
+        ("  set25519(r[2],gf1);\n", "  gfi(r[2],1);\n", True),
+        ("  M(den,num,D);\n", "  gfc(den2,D);\n  M(den,num,den2);\n", True),
+        ("  if (neq25519(chk, num)) M(r[0],r[0],I);\n",
+         "  if (neq25519(chk, num)) { gfc(t,I); M(r[0],r[0],t); }\n", True),
+        ("  if (par25519(r[0]) == (p[31]>>7)) Z(r[0],gf0,r[0]);\n",
+         "  if (par25519(r[0]) == (p[31]>>7)) { gfi(t,0); Z(r[0],t,r[0]); }\n", True),
+        ("static const u64 L[32] = {", "static const u8 L[32] = {", True),
+    ]
+    for old, new, required in edits:
+        n = t.count(old)
+        if n == 0 and not required:
+            continue
+        if n != 1:
+            sys.exit(f"FAIL {p}: tweetnacl_small_consts: {old.strip()!r} found {n} times")
+        t = t.replace(old, new, 1)
+    left = re.findall(r"\b(?:gf0|gf1|_121665)\b", t)
+    if left:
+        sys.exit(f"FAIL {p}: tweetnacl_small_consts: still named: {sorted(set(left))}")
+    # Whoever is left with a u16 constant where a gf is read would compile
+    # (a warning) and compute garbage: every use must be a gfc.
+    for name in ("D", "D2", "X", "Y", "I"):
+        uses = re.findall(r"[(,]\s*%s\s*[,)]" % name, t)
+        gfcs = re.findall(r"gfc\(\w+(?:\[\d\])?,\s*%s\)" % name, t)
+        if len(uses) != len(gfcs) or not gfcs:
+            sys.exit(f"FAIL {p}: tweetnacl_small_consts: {name} is read outside gfc")
+    p.write_text(t)
+    print(f"[ok]   {p}: field constants as u16, L as u8")
+
+
+def patch_small_mem(root: Path) -> None:
+    """memcpy, memmove, memset, memcmp and strchr by hand (CODEMORT #11).
+
+    The link takes newlib's ARM-state functions, written for speed: 1,372
+    bytes for the five in naboot-1.2.1.8-psk (Nab.elf, 2026-12-15). crypto/
+    nab_mem.s is 280, ARM state too, and not slower on any workload
+    tests/arm-mem.sh counts (a frame on words, off a word, 16 bytes, an
+    address compared, a buffer cleared, an overlapping move): -Os slowed
+    the USB and radio paths and failed on hardware three times
+    (docs/FLASH-MAP.md), so a smaller memcpy that was also slower was not
+    an option. An object on the link line wins over libc.a's member, which
+    is then never pulled in. The emulator compiles C for the host and does
+    not see this file: its proof is tests/arm-mem.sh (qemu-arm, 73,800
+    checks against C references), flashsim (the built image boots and
+    writes a flash with them), then the test rabbit. Idempotent.
+    """
+    dst = root / "sys/asm/nab_mem.s"
+    src = _staged_crypto(root) / "nab_mem.s"
+    if not src.exists():
+        sys.exit(f"FAIL small_mem: {src} is missing (Dockerfile COPY)")
+    if not (root / "sys/asm").is_dir():
+        sys.exit(f"FAIL small_mem: {root}/sys/asm is missing")
+    mk = (root / "Makefile").read_text()
+    if "AS_FILES = $(wildcard sys/asm/*.s)" not in mk:
+        sys.exit("FAIL small_mem: the Makefile no longer takes every sys/asm/*.s")
+    if dst.exists() and dst.read_text() == src.read_text():
+        print(f"[skip] {dst}: already there")
+        return
+    dst.write_text(src.read_text())
+    print(f"[ok]   {dst}: memcpy, memmove, memset, memcmp, strchr in 280 bytes")
+
+
+def patch_poly_arm(root: Path) -> None:
+    """Poly1305's block function in ARM state (2026-12-15).
+
+    poly_block is 25 products of 32 x 32 -> 64 bits. Thumb has no long
+    multiply: each one was a call to __aeabi_lmul with its arguments
+    shuffled into place, 754 bytes. In ARM state each is one UMULL or
+    UMLAL: 544 bytes, less the 8 of a veneer, and every record of the
+    session is authenticated faster. The C is the same (nab_bn_mul does the
+    same for the same reason); of the 220 functions of the crypto files it
+    is the only one smaller in ARM state by more than 16 bytes. Tests:
+    `make chachapoly` on the host, tests/arm-poly.sh on qemu-arm with the
+    firmware's flags. After tls_certs. Idempotent.
+    """
+    p = root / "src/net/chachapoly.c"
+    if not p.exists():
+        sys.exit("FAIL poly_arm: tls_certs must run first")
+    t = p.read_text()
+    if "/* poly_arm */" in t:
+        print(f"[skip] {p}: poly_block already in ARM state")
+        return
+    old = "static void poly_block(poly *p, const uint8_t m[16], uint32_t hibit)\n{\n"
+    if t.count(old) != 1:
+        sys.exit(f"FAIL {p}: poly_block is not the shape poly_arm expects")
+    t = t.replace(old, "/* poly_arm */\n#if defined(__thumb__) && defined(__ARM_ARCH)\n"
+                       "__attribute__((target(\"arm\")))\n#endif\n" + old, 1)
+    p.write_text(t)
+    print(f"[ok]   {p}: poly_block in ARM state (UMULL/UMLAL)")
+
+
+def patch_shared_zero32(root: Path) -> None:
+    """One table of 32 zero bytes and one X25519 base point (2026-12-15).
+
+    nab_tls.c carried four `static const uint8_t zero[32]` and two
+    `nine[32]`, one per block that needed it, and ieee80211.c a fifth run
+    of zeros (ieee80211_sae_release): 224 bytes of .rodata for 64 bytes of
+    content. One `nab_zero32` and one `nine` at file scope; the code that
+    reads them is untouched. After tls_certs and psk_dhe. Idempotent.
+    """
+    tls = root / "src/net/nab_tls.c"
+    if not tls.exists():
+        sys.exit("FAIL shared_zero32: tls_certs must run first")
+    t = tls.read_text()
+    if "/* shared_zero32 */" in t:
+        print(f"[skip] {tls}: already one zero[32]")
+        return
+    nz = len(re.findall(r"^ *static const uint8_t zero\[32\] = \{0\};\n", t, flags=re.M))
+    nn = len(re.findall(r"^ *static const uint8_t nine\[32\] = \{9\};\n", t, flags=re.M))
+    if nz < 2 or nn < 1:
+        sys.exit(f"FAIL {tls}: {nz} zero[32], {nn} nine[32]: not the shape shared_zero32 expects")
+    t = re.sub(r"^ *static const uint8_t zero\[32\] = \{0\};\n", "", t, flags=re.M)
+    t = re.sub(r"^ *static const uint8_t nine\[32\] = \{9\};\n", "", t, flags=re.M)
+    anchor = '#include "net/nab_tls.h"\n'
+    if t.count(anchor) != 1:
+        sys.exit(f"FAIL {tls}: no include to anchor shared_zero32 on")
+    t = t.replace(anchor, anchor +
+                  "/* shared_zero32 */\n"
+                  "const uint8_t nab_zero32[32] = {0};\n"
+                  "#define zero nab_zero32\n"
+                  "/* X25519's base point; unused in a build without a key share */\n"
+                  "static const uint8_t nine[32] __attribute__((unused)) = {9};\n", 1)
+    tls.write_text(t)
+    print(f"[ok]   {tls}: one zero[32] for {nz}, one nine[32] for {nn}")
+
+    wifi = root / "src/net/ieee80211.c"
+    old = "  static const uint8_t zero[IEEE80211_SAE_REQ_LEN];\n"
+    w, wnl = read_flat(wifi) if wifi.exists() else ("", "\n")
+    if w.count(old) != 1:
+        print(f"[skip] {wifi}: no zero[IEEE80211_SAE_REQ_LEN] (sae_required not applied)")
+        return
+    a = w.index(old)
+    b = w.index("\n}\n", a)
+    body = w[a + len(old):b]
+    body = re.sub(r"\bzero\b", "nab_zero32", body)
+    w = (w[:a] +
+         "  /* shared_zero32: nab_tls.c's zeros, which must be long enough */\n"
+         "  extern const uint8_t nab_zero32[32];\n"
+         "  typedef char nab_zero32_fits[(IEEE80211_SAE_REQ_LEN <= 32) ? 1 : -1];\n" +
+         body + w[b:])
+    write_flat(wifi, w, wnl)
+    print(f"[ok]   {wifi}: ieee80211_sae_release compares with nab_zero32")
+
+
+def patch_aes_one_schedule(root: Path) -> None:
+    """One AES key schedule, and InvMixColumns without a multiplier (2026-12-15).
+
+    cmac.c's aes128_encrypt_block expanded its key with a copy of the loop
+    aes128.c has in aes128_dec_init: the decryption of FIPS-197 5.3 runs on
+    the encryption's round keys, so the two are one schedule. And
+    aes128.c multiplied in GF(2^8) by 9, 11, 13 and 14 with a general
+    gmul(); InvMixColumns is MixColumns after two xtime() on a0^a2 and
+    a1^a3 (the usual identity, FIPS-197 4.3's polynomial factored), which
+    needs no gmul at all. Tests: `make aes-one` (FIPS-197 both ways,
+    RFC 3394, CMAC, and 20 000 random blocks against the files as they
+    were). After share_sbox. Idempotent.
+    """
+    aes = root / "src/net/aes128.c"
+    cmac = root / "src/net/cmac.c"
+    a, anl = read_flat(aes)
+    c, cnl = read_flat(cmac)
+    if "/* aes_one_schedule */" in c:
+        print(f"[skip] {cmac}: already on aes128.c's key schedule")
+        return
+    s = c.find("  uint8_t rk[176], st[16];\n  uint8_t rcon = 0x01;\n")
+    e = c.find("  for (i = 0; i < 16; i++) st[i] = (uint8_t)(in[i] ^ rk[i]);\n")
+    if s < 0 or e < s or c.count("#include \"net/cmac.h\"\n") != 1:
+        sys.exit(f"FAIL {cmac}: aes128_encrypt_block is not the shape aes_one_schedule expects")
+    c = (c[:s] +
+         "  /* aes_one_schedule */\n"
+         "  struct aes128_dec ks;\n"
+         "  const uint8_t *rk = ks.rk;\n"
+         "  uint8_t st[16];\n"
+         "  int i, r, c;\n\n"
+         "  aes128_dec_init(&ks, key);\n\n" + c[e:])
+    c = c.replace("#include \"net/cmac.h\"\n", "#include \"net/cmac.h\"\n#include \"net/aes128.h\"\n", 1)
+
+    gs = a.find("/* GF(2^8) multiply, only ever called with small constants */\n")
+    ge = a.find("void aes128_dec_init(")
+    ms = a.find("static void inv_mix_columns(uint8_t *st)\n")
+    me = a.find("void aes128_dec_block(")
+    if min(gs, ge, ms, me) < 0 or not gs < ge < ms < me:
+        sys.exit(f"FAIL {aes}: gmul/inv_mix_columns are not the shape aes_one_schedule expects")
+    new_mix = (
+        "/* aes_one_schedule: InvMixColumns as MixColumns after a preprocessing\n"
+        "   step, {0e,0b,0d,09} = {02,03,01,01} x {05,00,04,00}. */\n"
+        "static void inv_mix_columns(uint8_t *st)\n"
+        "{\n"
+        "\tuint32_t c;\n"
+        "\tfor(c=0;c<16;c+=4) {\n"
+        "\t\tuint8_t a0 = st[c+0], a1 = st[c+1], a2 = st[c+2], a3 = st[c+3];\n"
+        "\t\tuint8_t u = xtime(xtime((uint8_t)(a0 ^ a2)));\n"
+        "\t\tuint8_t v = xtime(xtime((uint8_t)(a1 ^ a3)));\n"
+        "\t\tuint8_t all;\n"
+        "\t\ta0 ^= u; a1 ^= v; a2 ^= u; a3 ^= v;\n"
+        "\t\tall = (uint8_t)(a0 ^ a1 ^ a2 ^ a3);\n"
+        "\t\tst[c+0] = (uint8_t)(a0 ^ all ^ xtime((uint8_t)(a0 ^ a1)));\n"
+        "\t\tst[c+1] = (uint8_t)(a1 ^ all ^ xtime((uint8_t)(a1 ^ a2)));\n"
+        "\t\tst[c+2] = (uint8_t)(a2 ^ all ^ xtime((uint8_t)(a2 ^ a3)));\n"
+        "\t\tst[c+3] = (uint8_t)(a3 ^ all ^ xtime((uint8_t)(a3 ^ a0)));\n"
+        "\t}\n"
+        "}\n\n")
+    a = a[:gs] + a[ge:ms] + new_mix + a[me:]
+    write_flat(cmac, c, cnl)
+    write_flat(aes, a, anl)
+    print(f"[ok]   {cmac}, {aes}: one key schedule, InvMixColumns on xtime alone")
+
+
+_RATE_TABLES_C = r'''/* rate_tables (apply-mods.py, 2026-12-15): the three switch statements
+   and the twelve tests as two tables indexed by the IEEE80211_RATEMASK
+   bit. Same values for every input, the oddities included: 12 and 18 Mb/s
+   have no RT2501 rate here and fall to RT2501_RATE_1, as they did
+   (tests/test_rate_tables.c compares every mask and every rate). */
+static const uint8_t ieee80211_rate_tab[12] = {
+	2, 4, 11, 12, 18, 22, 24, 36, 48, 72, 96, 108
+};
+static const uint8_t ieee80211_rt2501rate_tab[12] = {
+	RT2501_RATE_1, RT2501_RATE_2, RT2501_RATE_5_5, RT2501_RATE_6,
+	RT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_1, RT2501_RATE_1,
+	RT2501_RATE_24, RT2501_RATE_36, RT2501_RATE_48, RT2501_RATE_54
+};
+
+static uint16_t ieee80211_rate_to_mask(uint8_t rate)
+{
+	uint32_t i;
+	for(i=0;i<12;i++)
+		if(ieee80211_rate_tab[i] == rate) return (uint16_t)(1u << i);
+#ifdef DEBUG_WIFI
+	sprintf(dbg_buffer,
+		"Unknown rate in ieee80211_rate_to_mask (%d)"EOL,
+		rate);
+	DBG_WIFI(dbg_buffer);
+#endif
+	return 0;
+}
+
+/* The bit of a mask that has exactly one of the twelve, or 12. */
+static uint32_t ieee80211_mask_bit(uint16_t mask)
+{
+	uint32_t i;
+	for(i=0;i<12;i++)
+		if(mask == (1u << i)) break;
+	return i;
+}
+
+static uint8_t ieee80211_mask_to_rate(uint16_t mask)
+{
+	uint32_t i = ieee80211_mask_bit(mask);
+	if(i == 12) {
+		DBG_WIFI("Unknown mask in ieee80211_mask_to_rate"EOL);
+		return 0;
+	}
+	return ieee80211_rate_tab[i];
+}
+
+static uint8_t ieee80211_mask_to_rt2501rate(uint16_t mask)
+{
+	uint32_t i = ieee80211_mask_bit(mask);
+	return (i == 12) ? RT2501_RATE_1 : ieee80211_rt2501rate_tab[i];
+}
+
+/* The two masks differ in three bits: 6, 9 and 11 Mb/s are bits 3, 4, 5
+   in one and 4, 5, 3 in the other. */
+static uint16_t ieee80211_mask_to_rt2501mask(unsigned short ieee80211mask)
+{
+	return (uint16_t)((ieee80211mask & 0x0FC7)
+	                | ((ieee80211mask & 0x0018) << 1)
+	                | ((ieee80211mask & 0x0020) >> 2));
+}
+
+'''
+
+
+def patch_rate_tables(root: Path) -> None:
+    """ieee80211.c's rate conversions as tables (2026-12-15).
+
+    ieee80211_rate_to_mask, _mask_to_rate, _mask_to_rt2501rate and
+    _mask_to_rt2501mask: three switch statements of twelve cases and
+    twelve tests, 392 bytes and more inlined in the scan. Two tables of
+    twelve bytes and a search. A radio file: nothing changes but how the
+    same values are found, and tests/test_rate_tables.c (`make
+    rate-tables`) compares the old and the new functions on all 65 536
+    masks and all 256 rates. The step also checks the constants the bit
+    trick stands on. Idempotent.
+    """
+    p = root / "src/net/ieee80211.c"
+    t, nl = read_flat(p)
+    if "/* rate_tables (apply-mods.py" in t:
+        print(f"[skip] {p}: rate conversions already tables")
+        return
+    s = t.find("static uint16_t ieee80211_rate_to_mask(uint8_t rate)\n")
+    e = t.find("static uint8_t ieee80211_crypt_to_rt2501cipher(uint8_t crypt)\n")
+    if s < 0 or e < s:
+        sys.exit(f"FAIL {p}: the rate functions are not where rate_tables expects")
+    import hashlib
+    h = hashlib.sha256(t[s:e].encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    if h != _RATE_TABLES_OLD_SHA:
+        sys.exit(f"FAIL {p}: the rate functions changed ({h}); rate_tables was proven on {_RATE_TABLES_OLD_SHA}")
+    hdr = read_flat(root / "inc/usb/rt2501usb.h")[0]
+    order = ["1", "2", "5_5", "6", "9", "11", "12", "18", "24", "36", "48", "54"]
+    rt = ["1", "2", "5_5", "11", "6", "9", "12", "18", "24", "36", "48", "54"]
+    for name, lst in (("IEEE80211", order), ("RT2501", rt)):
+        for bit, r in enumerate(lst):
+            if not re.search(r"#define\s+%s_RATEMASK_%s\s+\(1<<%d\)" % (name, r, bit), hdr):
+                sys.exit(f"FAIL rate_tables: {name}_RATEMASK_{r} is not bit {bit}")
+    t = t[:s] + _RATE_TABLES_C + t[e:]
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: rate conversions as two tables of twelve bytes")
+
+
+_RATE_TABLES_OLD_SHA = "52ff3d5cdc8d7adb"
+
+
+def patch_rate_12_18(root: Path) -> None:
+    """12 and 18 Mb/s sent at 12 and 18 Mb/s (2026-12-16).
+
+    Violet's ieee80211_mask_to_rt2501rate has no case for 12 and 18 Mb/s:
+    they fall to RT2501_RATE_1. The rate follows the signal
+    (ieee80211_new_rssi_sample): between -74 and -79 dBm, a rabbit a room
+    away from its access point, it asks for 18 or 12, gets it from any
+    802.11g AP, and every data frame leaves at 1 Mb/s -- 12 to 18 times the
+    air time -- while the Duration field is still computed for 12 or 18
+    (ieee80211_mask_to_rate has both). The driver has both rates
+    (RT2501_RATE_12 = 6, RT2501_RATE_18 = 7, RateIdToPlcpSignal). Found by
+    rate_tables' exhaustive comparison, kept there unchanged on purpose.
+    Works on the switch and on rate_tables' table; tests/test_rate_tables.c
+    (`make rate-12-18`) checks that only those two masks change. Idempotent.
+    """
+    p = root / "src/net/ieee80211.c"
+    t, nl = read_flat(p)
+    if "RT2501_RATE_12" in t and "RT2501_RATE_18" in t:
+        print(f"[skip] {p}: 12 and 18 Mb/s already mapped")
+        return
+    old_tab = "\tRT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_1, RT2501_RATE_1,\n"
+    old_sw = ("\t\tcase IEEE80211_RATEMASK_9:\n\t\t\treturn RT2501_RATE_9;\n"
+              "\t\tcase IEEE80211_RATEMASK_24:\n\t\t\treturn RT2501_RATE_24;\n")
+    if t.count(old_tab) == 1:
+        t = t.replace(old_tab, "\tRT2501_RATE_9, RT2501_RATE_11, RT2501_RATE_12, RT2501_RATE_18,\n")
+        t = t.replace("   bit. Same values for every input, the oddities included: 12 and 18 Mb/s\n"
+                      "   have no RT2501 rate here and fall to RT2501_RATE_1, as they did\n",
+                      "   bit. Same values for every input, except 12 and 18 Mb/s, which fell\n"
+                      "   to RT2501_RATE_1 before rate_12_18\n")
+    elif t.count(old_sw) == 1:
+        t = t.replace(old_sw, "\t\tcase IEEE80211_RATEMASK_9:\n\t\t\treturn RT2501_RATE_9;\n"
+                      "\t\tcase IEEE80211_RATEMASK_12:\n\t\t\treturn RT2501_RATE_12;\n"
+                      "\t\tcase IEEE80211_RATEMASK_18:\n\t\t\treturn RT2501_RATE_18;\n"
+                      "\t\tcase IEEE80211_RATEMASK_24:\n\t\t\treturn RT2501_RATE_24;\n")
+    else:
+        sys.exit(f"FAIL {p}: neither the switch nor rate_tables' table where rate_12_18 expects them")
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: 12 and 18 Mb/s sent at 12 and 18 Mb/s")
+
+
 def _staged_crypto(root: Path) -> Path:
     """Where the build containers stage our crypto sources (see Dockerfile:
     /build/sae-crypto, outside the nabgcc tree); the repo's crypto/ when
@@ -651,6 +1045,422 @@ def patch_adoption_kx(root: Path) -> None:
             "              len=sysSave(VSTARTBIN(p),index,VSIZEBIN(p),VSTARTBIN(q),start,len);\n"), 1)
     write_flat(q, t, q_nl)
     print(f"[ok]   adoption_kx: kxBegin/kxFinish/kxUse, latched at OPbytecode, key hidden from load and save")
+
+
+def patch_adoption_pq(root: Path) -> None:
+    """Adoption v2: X25519 + ML-KEM-768, the warren's key pair, our encapsulation.
+
+    Clara, 2026-12-04: "travaille sur le chiffrement post quantique de
+    naboot". Whoever records an adoption today and breaks X25519 later
+    holds the rabbit's key; the Karotz answered that with a hybrid exchange
+    (terrier #639). Here the flash decides the shape (docs/ADOPTION-KEY.md,
+    tools/cost): a key pair and a decapsulation do not fit in the 8 KB
+    Naboot 1.2.1.4 leaves, an encapsulation does (mlkem-native, -Os, Keccak
+    one state at a time, 5.2 KB). So the warren makes the ML-KEM key pair:
+
+      GET  kx.jsp?m=&p=<X25519 hex>&v=2    -> 64 hex digits, then the warren's
+                                              ML-KEM-768 key, 1184 raw bytes
+      POST kx.jsp?m=&c=1, body: ciphertext -> "ok": the warren holds the key
+
+    kxEncap ek -> the ciphertext, or nil: the key is refused (FIPS 203 7.2)
+    or the entropy pool is short. kxFinish then derives the Terrier's
+    kx.derive_hybrid, and after a refused kxEncap it derives nothing: an
+    answer that offered ML-KEM is never finished with X25519 alone. A warren
+    that answers 64 hex digits (one that predates v2: the Home Assistant
+    add-on) gets the exchange it always had.
+
+    The rabbit keeps the key and lights the colours only on the warren's
+    "ok"; a refusal ends this attempt (&k=6), a lost answer is the usual
+    second try. The encapsulation's buffers (13.4 KB) are a VM string for
+    the call -- 15 KB of stack would not fit the 4 KB user stack -- wiped
+    and dropped after (crypto/nab_mlkem.c).
+    """
+    if not (root / "src/net/nab_kx_vm.c").exists():
+        sys.exit("FAIL adoption_pq: adoption_kx must run first")
+    here = _staged_crypto(root)
+    mlk = root.parent / "mlkem-native"
+    if not (mlk / "mlkem_native.c").exists():
+        mlk = Path(__file__).resolve().parent / "vendor/mlkem-native"
+    dst = root / "mlkem-native"
+    if not dst.exists():
+        shutil.copytree(mlk, dst)
+    (root / "src/net/nab_mlkem.c").write_text((here / "nab_mlkem.c").read_text())
+    (root / "inc/net/nab_mlkem.h").write_text((here / "nab_mlkem.h").read_text())
+
+    mk = root / "Makefile"
+    t, nl = read_flat(mk)
+    if "# adoption_pq" not in t:
+        t += ("\n# adoption_pq: ML-KEM-768 encapsulation at -Os, mlkem-native beside src/\n"
+              "obj/src/net/nab_mlkem.o : CFLAGS += -Os -Imlkem-native\n"
+              "obj/src/net/nab_kx.o : CFLAGS += -DNAB_KX_PQ\n"
+              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_PQ\n"
+              "obj/src/net/nab_tls_vm.o : CFLAGS += -DNAB_KX_PQ\n")
+        write_flat(mk, t, nl)
+
+    q = root / "src/vm/vinterp.c"
+    t, q_nl = read_flat(q)
+    if "nab_kx_vm_encap" not in t:
+        a = "int nab_kx_vm_begin(uint8_t *pub);\n"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL {q}: adoption_kx's declarations missing")
+        t = t.replace(a, a + "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n"
+                      "int nab_kx_vm_renew(const uint8_t *in, uint32_t len, uint8_t *out, uint8_t *scratch, uint32_t slen);\n", 1)
+        write_flat(q, t, q_nl)
+    add_core_opcode(root, "kxEncap", "fun[S]S", 1,
+        "      case OPkxEncap:\n"
+        "        {\n"
+        "          /* adoption_pq: ML-KEM-768 to the warren's key, ~1.5 M\n"
+        "             instructions. Its scratch is a VM string, wiped by\n"
+        "             nab_mlkem.c and dropped: no internal RAM, no fixed region. */\n"
+        "          int32_t r=NIL;\n"
+        "          int32_t e=VALTOPNT(VSTACKGET(0));\n"
+        "          if (e!=NIL && VSIZEBIN(e)==1184)\n"
+        "          {\n"
+        "            int32_t ct=VMALLOCBIN(1088);\n"
+        "            if (ct>=0)\n"
+        "            {\n"
+        "              int32_t sc;\n"
+        "              VPUSH(PNTTOVAL(ct));   /* a root while the scratch is found */\n"
+        "              sc=VMALLOCBIN(14336);\n"
+        "              ct=VALTOPNT(VPULL());\n"
+        "              e=VALTOPNT(VSTACKGET(0));\n"
+        "              if (sc>=0 && nab_kx_vm_encap((const uint8_t*)VSTARTBIN(e),(uint8_t*)VSTARTBIN(ct),\n"
+        "                                           (uint8_t*)VSTARTBIN(sc),14336))\n"
+        "                r=PNTTOVAL(ct);\n"
+        "            }\n"
+        "          }\n"
+        "          VSTACKSET(0,r);\n"
+        "        }\n"
+        "        break;\n")
+    add_core_opcode(root, "kxRenew", "fun[S]S", 1,
+        "      case OPkxRenew:\n"
+        "        {\n"
+        "          /* adoption_pq: an X25519-only key renewed with ML-KEM-768\n"
+        "             (nab_kx_vm_renew): ek -> ct+HMAC, the warren's tag -> the\n"
+        "             renewed key, \"\" -> \".pq\" for a key renewed before. */\n"
+        "          int32_t r=NIL;\n"
+        "          int32_t s=VALTOPNT(VSTACKGET(0));\n"
+        "          if (s!=NIL)\n"
+        "          {\n"
+        "            int32_t n=VSIZEBIN(s);\n"
+        "            if (n<=1) { if (nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,NULL,NULL,0)==0) r=PNTTOVAL(s); }\n"
+        "            else if (n==1184 || n==32)\n"
+        "            {\n"
+        "              int32_t o=VMALLOCBIN(n==32?32:1120);\n"
+        "              if (o>=0)\n"
+        "              {\n"
+        "                int32_t sc=-1;\n"
+        "                VPUSH(PNTTOVAL(o));\n"
+        "                if (n==1184) sc=VMALLOCBIN(14336);\n"
+        "                o=VALTOPNT(VPULL());\n"
+        "                s=VALTOPNT(VSTACKGET(0));\n"
+        "                if ((n==32 || sc>=0) && nab_kx_vm_renew((const uint8_t*)VSTARTBIN(s),n,(uint8_t*)VSTARTBIN(o),\n"
+        "                                    sc>=0?(uint8_t*)VSTARTBIN(sc):NULL,14336)>0)\n"
+        "                  r=PNTTOVAL(o);\n"
+        "              }\n"
+        "            }\n"
+        "          }\n"
+        "          VSTACKSET(0,r);\n"
+        "        }\n"
+        "        break;\n")
+
+    b = root / "mtl/boot/boot.0.0.0.13.mtl"
+    t, nl = read_flat(b)
+    if "kxEncap" in t:
+        print(f"[skip] {b}: adoption already hybrid")
+        return
+    if "kxwhy" not in t and os.environ.get("NAB_SIM"):
+        # The emulator's VM: the opcode only; its bootloader bytecode comes
+        # from the image under test.
+        print("[ok]   adoption_pq: kxEncap (VM, no bootloader)")
+        return
+    def rep(old: str, new: str, what: str) -> None:
+        nonlocal t
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {b}: expected one {what}, found {t.count(old)} (kx_report first)")
+        t = t.replace(old, new, 1)
+    rep("fun _kxcbhttp httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\t// an attempt already given up\n"
+        "\tlet kx_unhex httpgetcontent res -> w in\n"
+        "\tlet if w!=nil then kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if w==nil then 4 else 5;\n"
+        "\tif r!=nil then\n"
+        "\t(\n"
+        "\t\tstrcpy conf CONF_KXKEY r 0 32;\n"
+        "\t\tstrset conf CONF_KXFLAG 75;\n"
+        "\t\tstrcpy conf CONF_KXCOLORS r 32 5;\n"
+        "\t\tconfSave;\n"
+        "\t\tkxUse strsub r 0 32;\n"
+        "\t\tset kxshow=time+KX_SHOW;\n"
+        "\t\t0\n"
+        "\t);\n"
+        "\tif res==nil then kx_again else kx_done;\n"
+        "\t0\n"
+        "\t);;\n",
+        "var kxurl;;\n"
+        "var kxr;;\n"
+        "\n"
+        "fun kx_keep r=\n"
+        "\tstrcpy conf CONF_KXKEY r 0 32;\n"
+        "\tstrset conf CONF_KXFLAG 75;\n"
+        "\tstrcpy conf CONF_KXCOLORS r 32 5;\n"
+        "\tconfSave;\n"
+        "\tkxUse strsub r 0 32;\n"
+        "\tset kxshow=time+KX_SHOW;\n"
+        "\t0;;\n"
+        "\n"
+        "// adoption_pq: the warren's answer to the ciphertext. Only \"ok\" says it\n"
+        "// holds the same key; then the rabbit keeps it and lights the colours.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if c==nil then 6 else if strcmp c \"ok\" then 6 else 5;\n"
+        "\tif kxwhy==5 then kx_keep kxr;\n"
+        "\tset kxr=nil;\n"
+        "\tif res==nil then kx_again else kx_done;\n"
+        "\t0\n"
+        "\t);;\n"
+        "\n"
+        "// 64 hex digits, then the warren's ML-KEM-768 key (adoption v2): the rabbit\n"
+        "// encapsulates to it and sends the ciphertext back. A key kxEncap refuses\n"
+        "// ends the attempt; it is never finished with X25519 alone.\n"
+        "fun _kxcbhttp httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\t// an attempt already given up\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet kx_unhex c -> w in\n"
+        "\tlet if w==nil then nil else if (strlen c)==1248 then kxEncap strsub c 64 1184 -> ct in\n"
+        "\tlet if w==nil then nil else if ct==nil && (strlen c)!=64 then nil else kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 4 else 5;\n"
+        "\tif r==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse if ct==nil then (kx_keep r; kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=r;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=1\"::nil)\n"
+        "\t\t\tct #_kxcbct HTTP_NORMAL;\n"
+        "\t\t0\n"
+        "\t);\n"
+        "\t0\n"
+        "\t);;\n",
+        "kx callback")
+    rep("fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==67 then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n",
+        "// adoption_pq: a confirmed key agreed with X25519 alone ('C') is renewed\n"
+        "// with ML-KEM-768 once per boot until it works ('Q' after). kxrk: tried.\n"
+        "// &k=7 in bc.jsp: this rabbit holds a renewed key, for a plain boot.\n"
+        "fun kx_step url=\n"
+        "\tif kxdone!=nil then 0\n"
+        "\telse let strget conf CONF_KXFLAG -> f in\n"
+        "\tif f==75 || f==81 || (f==67 && kxhttp==nil && kxrk!=nil) then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif f==75 then set kxshow=time+KX_SHOW;\n"
+        "\t\tif f==81 then (kxRenew \"\"; set kxwhy=7);\n"
+        "\t\tset kxdone=1;\n"
+        "\t\t0\n"
+        "\t)\n"
+        "\telse if f==67 && kxhttp==nil then\n"
+        "\t(\n"
+        "\t\tkxUse strsub conf CONF_KXKEY 32;\n"
+        "\t\tif (kxRenew \"?\")==nil then\n"
+        "\t\t(\n"
+        "\t\t\t// The coins come from the pool too: ask again next pass, and\n"
+        "\t\t\t// boot on the old key after KX_WAIT seconds.\n"
+        "\t\t\tif kxwait==nil then set kxwait=time;\n"
+        "\t\t\tif time-kxwait>KX_WAIT then kx_done;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t\telse\n"
+        "\t\t(\n"
+        "\t\t\tset kxrk=1; set kxt0=time; set kxurl=url;\n"
+        "\t\t\tset kxhttp=httprequest \"GET\" (strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&r=1\"::nil) nil #_kxcbrk HTTP_NORMAL;\n"
+        "\t\t\t0\n"
+        "\t\t)\n"
+        "\t)\n",
+        "kx_step's key branch")
+    rep("var kxurl;;\n",
+        "var kxurl;;\n"
+        "var kxrk;;\n"
+        "\n"
+        "// The renewal's two answers: the warren's ML-KEM key, then its tag over\n"
+        "// the renewed key. Anything else, or nothing, leaves the old key; the\n"
+        "// next boot tries again.\n"
+        "fun _kxcbrk2 httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==32 then kxRenew c -> k in\n"
+        "\t(\n"
+        "\tif k!=nil then (strcpy conf CONF_KXKEY k 0 32; strset conf CONF_KXFLAG 81; confSave; set kxwhy=7);\n"
+        "\tkx_done\n"
+        "\t);;\n"
+        "\n"
+        "fun _kxcbrk httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)==1184 then kxRenew c -> o in\n"
+        "\tif o==nil then kx_done\n"
+        "\telse (set kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=2\"::nil)\n"
+        "\t\to #_kxcbrk2 HTTP_NORMAL; 0);;\n",
+        "kxurl")
+    rep("\tif f==67 then ok\n", "\tif f==67 || f==81 then ok\n", "kx_accept's confirmed test")
+    rep("fun boottls_wanted= (strget conf CONF_KXFLAG)==67 && boottlsfail==nil;;",
+        "fun boottls_wanted= let strget conf CONF_KXFLAG -> f in (f==67 || f==81) && boottlsfail==nil;;",
+        "boottls_wanted")
+    rep("fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::nil;;\n",
+        "fun kx_url url pub=strcatlist url::\"/kx.jsp?m=\"::(webmac netMac)::\"&p=\"::(kx_hex pub)::\"&v=2\"::nil;;\n",
+        "kx_url")
+    rep("else (set kxt0=time; set kxhttp=httprequest \"GET\" (kx_url url pub)",
+        "else (set kxt0=time; set kxurl=url; set kxhttp=httprequest \"GET\" (kx_url url pub)",
+        "kx request")
+    write_flat(b, t, nl)
+    print(f"[ok]   adoption_pq: kxEncap, ML-KEM-768 encapsulation, kx.jsp v=2 and the ciphertext POST")
+
+
+def patch_kx_commit(root: Path) -> None:
+    """Adoption v3: the warren commits to a nonce before it sees the rabbit's.
+
+    From the 2026-12-20 review. The five colours are 15 bits, and in v2 a
+    party in the middle chooses its last value after seeing everything that
+    goes into them: it answers the rabbit, reads the rabbit's ciphertext
+    (the rabbit's colours are then fixed), and grinds the ciphertext it
+    sends the warren until the warren's colours are the same, 32,768 ML-KEM
+    encapsulations on average (tools/kx-grind.py: seconds). The owner then
+    confirms two keys that are both the attacker's.
+
+      GET  kx.jsp?m=&p=<X25519 hex>&v=3  -> 64 hex digits, the warren's
+                                            ML-KEM-768 key (1184), then
+                                            C = SHA-256("nabkx3 commit" || Nw)
+      POST kx.jsp?m=&c=3, body ct || Nr  -> "ok" || Nw (34 bytes)
+
+    The rabbit checks Nw against C and derives the Terrier's kx.derive_commit:
+    derive_hybrid with Nr || Nw in the info, salt "nabaztag adoption v3". On
+    each side the attacker's last choice (its nonce to the rabbit, its
+    ciphertext and nonce to the warren) is made before the nonce that fixes
+    that side's colours is known to it: one try in 32,768, as the colours
+    always claimed. The rabbit takes no answer without a commitment -- a
+    v2 or v1 answer ends the attempt (&k=4) -- or a party in the middle
+    would answer v2 and grind as before. A warren must speak v3 before an
+    image with this step is released (the Terrier, the add-on); rabbits on
+    an older Naboot keep adopting with v1/v2, which the warrens keep.
+    kxEncap takes ek || C, kxFinish takes w || Nw (crypto/nab_kx_vm.c,
+    NAB_KX_COMMIT). After adoption_pq. Idempotent.
+    """
+    if not (root / "src/net/nab_mlkem.c").exists():
+        sys.exit("FAIL kx_commit: adoption_pq must run first")
+    mk = root / "Makefile"
+    t, nl = read_flat(mk)
+    if "# kx_commit" not in t:
+        t += ("\n# kx_commit: adoption v3, commit-then-reveal on the colours\n"
+              "obj/src/net/nab_kx.o : CFLAGS += -DNAB_KX_COMMIT\n"
+              "obj/src/net/nab_kx_vm.o : CFLAGS += -DNAB_KX_COMMIT\n")
+        write_flat(mk, t, nl)
+
+    q = root / "src/vm/vinterp.c"
+    t, q_nl = read_flat(q)
+    if "nab_kx_vm_commit" in t:
+        print(f"[skip] {q}: kx_commit opcodes already there")
+    else:
+        def rq(old: str, new: str, what: str) -> None:
+            nonlocal t
+            if t.count(old) != 1:
+                sys.exit(f"FAIL {q}: kx_commit: expected one {what}, found {t.count(old)}")
+            t = t.replace(old, new, 1)
+        a = "int nab_kx_vm_encap(const uint8_t *ek, uint8_t *ct, uint8_t *scratch, uint32_t len);\n"
+        rq(a, a + "int nab_kx_vm_commit(const uint8_t *cw, uint8_t *nr);\n"
+                  "int nab_kx_vm_reveal(const uint8_t *nw);\n", "kxEncap declaration")
+        rq("          if (e!=NIL && VSIZEBIN(e)==1184)\n",
+           "          /* kx_commit: ek || C (1216) -> ct || Nr (1120) */\n"
+           "          if (e!=NIL && (VSIZEBIN(e)==1184 || VSIZEBIN(e)==1216))\n", "kxEncap size test")
+        rq("            int32_t ct=VMALLOCBIN(1088);\n",
+           "            int32_t ct=VMALLOCBIN(VSIZEBIN(e)==1216?1120:1088);\n", "kxEncap allocation")
+        rq("                                           (uint8_t*)VSTARTBIN(sc),14336))\n"
+           "                r=PNTTOVAL(ct);\n",
+           "                                           (uint8_t*)VSTARTBIN(sc),14336)\n"
+           "                  && (VSIZEBIN(e)!=1216 || nab_kx_vm_commit((const uint8_t*)VSTARTBIN(e)+1184,\n"
+           "                                                            (uint8_t*)VSTARTBIN(ct)+1088)))\n"
+           "                r=PNTTOVAL(ct);\n", "kxEncap result")
+        rq("          if (w!=NIL && VSIZEBIN(w)==32)\n          {\n            uint8_t wpub[32];\n",
+           "          /* kx_commit: w || Nw (64), Nw checked against the commitment */\n"
+           "          if (w!=NIL && (VSIZEBIN(w)==32\n"
+           "                         || (VSIZEBIN(w)==64 && nab_kx_vm_reveal((const uint8_t*)VSTARTBIN(w)+32))))\n"
+           "          {\n            uint8_t wpub[32];\n", "kxFinish size test")
+        write_flat(q, t, q_nl)
+        print(f"[ok]   {q}: kxEncap takes a commitment, kxFinish its reveal")
+
+    b = root / "mtl/boot/boot.0.0.0.13.mtl"
+    t, nl = read_flat(b)
+    if "\"&v=3\"" in t:
+        print(f"[skip] {b}: adoption already v3")
+        return
+    if "kxEncap" not in t and os.environ.get("NAB_SIM"):
+        print("[ok]   kx_commit: the opcodes (VM, no bootloader)")
+        return
+    def rep(old: str, new: str, what: str) -> None:
+        nonlocal t
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {b}: kx_commit: expected one {what}, found {t.count(old)} (adoption_pq first)")
+        t = t.replace(old, new, 1)
+    rep("// adoption_pq: the warren's answer to the ciphertext. Only \"ok\" says it\n"
+        "// holds the same key; then the rabbit keeps it and lights the colours.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if c==nil then 6 else if strcmp c \"ok\" then 6 else 5;\n"
+        "\tif kxwhy==5 then kx_keep kxr;\n",
+        "// kx_commit: \"ok\" and the warren's nonce, which kxFinish checks against\n"
+        "// the commitment before it derives anything. kxr holds the warren's key.\n"
+        "fun _kxcbct httpreq res=\n"
+        "\tif httpreq!=kxhttp then 0 else\n"
+        "\tlet httpgetcontent res -> c in\n"
+        "\tlet if c==nil then nil else if (strlen c)!=34 then nil else if strcmp strsub c 0 2 \"ok\" then nil\n"
+        "\t\telse kxFinish strcatlist kxr::(strsub c 2 32)::nil -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 6 else 5;\n"
+        "\tif r!=nil then kx_keep r;\n",
+        "the ciphertext callback")
+    rep("\tlet if w==nil then nil else if (strlen c)==1248 then kxEncap strsub c 64 1184 -> ct in\n"
+        "\tlet if w==nil then nil else if ct==nil && (strlen c)!=64 then nil else kxFinish w -> r in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if r==nil then 4 else 5;\n"
+        "\tif r==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse if ct==nil then (kx_keep r; kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=r;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=1\"::nil)\n",
+        "\t// kx_commit: 64 hex digits, the ML-KEM key and the warren's commitment,\n"
+        "\t// nothing less: an answer without a commitment ends the attempt.\n"
+        "\tlet if w==nil then nil else if (strlen c)==1280 then kxEncap strsub c 64 1216 -> ct in\n"
+        "\t(\n"
+        "\tset kxt=time-kxt0;\n"
+        "\tset kxwhy=if res==nil then 3 else if ct==nil then 4 else 5;\n"
+        "\tif ct==nil then (if res==nil then kx_again else kx_done)\n"
+        "\telse\n"
+        "\t(\n"
+        "\t\tset kxr=w;\n"
+        "\t\tset kxhttp=httprequest \"POST\" (strcatlist kxurl::\"/kx.jsp?m=\"::(webmac netMac)::\"&c=3\"::nil)\n",
+        "the key callback")
+    rep("::\"&v=2\"::nil;;\n", "::\"&v=3\"::nil;;\n", "kx_url's v=2")
+    write_flat(b, t, nl)
+    print(f"[ok]   {b}: adoption v3, the warren's commitment before the rabbit's nonce")
 
 
 def patch_tls_psk(root: Path) -> None:
@@ -3992,7 +4802,7 @@ def patch_flash_verify(root: Path) -> None:
   {
     uint32_t spin=0;
     while((get_value(FLACON) & (0x04|0x8|0x2))!= 0x2)
-      if(++spin > 0x100000) return 1;   /* erase never completed */
+      if(++spin > 0x100000) FLASH_FAIL(1);   /* erase never completed */
   }
 
   //----------------------------------------------------------------
@@ -4000,7 +4810,7 @@ def patch_flash_verify(root: Path) -> None:
   // nothing to be gained by programming on top of it.
   //----------------------------------------------------------------
   for(cmpt_int=0; cmpt_int<4096; cmpt_int++)
-    if(read_char[cmpt_int] != 0xFF) return 2;   /* sector did not erase */
+    if(read_char[cmpt_int] != 0xFF) FLASH_FAIL(2);   /* sector did not erase */
 //-----------------------------""", 1)
 
     a = """\t  //Wait for the completion of the command
@@ -4012,7 +4822,7 @@ def patch_flash_verify(root: Path) -> None:
     {
       uint32_t spin=0;
       while((get_value(FLACON) & (0x04|0x8|0x2))!= 0x2)
-        if(++spin > 0x100000) return 3;   /* word never programmed */
+        if(++spin > 0x100000) FLASH_FAIL(3);   /* word never programmed */
     }
 
     //--------------------------------------------------------------
@@ -4023,7 +4833,7 @@ def patch_flash_verify(root: Path) -> None:
     if(read_char[cmpt_int]   != temp[cmpt_int]   ||
        read_char[cmpt_int+1] != temp[cmpt_int+1] ||
        read_char[cmpt_int+2] != temp[cmpt_int+2] ||
-       read_char[cmpt_int+3] != temp[cmpt_int+3]) return 4;
+       read_char[cmpt_int+3] != temp[cmpt_int+3]) FLASH_FAIL(4);
   }""", 1)
 
     a = """  //Start watchdog clock
@@ -4035,6 +4845,20 @@ def patch_flash_verify(root: Path) -> None:
   clr_bit(TBGCON,0x80);
   return 0;
 }""", 1)
+    # Every way out restarts the watchdog clock and leaves programming mode:
+    # the early returns above skipped both, and a failed write left the
+    # rabbit with no watchdog until the mains (review, 2026-12-20).
+    a = "__attribute__ ((section(\".ramfunc\")))\nint32_t write_uc_flash_sec("
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: write_uc_flash_sec's head is not where it was")
+    t = t.replace(a, "#define FLASH_FAIL(n) do { put_value(FLACON,0x02); clr_bit(TBGCON,0x80); return (n); } while(0)\n" + a, 1)
+    # The config sector (Wi-Fi, key, its flag) is written again on a
+    # failure, as flash_uc's caller does: one bad erase left it blank.
+    a = "  write_uc_flash_sec(0x1F000,NULL,0,temp);\n}"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: write_uc_flash's sector write is not where it was")
+    t = t.replace(a, "  for(int tries=0; tries<3; tries++)\n"
+                     "    if(write_uc_flash_sec(0x1F000,NULL,0,temp) == 0) break;   /* flash_verify: retried */\n}", 1)
 
     a = """__attribute__ ((section(".ramfunc"))) void flash_uc(uint8_t *data, int32_t nb_byte, uint8_t *temp)
 {
@@ -4484,6 +5308,42 @@ def patch_rx_recovery(root: Path) -> None:
         "    rt2501_submit_rx();\n"
         "  }"), 1)
 
+    # An overrun reset the cursor in the middle of a frame, and the rest of
+    # that frame was then read as a new descriptor and frame: a frame of
+    # about 2 KB from anyone in range could carry a forged descriptor
+    # (CipherAlg AES, no error) and pass plaintext as if CCMP had checked
+    # it (review, 2026-12-20). Now an overrun drops everything up to the
+    # transfer's short packet (its end), DataByteCnt must fit in what was
+    # received, and the radio's own limit (MAC_CSR6, 4095) is brought under
+    # the buffer so an overrun is not reachable at all.
+    for old, new, what in (
+        ("static uint8_t rt2501_rx_down;\n",
+         "static uint8_t rt2501_rx_down;\n"
+         "/* After an overrun: drop packets until the transfer's short one. */\n"
+         "static uint8_t rt2501_rx_discard;\n", "rt2501_rx_down"),
+        ("      DBG_WIFI(\"RX Buffer overrun\"EOL);\n      rt2501_frame_position = 0;\n",
+         "      DBG_WIFI(\"RX Buffer overrun\"EOL);\n      rt2501_frame_position = 0;\n"
+         "      rt2501_rx_discard = 1;\n", "the overrun branch"),
+        ("    rxd = (PRXD_STRUC)rt2501_frame;\n",
+         "    rxd = (PRXD_STRUC)rt2501_frame;\n"
+         "    /* rx_recovery: the tail of an overrun frame, or a descriptor that\n"
+         "       counts more bytes than arrived, is dropped whole. */\n"
+         "    if(rt2501_rx_discard\n"
+         "       || rxd->DataByteCnt + sizeof(RXD_STRUC) > rt2501_frame_position + (uint32_t)urb->status) {\n"
+         "      rt2501_frame_position = 0;\n"
+         "      rt2501_rx_discard = 0;\n"
+         "      hcd_free(urb);\n"
+         "      rt2501_submit_rx();\n"
+         "      return;\n"
+         "    }\n",
+         "the frame hand-off"),
+        ("  {RT2501_MAC_CSR6,  0x00000fff}, /* 0x3018, MAX frame length */\n",
+         "  {RT2501_MAC_CSR6,  RT2501_MAX_FRAME_SIZE - 128}, /* 0x3018, MAX frame length: under rt2501_frame (rx_recovery) */\n",
+         "MAC_CSR6"),
+    ):
+        if t.count(old) != 1:
+            sys.exit(f"FAIL {f}: {what} is not the shape rx_recovery expects ({t.count(old)})")
+        t = t.replace(old, new, 1)
     write_flat(f, t, nl)
     print(f"[ok]   {f}: a receive-error burst no longer costs the radio until the mains")
 
@@ -6262,7 +7122,7 @@ static int32_t eapol_install_msg3_gtk(struct eapol_frame *fr_in,
     /* Slot 0 carries the pairwise key; overwriting it would break unicast,
      * which is the one thing that currently works. */
     DBG_WIFI("GTK: refusing key id 0"EOL);
-    return 0;
+    return 2;   /* skipped, as before: not a broken message 3 */
   }
   /* CCMP uses no MIC keys; pass the union\'s own fields. */
   rt2501_set_key(key_id, gtk.s.ek, gtk.s.mick.tx, gtk.s.mick.rx,
@@ -6302,8 +7162,14 @@ static int32_t eapol_install_msg3_gtk(struct eapol_frame *fr_in,
   /* WPA2 sends the GTK here, inside AES-Key-Wrapped Key Data, not in a
      separate group-key message. A supplicant that ignores it never installs
      one at all. */
-  if((ieee80211_encryption&0x0F) == IEEE80211_CIPHER_CCMP)
-    eapol_install_msg3_gtk(fr_in, length);
+  if((ieee80211_encryption&0x0F) == IEEE80211_CIPHER_CCMP
+     && eapol_install_msg3_gtk(fr_in, length) == 0) {
+    /* A GTK that does not unwrap left the rabbit in RUN and deaf to every
+       broadcast (ARP, DHCP): it looked connected and never was (review,
+       2026-12-20). Back to idle, and the bytecode associates again. */
+    DBG_WIFI("GTK: message 3 unusable, starting over"EOL);
+    ieee80211_state = IEEE80211_S_IDLE;
+  }
 }""", 1)
 
     # --- the group rekey: replace the stub call ---------------------------
@@ -9492,6 +10358,18 @@ def patch_boot_https(root: Path) -> None:
          "\tlet cuturl url ->[host port path] in\n"
          "\tlet if port==80 && !strcmp host BOOT_HTTPS_HOST then BOOT_HTTPS_PORT else port -> port in\t// boot_https",
          "httprequest's cuturl"),
+        # The pinned host never through the proxy: the proxy's port is not
+        # 443, so its requests (kx.jsp, bc.jsp) took the plain path, in clear
+        # to whoever set the proxy (review, 2026-12-20).
+        ("\tlet if confGetProxy then strcatlist \"http://\"::host::\":\"::(itoa port)::path::nil else path -> path in\n",
+         "\tlet confGetProxy && strcmp host BOOT_HTTPS_HOST -> proxied in\t// boot_https\n"
+         "\tlet if proxied then strcatlist \"http://\"::host::\":\"::(itoa port)::path::nil else path -> path in\n",
+         "httprequest's proxy path"),
+        ("\tlet if confGetProxy then webip confGetProxyip else host -> host in\n"
+         "\tlet if confGetProxy then confGetProxyport else port -> port in\n",
+         "\tlet if proxied then webip confGetProxyip else host -> host in\n"
+         "\tlet if proxied then confGetProxyport else port -> port in\n",
+         "httprequest's proxy host and port"),
     ):
         if t.count(old) != 1:
             sys.exit(f"FAIL {q}: expected one {what}, found {t.count(old)}")
@@ -9514,6 +10392,7 @@ def patch_kx_report(root: Path) -> None:
       &k=  0 no exchange (the rabbit has its key), 1 the entropy pool never
            came (KX_WAIT), 2 no answer in time, 3 the request failed
            (connection or TLS), 4 an answer that is not a key, 5 a key
+           (adoption_pq: 7 the rabbit holds a key renewed with ML-KEM)
       &kt= the seconds the last attempt took
     """
     q = root / "mtl/boot/boot.0.0.0.13.mtl"
@@ -9676,6 +10555,13 @@ def patch_owner_unlock(root: Path) -> None:
         sys.exit(f"FAIL {q}: the signed-image guard is not there once")
     t = t.replace(a, "              &&(nab_fw_verified((const unsigned char*)VSTARTBIN(firmware),VSIZEBIN(firmware))\n"
                      "                 ||(nab_boot_button&&push_button_value()))   /* owner_unlock */\n", 1)
+    # The unlock is the boot's only: the bytecode the boot starts (the
+    # runtime, after a set-up with the head held) must not flash an unsigned
+    # image at a press of the head (review, 2026-12-20).
+    a = "          loaderInit(q);\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL {q}: OPbytecode's loaderInit not found once")
+    t = t.replace(a, a + "          nab_boot_button=0;   /* owner_unlock: the boot's only */\n", 1)
     t = t.replace("#include <string.h>\n", "#include <string.h>\nextern uint8_t nab_boot_button;\n"
                   "extern uint8_t push_button_value(void);\n", 1)
     write_flat(q, t, nl)
@@ -10193,6 +11079,12 @@ def patch_ie_walk_bounds(root: Path) -> None:
         if t.count(old) != 1:
             sys.exit(f"FAIL {p}: {what} is not the shape ie_walk_bounds expects ({t.count(old)})")
         t = t.replace(old, new, 1)
+    # A DS parameter set of length 0 read the channel from the byte after
+    # it, one past frame_end at the end of a frame (review, 2026-12-20).
+    old = "\t\t\t\t\t\t\tcase IEEE80211_ELEMID_DSPARMS:\n\t\t\t\t\t\t\t\tscan_result.channel = frame_current[2];\n"
+    if t.count(old) != 1:
+        sys.exit(f"FAIL {p}: the scan's DSPARMS read is not where it was")
+    t = t.replace(old, "\t\t\t\t\t\t\tcase IEEE80211_ELEMID_DSPARMS:\n\t\t\t\t\t\t\t\tif(frame_current[1] >= 1) scan_result.channel = frame_current[2];\t/* ie_walk_bounds */\n", 1)
     write_flat(p, t, nl)
     print(f"[ok]   {p}: the beacon, probe-request and association-response reads stop at frame_end")
 
@@ -10369,6 +11261,10 @@ def patch_config_presence(root: Path) -> None:
     unchanged (tools/config-presence.sh, scenarios/vm/config-server-*.txt):
 
     - arguments are applied on the save (`/b.htm`, page 1) only;
+    - the pages are told apart by their exact path, and the upload (`/c`),
+      the reboot (`/d`) and the reset (`/r`) need the same press, within a
+      minute (five for an upload, answered once its last byte is in) (2026-12-20: Windows opens /redirect by itself on joining, and
+      any path starting with `r` wiped the Wi-Fi and the key);
     - a save that CHANGES the server URL (field `a`, compared to the one the
       page offered: Violet's or an empty one reads as the factory server)
       is accepted only within HEAD_ARM seconds (60) of a press of the head
@@ -10419,12 +11315,51 @@ def patch_config_presence(root: Path) -> None:
         "const HEAD_ARM=60;;\n"
         "var headarm;;\n"
         "fun headarmed= headarm!=nil && time-headarm<=HEAD_ARM;;\n"
+        # An upload is answered when its last byte is in, a minute or more
+        # after the press at 800 bytes a segment (config-upload.txt, 2026-12-20):
+        # five minutes for it.
+        "const HEAD_ARM_UPLOAD=300;;\n"
+        "fun headarmed_upload= headarm!=nil && time-headarm<=HEAD_ARM_UPLOAD;;\n"
         "fun newserver args=\n"
         "\tif args==nil then 0\n"
         "\telse let hd args->[n v] in\n"
-        f"\tif n=='a' && (strcmp v {offered}) then 1 else newserver tl args;;\n"
+        f"\tif n=='a' && (strcmp v {offered}) then 1\n"
+        # A proxy switched on is a new server too: every request, the key
+        # exchange's included, went to it in clear (review, 2026-12-20).
+        "\telse let strget v 0 -> c in if n=='c' && c!=nil && c!='0' then 1\n"
+        "\telse newserver tl args;;\n"
         "fun needhead args= if newserver args then (if headarmed then 0 else 1) else 0;;\n"
         + at), 1)
+    # The pages by their exact path, and a press of the head for what no
+    # page links to or what writes the flash (review, 2026-12-20). The first
+    # letter was enough: Windows, joining the access point, opens
+    # /redirect by itself (the captive DNS answers every name), and any
+    # path starting with `r` wiped the Wi-Fi, the key and its flag; `d`
+    # rebooted; `c` flashed any signed image, an old release among them.
+    m = re.search(r"\nfun extractpage uri=\n(.*?);;\n", t, re.S)
+    if not m or m.group(1).count("x=='") != 7:
+        sys.exit("FAIL config_presence: extractpage is not the seven-letter shape this step expects")
+    t = t[:m.start()] + (
+        "\nfun extractpage uri=\n"
+        "\tif !strcmp uri \"/b.htm\" then 1\n"
+        "\telse if !strcmp uri \"/c\" then 2\n"
+        "\telse if !strcmp uri \"/d\" then 3\n"
+        "\telse if !strcmp uri \"/u.htm\" then 4\n"
+        "\telse if !strcmp uri \"/r\" then 5\n"
+        "\telse if !strcmp uri \"/s.css\" then 6\n"
+        "\telse if !strcmp uri \"/v.js\" then 7\n"
+        "\telse 0;;\n") + t[m.end():]
+    for old, new, what in (
+        ("\t\telse if page==2 then httpflash req\n",
+         "\t\telse if page==2 then (if headarmed_upload then httpflash req else page_error)\n", "upload"),
+        ("\t\telse if page==3 then (reboot 0x0407FE58 0x13fb6754;nil)\n",
+         "\t\telse if page==3 then (if headarmed then (reboot 0x0407FE58 0x13fb6754;nil) else page_error)\n", "reboot"),
+        ("\t\telse if page==5 then confReset\n",
+         "\t\telse if page==5 then (if headarmed then confReset else page_error)\n", "reset"),
+    ):
+        if t.count(old) != 1:
+            sys.exit(f"FAIL config_presence: cbhttp's {what} is not the shape this step expects")
+        t = t.replace(old, new, 1)
     # The config-mode branch of `loop`, as strip_factory_test leaves it: the
     # only place the button is read while the setup page is served.
     old = "\telse wifiRun;\n\t0;;\n"
@@ -10967,6 +11902,149 @@ def patch_opt_size_crypto(root: Path) -> None:
     print(f"[ok]   {p}: {len(CRYPTO_OBJS)} crypto objects at -Os (measurement build only)")
 
 
+
+def patch_psk_dhe(root: Path) -> None:
+    """Forward secrecy for the warren session (2026-12-13).
+
+    The PSK session offered psk_ke alone: the adoption key alone keyed every
+    session, so a key taken from the Terrier's base later decrypted every
+    session recorded before it, microphone included. With NAB_TLS_PSK_DHE
+    the ClientHello offers psk_dhe_ke alone with an X25519 key share, the
+    ServerHello must answer one, and a fresh secret from the entropy pool
+    (nab_tls_vm.c) keys each session. The Terrier's OpenSSL takes it as it
+    is (tests/Makefile tls-interop-dhe, servers that refuse psk_ke). Costs
+    two X25519 per connection; the code is tls_certs' own. After tls_certs.
+    Idempotent.
+    """
+    h = root / "inc/net/nab_tls.h"
+    if not h.exists() or "#define NAB_TLS_CERTS 1" not in h.read_text():
+        sys.exit("FAIL psk_dhe: tls_certs must run first")
+    t = h.read_text()
+    if "#define NAB_TLS_PSK_DHE 1" in t:
+        print(f"[skip] {h}: already psk_dhe")
+        return
+    # The ClientHello grows by 50 bytes (supported_groups, key_share): 179
+    # with a 12-byte identity, 182 with ".pq", 199 at most. tlsStart's buffer
+    # was 160; nab_tls_start refused, nothing was sent, and the Terrier timed
+    # the handshake out (the emulator proof, 2026-12-13).
+    q = root / "src/vm/vinterp.c"
+    v, v_nl = read_flat(q)
+    old_buf = "/* The ClientHello: 97 bytes plus the identity. */\n          int32_t id=VALTOPNT(VSTACKGET(0));\n          uint8_t ch[160];"
+    if v.count(old_buf) != 1:
+        sys.exit(f"FAIL psk_dhe: {q}: tlsStart's 160-byte buffer not found")
+    write_flat(q, v.replace(old_buf, "/* The ClientHello: 147 bytes plus the identity (psk_dhe). */\n"
+                                     "          int32_t id=VALTOPNT(VSTACKGET(0));\n          uint8_t ch[208];", 1), v_nl)
+    h.write_text(t.replace("#define NAB_TLS_CERTS 1\n",
+                           "#define NAB_TLS_CERTS 1\n/* psk_dhe (apply-mods.py) */\n#define NAB_TLS_PSK_DHE 1\n", 1))
+    print(f"[ok]   {h}: psk_dhe_ke with an X25519 key share")
+
+
+def patch_no_rsa(root: Path) -> None:
+    """No RSA in the certificate check (2026-12-13).
+
+    Only GitHub's release assets have an RSA chain; the Terrier's is ECDSA
+    P-384 and it sends updates in the session (releases.py: bin_url off).
+    With NAB_NO_RSA nab_x509.c refuses a key that is not ECDSA and nothing
+    calls nab_rsa.c, which gc_sections drops (588 bytes in 1.2.1.7), the room
+    psk_dhe needs. The bignum code stays (ECDSA uses it). After tls_certs.
+    Idempotent.
+    """
+    h = root / "inc/net/nab_pki.h"
+    if not h.exists():
+        sys.exit("FAIL no_rsa: tls_certs must run first")
+    t = h.read_text()
+    if "#define NAB_NO_RSA 1" in t:
+        print(f"[skip] {h}: already without RSA")
+        return
+    guard = "#ifndef NAB_PKI_H\n"
+    if t.count(guard) != 1:
+        sys.exit("FAIL no_rsa: nab_pki.h guard not found")
+    h.write_text(t.replace(guard, "/* no_rsa (apply-mods.py) */\n#define NAB_NO_RSA 1\n" + guard, 1))
+    print(f"[ok]   {h}: ECDSA certificates only")
+
+def patch_verify_slh(root: Path) -> None:
+    """verifySig requires two signatures: Ed25519 and SLH-DSA-SHAKE-128s.
+
+    Clara, 2026-12-10: « que naboot utilise les 2 clés ». The image is
+    flashed only when both check out, so a break of either scheme alone --
+    Ed25519 by a quantum computer, SLH-DSA by a flaw nobody has found in a
+    hash-based scheme -- does not reach the flash. SLH-DSA (FIPS 205)
+    because its only primitive is SHAKE256, and Keccak-f[1600] is already in
+    flash for ML-KEM (nab_keccakf1600); ML-DSA would not fit.
+
+    The opcode keeps its type, fun[S S]I: the signature string becomes the
+    64 bytes of Ed25519 followed by the 7,856 of SLH-DSA, and anything else
+    is refused as badargs. crypto/nab_slh.c is 942 bytes of Thumb at -Os
+    (gcc 12.2, measured 2026-12-10), checked against OpenSSL 3.5 by
+    tests/slh-verify.sh; about 3,000 Keccak permutations per image, each one
+    a watchdog tick. The flash fingerprint OPflashFirmware compares is
+    still taken after both, so the gate stays in C.
+    """
+    mlkem = root / "src/net/nab_mlkem.c"
+    if not mlkem.exists() or "nab_keccakf1600" not in mlkem.read_text():
+        sys.exit("FAIL verify_slh: needs adoption_pq's nab_keccakf1600 in the image")
+    here = _staged_crypto(root)
+    (root / "src/crypto/nab_slh.c").write_text((here / "nab_slh.c").read_text())
+    (root / "src/crypto/nab_slh.h").write_text((here / "nab_slh.h").read_text())
+
+    p = root / "src/crypto/nab_sig.c"
+    if not p.exists():
+        # The emulator's tree: it compiles ../crypto's copy, unless this
+        # step leaves one here (its Makefile then takes the tree's).
+        p.write_text((here / "nab_sig.c").read_text())
+    t = p.read_text()
+    if "nab_slh_verify" in t:
+        print(f"[skip] {p}: SLH-DSA already required")
+    else:
+        old = "    return (rc == 0) ? 1 : 0;\n"
+        new = ("    /* verify_slh: the second signature follows the first. */\n"
+               "    return rc == 0 && nab_slh_verify(payload, payload_len, sig + 64, nab_slh_pubkey);\n")
+        if t.count(old) != 1 or t.count('#include "signing_pubkey.h"\n') != 1:
+            sys.exit(f"FAIL {p}: nab_verify_sig is not the shape verify_slh expects")
+        t = t.replace(old, new, 1).replace(
+            '#include "signing_pubkey.h"\n',
+            '#include "signing_pubkey.h"\n#include "slh_pubkey.h"\n#include "nab_slh.h"\n', 1)
+        p.write_text(t)
+
+    q = root / "src/vm/vinterp.c"
+    v, nl = read_flat(q)
+    old = "if ((payload!=NIL) && (sig!=NIL) && (VSIZEBIN(sig)==64))"
+    new = "if ((payload!=NIL) && (sig!=NIL) && (VSIZEBIN(sig)==64+7856))"
+    if new not in v:
+        if v.count(old) != 1:
+            sys.exit(f"FAIL {q}: OPverifySig's size check is not the shape verify_slh expects")
+        write_flat(q, v.replace(old, new, 1), nl)
+
+    # The configuration page's signed path (bootloader's getsigreq): a .sim
+    # now ends -sig-<128 hex>-sig-<15,712 hex>-sig-. A bootloader before
+    # this one stops at the second marker and reads Ed25519 alone, as it
+    # always did; this one reads both. getbinary's last argument is where
+    # it stops in `sig`, not a count. 23 bytes of boot bytecode; a check of
+    # the third marker would be 66, and buys nothing: past the end of a
+    # short request strsub answers nil (violet_hardening), strset stays
+    # inside `sig`, and a signature of junk bytes fails.
+    b = root / "mtl/boot/boot.0.0.0.13.mtl"
+    bt, nl = read_flat(b)
+    old = ("\tif i2-i1==128 then\n\tlet strnew 64 -> sig in\n\t(\n"
+           "\t\tgetbinary sig req 0 i1 64;\n\t\tsig\n\t);;\n")
+    new = ("\tif i2-i1==128 then\n\tlet strnew 7920 -> sig in\n\t(\n"
+           "\t\tgetbinary sig req 0 i1 64;\n\t\tgetbinary sig req 64 i2+5 7920;\n"
+           "\t\tsig\n\t);;\n")
+    # Without the bootloader step (the emulator's lists) there is no
+    # getsigreq and nothing to change.
+    if "fun getsigreq" in bt and new not in bt:
+        if bt.count(old) != 1:
+            sys.exit(f"FAIL {b}: getsigreq is not the shape verify_slh expects")
+        write_flat(b, bt.replace(old, new, 1), nl)
+
+    mk = root / "Makefile"
+    m, nl = read_flat(mk)
+    if "# verify_slh" not in m:
+        m += "\n# verify_slh: the SLH-DSA check at -Os, like the other pure crypto\nobj/src/crypto/nab_slh.o : CFLAGS += -Os\n"
+        write_flat(mk, m, nl)
+    print(f"[ok]   {p}: verifySig requires Ed25519 + SLH-DSA-SHAKE-128s (64+7856 bytes)")
+
+
 def patch_tls_chacha_only(root: Path) -> None:
     """ChaCha20-Poly1305 only, AES-GCM compiled out of nab_tls.c (O-2).
 
@@ -11006,7 +12084,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.5", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8-psk", "naboot-1.2.1.8-space", "naboot-1.2.1.8", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -11163,9 +12241,23 @@ def main() -> int:
     # online (2026-11-22).
         "naboot-1.2.1.3": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,linker_keep,gc_sections",
         "naboot-1.2.1.4": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,linker_keep,gc_sections",
+        # 1.2.1.4 + adoption_pq (2026-12-04): the hybrid X25519 + ML-KEM-768 adoption.
+        "naboot-1.2.1.4-pq": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,adoption_pq,linker_keep,gc_sections",
         # 1.2.1.4 + bss_fallback (2026-11-24): a network with several access points
         # is tried node by node when the strongest declines the rabbit (Deco mesh).
         "naboot-1.2.1.5": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,linker_keep,gc_sections",
+        # 1.2.1.5 + adoption_pq (2026-12-10): the release that carries both, the Wi-Fi
+        # fallback of a mesh and the post-quantum adoption of 1.2.1.4-pq.
+        "naboot-1.2.1.6": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,linker_keep,gc_sections",
+        "naboot-1.2.1.7-slh": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,linker_keep,gc_sections",
+        "naboot-1.2.1.8-psk": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,linker_keep,gc_sections",
+        # 1.2.1.8 with the flash it gives back (2026-12-15, not a release):
+        # TweetNaCl's constants at their width, newlib's memcpy family by
+        # hand, Poly1305's block in ARM state. docs/FLASH-MAP.md.
+        "naboot-1.2.1.8-space": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,linker_keep,gc_sections",
+        # The release (Clara, 2026-12-16): -space and rate_12_18 in one. The PSK
+        # forward secrecy alone, drafted 12-13 and never published, is -psk.
+        "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,kx_commit,verify_slh,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -11423,6 +12515,8 @@ def main() -> int:
             ("vm_seed_hidden", ("adoption_kx",)),
             ("tls_in_overflow", ("tls_psk",)),
             ("tls_chacha_only", ("tls_psk",)),
+            ("psk_dhe", ("tls_certs",)),
+            ("no_rsa", ("tls_certs",)),
             ("config_presence", ("gzip_setup", "strip_factory_test")),
             ("boot_noserver", ("kx_report", "adoption_boot", "boot_tls")),
             ("wifi_diag", ("link_liveness", "wpa3_sae", "group_cipher", "stdlib")),
@@ -11446,6 +12540,9 @@ def main() -> int:
         "strip_tweetnacl": strip_tweetnacl,
         "x25519_wdt": patch_x25519_wdt,
         "adoption_kx": patch_adoption_kx,
+        "adoption_pq": patch_adoption_pq,
+        "kx_commit": patch_kx_commit,
+        "verify_slh": patch_verify_slh,
         "crash_report": patch_crash_report,
         "tls_psk": patch_tls_psk,
         "adoption_boot": patch_adoption_boot,
@@ -11561,7 +12658,16 @@ def main() -> int:
         "boot_strip_wav": patch_boot_strip_wav,
         "boot_strip_login": patch_boot_strip_login,
         "opt_size_crypto": patch_opt_size_crypto,
+        "tweetnacl_small_consts": patch_tweetnacl_small_consts,
+        "small_mem": patch_small_mem,
+        "poly_arm": patch_poly_arm,
+        "shared_zero32": patch_shared_zero32,
+        "aes_one_schedule": patch_aes_one_schedule,
+        "rate_tables": patch_rate_tables,
+        "rate_12_18": patch_rate_12_18,
         "tls_chacha_only": patch_tls_chacha_only,
+        "psk_dhe": patch_psk_dhe,
+        "no_rsa": patch_no_rsa,
     }
     global _BOOT_DIAG
     _BOOT_DIAG = "boot_diag" in [x.strip() for x in steps]

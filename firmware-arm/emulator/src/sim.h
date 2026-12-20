@@ -118,6 +118,7 @@ enum {
   SIM_EV_EXPECT_PTK_SYNCED,     /* assert the station's PTK is the AP's   */
   SIM_EV_EXPECT_EAPOL_BADLEN,   /* assert >= n EAPOL frames refused for length */
   SIM_EV_EXPECT_TKIP_REFUSED,   /* assert >= n networks refused for pairwise TKIP */
+  SIM_EV_EXPECT_TX_RATE,        /* assert >= n frames handed to the radio at RT2501 rate r */
   SIM_EV_EXPECT_SAE_REFUSED,    /* assert >= n PSK attempts refused on a SAE network */
   SIM_EV_EXPECT_SAE,    /* assert which SAE derivation the AP saw */
   SIM_EV_HTTP_BIG,      /* the gateway answers HTTP itself, with a huge body */

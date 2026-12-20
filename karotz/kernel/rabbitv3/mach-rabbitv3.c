@@ -37,8 +37,6 @@
 #include <linux/clkdev.h>
 #include <linux/gpio.h>
 #include <linux/gpio/machine.h>
-#include <linux/gpio_keys.h>
-#include <linux/input.h>
 #include <linux/io.h>
 #include <linux/delay.h>
 #include <linux/memblock.h>
@@ -282,29 +280,11 @@ static struct s3c2410_hcd_info RabbitV3_usb_info __initdata = {
 	},
 };
 
-/* The head button, also as an input device (it is GPF0, like
- * /dev/rabbit_button). button-daemon reads /dev/rabbit_button (step 5). */
-static struct gpio_keys_button RabbitV3_buttons[] = {
-	{
-		.code		= KEY_ENTER,
-		.gpio		= S3C2410_GPF(0),
-		.active_low	= 0,
-		.desc		= "key_enter",
-	},
-};
-
-static struct gpio_keys_platform_data RabbitV3_button_data = {
-	.buttons	= RabbitV3_buttons,
-	.nbuttons	= ARRAY_SIZE(RabbitV3_buttons),
-};
-
-static struct platform_device RabbitV3_button_device = {
-	.name		= "gpio-keys",
-	.id		= -1,
-	.dev		= {
-		.platform_data	= &RabbitV3_button_data,
-	},
-};
+/* The head button is /dev/rabbit_button alone (rabbitv3-chardevs.c), as
+ * under 2.6.32, where gpio-keys was not built. A gpio-keys device on GPF0
+ * as well set the pin back to a plain input after the button's driver had
+ * made it an interrupt: the head gave no interrupt at all, and three
+ * presses never opened the setup network (nabaztag #302, 2026-12-03). */
 
 /* The UDA1341 codec, its L3 bus on GPB2-4. */
 static struct s3c24xx_uda134x_platform_data RabbitV3_uda134x_data = {
@@ -404,7 +384,6 @@ static struct platform_device *RabbitV3_devices[] __initdata = {
 	&s3c_device_spi0,
 	&s3c_device_nand,
 	&s3c_device_usbgadget,
-	&RabbitV3_button_device,
 	&samsung_device_pwm,
 	&RabbitV3_rabbit_button,
 	&RabbitV3_rabbit_poweron,

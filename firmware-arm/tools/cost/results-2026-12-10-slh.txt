@@ -1,0 +1,12 @@
+SLH-DSA-SHAKE-128s verification (crypto/nab_slh.c, verify_slh), 2026-12-10.
+localhost/nab-qemu, run.sh at its default -O1 (the env of the host does not
+reach the container: pass -e OPT=... for another level), the message the
+105,522-byte runtime bytecode, slh/ from slh-prep.sh. Ed25519 over the same
+message as the control.
+
+== slh_verify rc=0 :: instructions 182875781 ticks 2800, longest stretch without one 70461 instructions
+== ed_long    rc=0 :: instructions 200987990 ticks 1843, longest stretch without one 759806 instructions
+
+So the second signature costs 0.91x the first: the whole check about twice
+what it was. The tick is nab_keccakf1600's (one per permutation, 2,800):
+the longest stretch without feeding the watchdog is a tenth of Ed25519's.
