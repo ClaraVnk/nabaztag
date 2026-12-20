@@ -1040,6 +1040,17 @@ repository's root on the dev VM, one heavy job at a time:
    Terrier OS with an older build then sees "Update Terrier OS" on its
    firmware card. Prove it first in the emulator: `karotz/ota`,
    `OTA_MODE=package`.
+8. Say in the release notes how an owner checks the image against the signed
+   package, which the image's own MD5s and `.sha256` cannot show (they travel
+   with it):
+   ```sh
+   python3 karotz/lapinlibre/make-ota.py --verify-img terrier-os-<version>.img.xz terrier-os-<version>.ota.tar
+   ```
+   The Karotz client's public keys are in `karotz/lapinlibre/keys/` (Ed25519
+   and ML-DSA-65; OpenSSL 3.5 or later for the second, `--pub` alone checks
+   the first). 2026-12-20, the 1.0.2 release: "23 files signed (Ed25519 +
+   ML-DSA-65), the image is the signed build"; `test-make-ota.sh` refuses a
+   key with a changed root filesystem or an extra file.
 
 ### The three rabbits at once
 
