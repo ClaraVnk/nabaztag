@@ -315,6 +315,11 @@ NO_BUILD=1 tools/config-presence.sh ../bin/naboot-1.2.1.0/Nab.elf   # S-6: who m
 # naboot-1.2.1.8),owner_unlock, EMU_TREE=1):
 #   SCENARIO=scenarios/vm/config-upload-nohead.txt tools/config-upload.sh ... # verifySig 0 calls, no flash
 #   SCENARIO=scenarios/vm/config-upload.txt tools/config-upload.sh ...        # press first: verifySig reached
+# A released .signed.sim verifies only against the release SLH-DSA key: SLH_PUBKEY=slh_pubkey.h
+# (the Containerfile's default is the test key; before 2026-12-20 config-upload.sh passed neither
+# it nor EMU_TREE to the build). releases/naboot-1.2.1.7-slh.signed.sim on main's naboot-1.2.1.8:
+#   SLH_PUBKEY=slh_pubkey.h EMU_TREE=1 tools/config-upload.sh ../bin/naboot-1.2.1.8/Nab.elf ../releases/naboot-1.2.1.7-slh.signed.sim
+#   # verifySig 1 call, 1 ok, flash writes 1 (the test key, or main's script: 1 call, 0 ok)
 #   SCENARIO=scenarios/vm/owner-unlock.txt / owner-unlock-nopress.txt        # unsigned: 1 write / 0
 NO_BUILD=1 tools/noserver-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # boot_noserver: the belly with the Wi-Fi up and no warren
 STEPS=$(python3 tools/emu-steps.py naboot-1.2.1.0) tools/diag-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # wifi_diag + boot_diag: the line in flash at 1024, &dg= on the next boot, cleared after
