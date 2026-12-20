@@ -1,0 +1,4 @@
+# The bench image (build.sh --bench): the USB port carries the PIC's line,
+# so nothing else may write to it.
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

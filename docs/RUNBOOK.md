@@ -1296,6 +1296,18 @@ line timed. Read only: nothing is sent to the rabbit, the Pi does not power
 it. Our v1 runs firmware 1.4b (`v=14` in its polls, 2026-11-21); the
 emulator's dump is 2.0b.
 
+### A Nabaztag v1's Wi-Fi through an ESP32-C3 (the bridge on J3)
+
+`firmware-arm/v1-esp32/` (README there): an ESP32-C3 on J3 does the Wi-Fi,
+the PIC runs the native firmware built `LINK=esp`. `build.sh` builds it
+(`--bench HOST:PORT` for the bench image), `flash.sh` writes it by USB.
+Proofs, from `firmware-arm/emulator`: `tools/v1-esp32-proof.sh` (the
+bridge's model), `tools/v1-esp32-tty-proof.sh` (its `link.c` on a
+pseudo-terminal, the emulator's `--esp-tty` path), and with the board on
+USB `tools/v1-esp32-bench.sh` (the real radio, the emulated PIC). The
+README's "On the bench" is the order to follow when the boards arrive,
+before the rabbit is opened.
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the

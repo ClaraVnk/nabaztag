@@ -92,6 +92,14 @@ void conn_open(int want_tls, uint16_t port, const char *host)
   r.tls = want_tls || settings.tls;
   r.port = (settings.tls && port == 80) ? 443 : port;
   strlcpy(r.host, host, sizeof(r.host));
+#ifdef BENCH
+  /* On the bench the rabbit is the emulator's, its server the bench's
+   * warren, whatever name the PIC asked for (logged on the page). */
+  for(const char *c = "bench: the PIC asked for "; *c; c++) portal_log((uint8_t)*c);
+  for(const char *c = host; *c; c++) portal_log((uint8_t)*c);
+  portal_log('\n');
+  strlcpy(r.host, BENCH_HOST, sizeof(r.host)); r.port = BENCH_PORT; r.tls = 0;
+#endif
   state = wifi_state() == WIFI_UP ? LINK_CONNECTING : LINK_NO_WIFI;
   if(state == LINK_CONNECTING && xQueueSend(requests, &r, 0) != pdTRUE) state = LINK_FAILED;
   xSemaphoreGive(lock);

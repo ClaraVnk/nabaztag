@@ -61,7 +61,7 @@ small 3.3 V buck module fed from the 7v net, and J3 pin 1 left unconnected.
 
 - an ESP32-C3 board with 4 MB of flash, its 3V3 and GND pins and two GPIOs
   on a header (ESP32-C3 SuperMini, ESP32-C3-DevKitM-1, or the like);
-- a 470 µF electrolytic capacitor, 6.3 V or more;
+- a 470 µF electrolytic capacitor or larger, 6.3 V or more (Clara has 1000 µF 16 V: fine);
 - four Dupont jumpers (female on the rabbit's side if J3 has its pins, a
   4-pin 2.54 mm header to solder if it has only holes).
 
@@ -136,9 +136,7 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   the access point's side only (the house's network can read the page, not
   change anything); two slots, and the bootloader returns to the old image
   if the new one does not hold 30 s. The first flash is by USB:
-
-      esptool.py --chip esp32c3 write_flash 0x0 out/bootloader.bin 0x8000 out/partition-table.bin \
-        0xf000 out/ota_data_initial.bin 0x20000 out/v1-bridge.bin
+  `./flash.sh out` (esptool in a container; the addresses are in it).
 
   The images are not signed: whoever holds the rabbit's button holds the
   bridge.
@@ -166,6 +164,57 @@ on the other end with this machine's sockets to a warren:
 - the PIC's own update to v31 through the bridge, the loader's 9600 baud
   on the line in the middle;
 - the card build still polls through the emulated card.
+
+## On the bench, before the rabbit is opened
+
+What the emulator cannot show is the ESP32's own radio, pages and update.
+The bench shows them with nothing but the board on a USB cable: the bench
+image carries the PIC's line on the USB port, and the emulator's PIC (the
+native firmware built `LINK=esp`) speaks it from this machine.
+
+1. Build both images, on a machine with podman (the dev VM, or here):
+
+       ./build.sh                                 # out/: the rabbit's
+       ./build.sh --bench <LAN address>:28199     # out-bench/: the bench's
+
+   `<LAN address>`: this machine's, as the house's Wi-Fi reaches it (the
+   bench image sends every connection there, whatever name the PIC asks).
+2. Plug the board (USB-C, a data cable), then `./flash.sh out-bench`. It
+   appears as `/dev/ttyACM0`; the user needs the group `dialout`. If esptool
+   does not reach it: hold BOOT, press RESET, release BOOT, run again.
+3. A laptop (it has the file to send; a phone for step 4 only) joins the
+   open network `Nabaztag-xxxx`; the page opens (or
+   http://192.168.4.1). First the update, while the access point is open
+   (with a network known it opens only at the rabbit's head button): send
+   `out-bench/v1-bridge.bin` from the page; the board restarts, the
+   access point comes back, the page still answers 30 s later (the image
+   kept, not rolled back).
+4. Then the house's network, its passphrase, any serial number. The bridge
+   restarts on that network; its page (its address in the router's DHCP
+   list: the bridge has no mDNS name), from the house's network, shows
+   the Wi-Fi's state, the signal and, once the bench has run, the line's
+   counters and the PIC's log.
+   A wrong passphrase is retried for ever and the access point does not
+   come back (that needs the rabbit's head button): erase the settings,
+   `podman run --rm --device /dev/ttyACM0 --group-add keep-groups
+   --security-opt label=disable docker.io/library/python:3.13-alpine sh -c
+   'pip install -q esptool==4.8.1 && esptool.py --chip esp32c3 --port
+   /dev/ttyACM0 erase_region 0x9000 0x6000'`, and start step 3 again.
+5. `../emulator/tools/v1-esp32-bench.sh` (the firewall: `sudo firewall-cmd
+   --add-port=28199/tcp`, gone at the next reload). PASS: polls and a
+   sound over the real radio, its CRC checked at three places.
+6. Then `./flash.sh out` (the rabbit's image: the line back on GPIO6/7),
+   and the board goes to the rabbit.
+
+The emulator's side of the bench is proven without an ESP32:
+`../emulator/tools/v1-esp32-tty-proof.sh` puts the bridge's own `link.c`
+on a pseudo-terminal (`../emulator/tools/pty-bridge.c`) in its place.
+
+The boards sold as "ESP32-C3 SuperMini" (2 x 8 pins, USB-C, 4 MB in the
+chip: ESP32-C3FH4) have GPIO6 and GPIO7 on their header; GPIO8 is their
+blue LED and GPIO9 their BOOT button, both left alone here. Their antenna
+is a small ceramic one: the signal shows on the page, worth reading once
+the board is in the rabbit's head.
 
 ## To measure on the rabbit, before anything is soldered
 

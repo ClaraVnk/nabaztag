@@ -12,6 +12,7 @@ import argparse
 import socket
 
 p = argparse.ArgumentParser()
+p.add_argument("--host", default="127.0.0.1", help="0.0.0.0 for a real bridge on the bench (v1-esp32-bench.sh)")
 p.add_argument("port", type=int)
 p.add_argument("--offer", type=int, default=0, help="frame 10: the version offered")
 p.add_argument("--image", help="the file GET /vl/v1/fw serves")
@@ -53,7 +54,7 @@ polls = 0
 
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", a.port))
+s.bind((a.host, a.port))
 s.listen(4)
 while True:
     c, _ = s.accept()

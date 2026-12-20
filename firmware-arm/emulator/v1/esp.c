@@ -16,6 +16,12 @@
  * (--esp-corrupt N), a command's byte flipped on its way (--esp-garble N),
  * the Wi-Fi gone for a while (--esp-wifi-down AT SECONDS), the bridge slow
  * to answer (--esp-latency MS).
+ *
+ * --esp-tty PATH puts a real bridge on the line instead (2026-12-20): the
+ * ESP32 built with BENCH (../../v1-esp32/build.sh --bench) speaks the line
+ * on its USB port, so the PIC here talks to its real Wi-Fi, DNS, sockets
+ * and pages before anything is wired in a rabbit. The emulator then runs
+ * at the wall clock's pace (--realtime), as the bridge answers in it.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +32,8 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <termios.h>
+#include <poll.h>
 
 #include "board.h"
 #include "esp.h"
@@ -44,6 +52,25 @@ static struct {
   unsigned opens, bytes_up, bytes_down, lost, corrupted, garbled;
 } E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1,
         .sn = { 0x00, 0x19, 0xdb, 0x00, 0xbe, 0xef } };
+
+static int tty = -1;                    /* --esp-tty: a real bridge */
+
+/* With a real bridge the PIC's log goes to it, between the frames, and
+ * shows on its page. A second reader of the same protocol, with no hands
+ * (it opens nothing, answers nothing), gives the log back here as well, so
+ * the run's log reads as with the model (2026-12-20: the first tty proof
+ * found 6 polls in the bridge's log and none in the emulator's). */
+static struct link shadow;
+static int  s_wifi(void) { return WIFI_UP; }
+static void s_serial(uint8_t sn[6]) { memset(sn, 0, 6); }
+static int  s_rssi(void) { return 0; }
+static void s_open(int tls, uint16_t port, const char *host) { (void)tls; (void)port; (void)host; }
+static int  s_write(const uint8_t *p, unsigned n) { (void)p; (void)n; return 0; }
+static int  s_read(uint8_t *p, unsigned max, unsigned *n) { (void)p; (void)max; *n = 0; return LINK_OPEN; }
+static void s_none(void) {}
+static void s_tx(const uint8_t *p, unsigned n) { (void)p; (void)n; }
+static void s_log(uint8_t c) { board_uart_line(c); }
+static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log };
 
 static double now_s(void) { return (double)B.pic.cycles / CYCLES_HZ; }
 
@@ -150,8 +177,44 @@ void esp_set(const char *what, double v)
   else if(!strcmp(what, "down-for")) E.down_for = v;
 }
 
+void esp_attach_tty(const char *path)
+{
+  struct termios t;
+  tty = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  if(tty < 0) { board_log("esp: %s: %s", path, strerror(errno)); return; }
+  if(tcgetattr(tty, &t) == 0) {
+    cfmakeraw(&t); cfsetispeed(&t, B115200); cfsetospeed(&t, B115200);
+    t.c_cflag |= CLOCAL | CREAD; t.c_cflag &= ~(tcflag_t)CRTSCTS;
+    tcsetattr(tty, TCSANOW, &t);
+  }
+  tcflush(tty, TCIOFLUSH);
+  link_init(&shadow, &shadow_host);
+  B.esp = 1;
+  board_log("esp: a real bridge on UART1, through %s", path);
+}
+
+/* What the real bridge said since the last look, into the PIC's line. */
+void esp_tty_poll(void)
+{
+  uint8_t b[256];
+  ssize_t r;
+  if(tty < 0) return;
+  while((r = read(tty, b, sizeof(b))) > 0) { E.answers++; board_uart_to_pic(b, (unsigned)r, 0); }
+}
+
 void esp_from_pic(uint8_t c)
 {
+  if(tty >= 0) {
+    E.frames_in += (c == 0x01);
+    link_rx(&shadow, &c, 1, (uint32_t)(now_s() * 1000));
+    /* A bridge that stops draining (reset, stall) must not hang the run:
+     * 100 ms, then the byte is lost, as on a wire nobody listens to. */
+    while(write(tty, &c, 1) < 0) {
+      struct pollfd w = { tty, POLLOUT, 0 };
+      if(errno != EAGAIN || poll(&w, 1, 100) <= 0) { E.lost++; break; }
+    }
+    return;
+  }
   /* --esp-garble N: a bit flipped in the payload of the Nth frame the PIC sends */
   if(c == 0x01 && E.link.state == 0) E.frames_in++;
   if(E.garble && E.frames_in == E.garble && E.link.state == 2) { c ^= 0x04; E.garbled++; E.garble = 0; board_log("esp: a bit of the PIC's frame flipped on the wire (--esp-garble)"); }
@@ -161,6 +224,10 @@ void esp_from_pic(uint8_t c)
 void esp_report(void)
 {
   if(!B.esp) return;
+  if(tty >= 0) {
+    board_log("esp: real bridge: %u reads from it, %u bytes it did not take; receive overruns on the PIC %u", E.answers, E.lost, B.rx_overruns);
+    return;
+  }
   board_log("esp: %u frames from the PIC, %u with a wrong CRC, %u abandoned, %u repeated and answered from memory",
             E.link.frames, E.link.bad_crc, E.link.aborted, E.link.repeats);
   board_log("esp: %u connections, %u bytes up, %u down; answers lost %u, corrupted %u; receive overruns on the PIC %u",

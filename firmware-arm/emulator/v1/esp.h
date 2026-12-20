@@ -12,5 +12,7 @@ void esp_set(const char *what, double value);     /* "wifi-at", "latency", "lose
 void esp_set_serial(const uint8_t sn[6]);
 void esp_from_pic(uint8_t c);
 void esp_report(void);
+void esp_attach_tty(const char *path);   /* a real bridge (BENCH build) on a USB serial port */
+void esp_tty_poll(void);
 
 #endif /* _ESP_H_ */

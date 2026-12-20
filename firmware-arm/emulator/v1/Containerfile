@@ -7,12 +7,14 @@
 # v1 shares its gateway (emulator/src/gw.c) with the tag's, and its firmware
 # is vendored in vendor/newbaztag.
 FROM quay.io/rockylinux/rockylinux:10
-RUN dnf -y install gcc make && dnf clean all
+RUN dnf -y install gcc make socat && dnf clean all
 WORKDIR /fw
 COPY vendor/newbaztag/firmware/original/nabaztag.hex vendor/newbaztag/firmware/original/
 COPY emulator/src/gw.c emulator/src/gw.h emulator/src/
 COPY emulator/v1/ emulator/v1/
 COPY v1-esp32/main/link.c v1-esp32/main/link.h v1-esp32/main/
+COPY emulator/tools/pty-bridge.c emulator/tools/
 WORKDIR /fw/emulator/v1
-RUN make nabv1 hex
+RUN make nabv1 hex && \
+    gcc -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -o /usr/local/bin/pty-bridge ../tools/pty-bridge.c ../../v1-esp32/main/link.c
 ENTRYPOINT ["./nabv1", "--hex", "nabaztag.hex"]
