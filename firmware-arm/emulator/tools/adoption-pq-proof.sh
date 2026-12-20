@@ -19,6 +19,14 @@
 #           never the X25519 exchange alone
 #   refuse  the warren answers the ciphertext "no": no key kept, &k=6
 #   off     a warren before v2 (64 hex digits): the X25519 exchange, kept
+# --modes "<list>" picks the warren modes (default: on badkey refuse off);
+# kx_warren.py's adoption v3 modes (kx_commit, 2026-12-20) are
+#   commit     the warren commits to its nonce before the rabbit's: kept
+#   badreveal  it reveals another nonce: no key kept
+#   v2only     it answers &v=3 as a v2 warren, the downgrade a party in the
+#              middle would answer with
+# and --v3 says the image under test has kx_commit: then on, off and v2only
+# must keep no key (&k=4), an answer without a commitment is refused.
 # With --terrier, one more boot against that Terrier image (plain HTTP): its
 # store must hold the key and colours the rabbit kept. Then two boots of a
 # rabbit adopted with X25519 alone, against a Terrier on port 5223: the
@@ -31,7 +39,7 @@
 # Needs python3 with `cryptography` >= 46 (ML-KEM) on the host (or PY=...).
 set -u
 OUT=${1:?out dir}; shift
-EMU= ; ELF= ; TERRIER= ; ADDON=
+EMU= ; ELF= ; TERRIER= ; ADDON= ; MODES="on badkey refuse off" ; V3=
 BASE=${BASE:-19900}
 PY=${PY:-python3}
 CRYPTO=--crypto-time; [ "${CRYPTO_TIME:-1}" = 0 ] && CRYPTO=
@@ -41,6 +49,8 @@ while [ $# -gt 0 ]; do
     --elf) ELF=$2; shift 2 ;;
     --terrier) TERRIER=$2; shift 2 ;;
     --addon) ADDON=1; shift ;;
+    --modes) MODES=$2; shift 2 ;;
+    --v3) V3=1; shift ;;
     *) echo "unknown: $1"; exit 2 ;;
   esac
 done
@@ -84,7 +94,14 @@ warren() {  # warren <mode>: kx_warren.py on $HTTP
   sleep 2
 }
 
-for mode in on badkey refuse off; do
+expect_key() {  # expect_key <mode>: 1 when the rabbit should keep a key
+  case $1 in
+    commit) echo 1 ;;
+    on|off|v2only) [ -n "$V3" ] && echo 0 || echo 1 ;;
+    *) echo 0 ;;
+  esac
+}
+for mode in $MODES; do
   warren $mode
   boot $mode
   read -r flag key cols <<<"$(kept $mode)"
@@ -93,8 +110,8 @@ for mode in on badkey refuse off; do
   echo "== $mode: $(grep -a 'kx: ' "$OUT/warren-$mode.log" | tr '\n' ';' | cut -c1-400)"
   echo "   rabbit kept: flag $flag key ${key:0:16}..  colours $(kept $mode | cut -d' ' -f3-)"
   echo "   belly: $(belly $mode)"
-  case $mode in
-    on|off)
+  case $(expect_key $mode) in
+    1)
       [ "$flag" = K ] && [ -n "$want" ] && [ "$key" = "$want" ] \
         && verdict PASS "$mode: the rabbit's key is the warren's" \
         || verdict FAIL "$mode: rabbit ${key:0:16} warren ${want:0:16}"
@@ -106,12 +123,14 @@ for mode in on badkey refuse off; do
         && verdict PASS "$mode: the belly shows the warren's colours ($exp)" \
         || verdict FAIL "$mode: belly '$got' against '$exp'"
       ;;
-    badkey|refuse)
+    0)
       [ "$flag" = - ] && [ -z "$want" ] \
         && verdict PASS "$mode: no key kept" || verdict FAIL "$mode: a key was kept (flag $flag)"
       ;;
   esac
-  [ $mode = on ] && { grep -q 'hybrid X25519 + ML-KEM-768' "$OUT/warren-on.log" \
+  [ $mode = commit ] && [ -n "$V3" ] && { grep -q 'adoption v3 (commit-then-reveal)' "$OUT/warren-commit.log" \
+    && verdict PASS "commit: the exchange was v3" || verdict FAIL "commit: not v3"; }
+  [ $mode = on ] && [ "$(expect_key on)" = 1 ] && { grep -q 'hybrid X25519 + ML-KEM-768' "$OUT/warren-on.log" \
     && verdict PASS "on: the exchange was hybrid" || verdict FAIL "on: not hybrid"; }
   [ $mode = badkey ] && { grep -q 'ciphertext from' "$OUT/warren-badkey.log" \
     && verdict FAIL "badkey: the rabbit sent a ciphertext" || verdict PASS "badkey: no ciphertext, no fallback"; }
@@ -146,6 +165,8 @@ PY
     || verdict FAIL "terrier: rabbit ${key:0:16} terrier ${row:0:16}"
   grep -q 'agreed a hybrid X25519+ML-KEM-768 key' "$OUT/terrier.log" \
     && verdict PASS "terrier: logged as hybrid" || verdict FAIL "terrier: not hybrid"
+  [ -n "$V3" ] && { grep -q 'adoption v3' "$OUT/terrier.log" \
+    && verdict PASS "terrier: adoption v3, committed" || verdict FAIL "terrier: not v3"; }
   podman rm -f $NAME >/dev/null 2>&1
 
   # The renewal (kxRenew) of a rabbit adopted with X25519 alone: its page
@@ -234,6 +255,8 @@ if [ -n "$ADDON" ]; then
     || verdict FAIL "addon: rabbit ${key:0:16} add-on ${hkey:0:16}"
   grep -q 'agreed a hybrid X25519+ML-KEM-768 key' "$OUT/addon.log" \
     && verdict PASS "addon: logged as hybrid" || verdict FAIL "addon: not hybrid"
+  [ -n "$V3" ] && { grep -q 'adoption v3' "$OUT/addon.log" \
+    && verdict PASS "addon: adoption v3, committed" || verdict FAIL "addon: not v3"; }
 
   if ss -ltn | grep -q ':5223 '; then
     verdict FAIL "addon renew: port 5223 is taken on this host"

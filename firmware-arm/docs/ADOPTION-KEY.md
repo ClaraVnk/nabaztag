@@ -383,6 +383,69 @@ Proofs:
     firmware-arm/emulator/tools/adoption-pq-proof.sh <out> --emulator emu-pq \
         --elf firmware-arm/bin/naboot-1.2.1.4-pq/Nab.elf [--terrier <image>]
 
+### Adoption v3: the warren commits first (kx_commit, 2026-12-20)
+
+The 2026-12-20 review: "A party in the middle ... holds a different secret
+with each side, so the colours differ unless it guessed 1 in 32 768 on its
+single try" was not true. In v2 the party in the middle answers the
+rabbit with its own X25519 and ML-KEM keys and reads the rabbit's
+ciphertext: the rabbit's colours are then fixed, and it knows them. It then
+asks the warren in the rabbit's name and grinds the ciphertext it sends
+until the warren's colours are the same: 32,768 encapsulations on average,
+a few seconds (`../tools/kx-grind.py`: three attacks, three matches, after
+24,722, 48,502 and 1,658 tries). v1 is the same with its X25519 key. The
+owner then confirms two keys that are both the attacker's.
+
+The answer is the commit-then-reveal of the pairing protocols (Bluetooth's
+numeric comparison, ZRTP): a nonce from each side in the colours, and the
+side that reveals last commits first.
+
+    GET  kx.jsp?m=<mac>&p=<X25519, 64 hex>&v=3
+         <- the warren's X25519 key (64 hex), its ML-KEM-768 key (1184),
+            C = SHA-256("nabkx3 commit" || Nw), 32 raw bytes
+    rabbit: kxEncap ek || C -> ct || Nr; Nr from the entropy pool
+    POST kx.jsp?m=<mac>&c=3, body: ct || Nr (1120 bytes)
+         <- "ok" || Nw (34 bytes)
+    rabbit: kxFinish w || Nw: Nw against C, then the key
+
+    ikm  = X25519 secret || ML-KEM secret
+    info = "nabkx3" || rabbit pub || warren pub || SHA-256(ek) || SHA-256(ct) || Nr || Nw
+    salt = "nabaztag adoption v3"
+
+Facing the rabbit, the attacker commits to its nonce before it sees Nr;
+facing the warren, it sends its ciphertext and nonce before it sees Nw. On
+each side its last choice comes before what fixes that side's colours, in
+whichever order it plays them: one try in 32,768 (`kx-grind.py`: no match
+in 500 attempts each way). A failed try costs it the rabbit's attempt, and
+the warren keeps one pending key per rabbit.
+
+- **No downgrade on the rabbit.** An image with kx_commit sends `&v=3` and
+  takes only an answer with a commitment: a v2 or v1 answer ends the
+  attempt (`&k=4`), a reveal that is not the committed nonce too (`&k=6`),
+  and kxFinish derives nothing for a commitment without its reveal
+  (`nab_kx_vm.c`, `NAB_KX_COMMIT`). Otherwise the attacker would answer v2
+  and grind as before.
+- **The warrens first.** Such a rabbit adopts only with a warren that
+  speaks v3: the Terrier (`core/kx-commit`) and the add-on 0.21.0. Before
+  them it boots without a key, as with a warren that has no kx.jsp. The
+  Terrier must be deployed before an image with kx_commit is released, or
+  the rabbit's `&v=3` is read as v1 and leaves a pending key behind.
+- **Rabbits on an older Naboot** keep adopting with v1/v2, which the
+  warrens keep: the released images cannot be changed. Whoever is in the
+  middle can still speak v2 to the warren in a v3 rabbit's name and grind
+  there; the rabbit then refuses, but the warren holds a pending key the
+  owner may confirm. `TERRIER_KX_REQUIRE_COMMIT=1` closes that once every
+  Nabaztag:tag can run v3. The Karotz's exchange (it encapsulates to the
+  rabbit's key, `e=`) has the same weakness and is not changed here.
+- Renewal (kxRenew) is unchanged: authenticated by the old key, no colours.
+
+Cost: naboot-1.2.1.8 with kx_commit, see the RUNBOOK. Proofs:
+
+    make -C firmware-arm/tests kx-commit        # nab_kx_derive_commit and the VM flow, against OpenSSL
+    python3 firmware-arm/tools/kx-grind.py      # the attack on v2, and on v3
+    firmware-arm/emulator/tools/adoption-pq-proof.sh <out> --emulator <emu> --elf <Nab.elf> \
+        --modes "commit badreveal v2only on" --v3 [--terrier <image>] [--addon]
+
 ### Renewing a key agreed with X25519 alone (kxRenew, 2026-12-05)
 
 A rabbit adopted before v2 keeps a key whose only secret is X25519's:

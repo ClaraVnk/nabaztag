@@ -63,6 +63,18 @@ int nab_kx_derive_hybrid(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
                          const uint8_t pq[96]);
 
 /**
+ * @brief nab_kx_derive_hybrid with the commit-then-reveal's two nonces
+ *        (kx_commit, adoption v3): the rabbit's then the warren's, 64 bytes.
+ *        Same key and colours as the Terrier's kx.derive_commit.
+ */
+int nab_kx_derive_commit(uint8_t key[NAB_KX_KEY], uint8_t check[NAB_KX_LEDS],
+                         const uint8_t priv[32],
+                         const uint8_t peer_pub[NAB_KX_PUB],
+                         const uint8_t rabbit_pub[NAB_KX_PUB],
+                         const uint8_t warren_pub[NAB_KX_PUB],
+                         const uint8_t pq[96], const uint8_t nonces[64]);
+
+/**
  * @brief The renewed key of a rabbit adopted before v2 (the Terrier's
  *        kx.derive_rekey); `pq` as for nab_kx_derive_hybrid.
  */
