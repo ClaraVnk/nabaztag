@@ -3,3 +3,4 @@ out-bench/
 build/
 sdkconfig
 sdkconfig.old
+out-proof-*/

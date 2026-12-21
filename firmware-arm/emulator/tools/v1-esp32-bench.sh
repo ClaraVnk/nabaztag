@@ -7,6 +7,10 @@
 #
 #   1. the bridge built for the bench, flashed (once):
 #        ../v1-esp32/build.sh --bench <this machine's LAN address>:28199
+#      (built with the release's public keys: its updates come from the
+#      release workflow; for a bench that signs its own, keys of its own:
+#        ../v1-esp32/tools/sign-bridge.py keys /tmp/bench-keys, then
+#        BRIDGE_PUB=/tmp/bench-keys/bridge_pubkey.h before build.sh)
 #        ../v1-esp32/flash.sh out-bench
 #   2. its Wi-Fi set once from a phone: join "Nabaztag-xxxx", the page
 #      opens, the house's network and passphrase, any serial number;

@@ -132,26 +132,21 @@ static esp_err_t post_wifi(httpd_req_t *req)
 }
 
 /* The bridge's own firmware, as the raw image in the request's body, into
- * the slot that is not running; the bootloader comes back to this one if
- * the new one does not hold 30 s (main.c). */
+ * the slot that is not running (ota.c, which checks its signature); the
+ * bootloader comes back to this one if the new one does not hold 30 s
+ * (main.c). */
+static int req_read(void *ctx, char *buf, size_t n)
+{
+  int r = httpd_req_recv((httpd_req_t *)ctx, buf, n);
+  return r == HTTPD_SOCK_ERR_TIMEOUT ? 0 : r;
+}
+
 static esp_err_t post_update(httpd_req_t *req)
 {
-  const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
-  esp_ota_handle_t h;
-  char buf[1024];
-  int left = (int)req->content_len, n;
+  const char *why;
   if(!from_ap(req)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "depuis le réseau Nabaztag-xxxx seulement");
-  if(!part || left <= 0 || esp_ota_begin(part, OTA_SIZE_UNKNOWN, &h) != ESP_OK)
-    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "pas de place pour l'image");
-  while(left > 0) {
-    n = httpd_req_recv(req, buf, MIN((size_t)left, sizeof(buf)));
-    if(n == HTTPD_SOCK_ERR_TIMEOUT) continue;
-    if(n <= 0 || esp_ota_write(h, buf, (size_t)n) != ESP_OK) { esp_ota_abort(h); return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "envoi interrompu"); }
-    left -= n;
-  }
-  /* esp_ota_end checks the image (magic, chip, SHA-256) before it is ever chosen */
-  if(esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(part) != ESP_OK)
-    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "ce fichier n'est pas une image du pont");
+  why = ota_take(req_read, req, (int)req->content_len);
+  if(why) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, why);
   httpd_resp_set_type(req, "text/plain; charset=utf-8");
   httpd_resp_sendstr(req, "Image reçue. Le pont redémarre dessus.");
   xTaskCreate(restart_soon, "restart", 2048, NULL, 5, NULL);

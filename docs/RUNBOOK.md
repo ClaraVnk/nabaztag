@@ -1367,6 +1367,15 @@ the emulated PIC). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 
+The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
+"The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a
+signed image taken and run after a power cut; unsigned, other keys, a byte
+changed, either signature alone refused, the old image still running:
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-sign-proof.sh    # PASS v1-bridge-sign
+```
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the

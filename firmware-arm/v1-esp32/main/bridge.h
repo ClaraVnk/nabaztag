@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include "link.h"
 
-#define BRIDGE_VERSION  "0.1.0"
+#define BRIDGE_VERSION  "0.2.0"
 
 /* The two wires to the rabbit's J3 (README.md): not the chip's own UART0
  * pins, where the ROM prints at every start. */
@@ -42,6 +42,18 @@ void conn_close(void);
 /* portal.c */
 void portal_start(void);
 void portal_log(uint8_t c);             /* a byte of the PIC's log */
+
+/* sig.c: the hybrid signature of the bridge's images (ota.c) */
+#define SIG_DOMAIN      "nabaztag v1-bridge image 1\n"
+#define SIG_MSG_MAX     64
+#define SIG_ED_BYTES    64
+#define SIG_ML_BYTES    3309
+#define SIG_HEAD_BYTES  (8 + SIG_ED_BYTES + SIG_ML_BYTES)
+#define SIG_STACK       (56 * 1024)
+bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
+
+/* ota.c: NULL when taken, else why not (for the page) */
+const char *ota_take(int (*rd)(void *ctx, char *buf, size_t n), void *ctx, int len);
 
 /* main.c */
 extern struct link pic_link;

@@ -1,0 +1,14 @@
+mldsa-native -- ML-DSA (FIPS 204), PQCA / Linux Foundation
+https://github.com/pq-code-package/mldsa-native
+
+v2.1.0, commit c9999d77599a9f0f0281ad745ad59a83f177b22c (tarball sha256
+188ab60e397777464eea17f718be9474f6c72c8f0902ca8b4c66ee94b15494f3): the files
+of examples/monolithic_build/mldsa_native (its config and the C sources of
+mldsa/, symlinks resolved), the native backends removed (C backend only).
+mldsa_native_config.h: ML-DSA-65, and verification only
+(MLD_CONFIG_NO_KEYPAIR_API, MLD_CONFIG_NO_SIGN_API,
+MLD_CONFIG_NO_RANDOMIZED_API, see the comments there).
+
+Apache-2.0 OR ISC OR MIT (LICENSE). Copied unchanged from the Karotz
+client's (2026-12-10), for the hybrid signature (Ed25519 + ML-DSA-65) of
+the v1 bridge's images (v1-esp32/main/sig.c), 2026-12-21.
