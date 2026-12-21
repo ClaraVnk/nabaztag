@@ -45,6 +45,41 @@ void ears_stall(int ear)
 {
   stalled[ear & 1] = 1;
 }
+
+/* A reset: every port an input, so both motors stop. */
+void ears_reset(void)
+{
+  for(int e = 0; e < 2; e++) { ears[e].dir = 0; ears[e].moved_us = 0; }
+}
+
+/* How long a stalled ear's motor has been driven, in ms (0: none is). The
+ * stall current is what pulls the supply under the brown-out threshold. */
+uint64_t ears_stalled_ms(void)
+{
+  uint64_t ms = 0;
+  for(int e = 0; e < 2; e++)
+    if(stalled[e] && ears[e].dir && (uint64_t)(ears[e].moved_us / 1000) > ms)
+      ms = (uint64_t)(ears[e].moved_us / 1000);
+  return ms;
+}
+
+/* An ear whose motor pulls the supply down (Lazare's right one, 2026-11-24:
+ * the rabbit restarted at each of its moves): 30 ms after it starts, the
+ * PIC restarts. The brown-out is electrical and not modelled; this is its
+ * effect, for a firmware that must learn to leave that ear alone. */
+static int sags[2], restart_wanted;
+
+void ears_sag(int ear)
+{
+  sags[ear & 1] = 1;
+}
+
+int ears_restart_wanted(void)
+{
+  int r = restart_wanted;
+  restart_wanted = 0;
+  return r;
+}
 static uint64_t last_cycles;
 
 /* Sensor level at a phase, and which slot it is in. */
@@ -122,6 +157,12 @@ void ears_poll(void)
     }
     if(!dir) continue;
     x->moved_us += dt;
+    if(sags[e] && x->moved_us > 30000) {
+      board_log("ear %d: its motor pulls the supply down, the rabbit restarts", e);
+      restart_wanted = 1;
+      x->dir = 0;                           /* the ports are inputs again: it stops */
+      continue;
+    }
     if(stalled[e]) continue;
     x->phase = (x->phase + dir * dt) % TURN_US;
     if(x->phase < 0) x->phase += TURN_US;

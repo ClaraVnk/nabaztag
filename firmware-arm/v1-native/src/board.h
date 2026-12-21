@@ -174,7 +174,8 @@ void     timer_poll(void);
 uint16_t ticks(void);
 #define  TICKS_PER_S    92
 #define  MS_TO_TICKS(ms) ((uint16_t)((ms) / 11))
-void     delay_ms(uint16_t ms);          /* busy, feeds the watchdog */
+void     delay_ticks(uint16_t n);        /* busy, feeds the watchdog */
+#define  delay_ms(ms)   delay_ticks(MS_TO_TICKS(ms) + 1)
 void     log_dec(uint16_t v);
 void     log_ip(__data const uint8_t *ip);
 void     log_mac(__data const uint8_t *mac);
@@ -203,13 +204,17 @@ void    leds_set(uint16_t onoff);        /* bit 15 top R, 14 top B, 13 top G ...
 /* --- app/ears.c */
 void    ears_init(void);
 void    ears_poll(void);
-void    ear_move(uint8_t ear, int8_t holes);
 void    ears_goto(uint8_t left, uint8_t right);  /* frame 11: each ear to a place, 0-16 holes */
+uint8_t ears_home_report(__data uint8_t *six);   /* 1 once the ears looked for their homes: eh= */
+void    ears_go(void);                           /* the motors may run: a poll was answered, or 20 s */
+void    ears_halt(void);                         /* motors off before a restart of our own */
+void    ears_home_sent(void);                    /* a poll that carried eh= was answered */
 /* EEPROM 0x7A: the ear being driven (bit 0 ear 0, bit 1 ear 1), set before
- * the motor starts and cleared when it stops; 0x7B: the ears found to have
- * restarted the rabbit (a set bit at the start), never driven again until
- * the next ICSP write erases the EEPROM. Lazare's right ear restarts it
- * (2026-11-24): with frame 11 in every answer it would have looped. */
+ * the motor starts and cleared when it stops: set at a start, that ear
+ * restarted the rabbit and is left alone until the next start. 0x7B kept
+ * such an ear for good until 2026-12-20 (Lazare's gears put back): erased
+ * at the start now. */
+extern uint8_t ear_blocked;             /* ears.c: a bit per ear left alone this start (eb=) */
 #define EE_EAR_MOVING   0x7A
 #define EE_EAR_DEAD     0x7B
 /* frame 12 (main.c): the five LEDs (bit 0 R, 1 G, 2 B; top first) for
@@ -227,6 +232,9 @@ uint8_t sound_index(void);
 void    sound_begin(void);
 void    sound_byte(uint8_t c);
 void    sound_end(uint8_t complete);
+void    sound_hold(void);                /* asleep: the sound offered is left with the Terrier */
+uint8_t sound_ready(void);               /* fetched, waiting for the ears to be still */
+uint8_t sound_poll(void);                /* plays it then; 1 when a sound was just played */
 /* input.c: the head button and the ears by hand into sd=, the volume wheel */
 void     input_init(void);
 void     input_poll(void);
@@ -234,17 +242,35 @@ void     input_ears(uint8_t right, uint8_t left);
 uint16_t input_sd(void);
 void     input_sent(uint16_t v);
 uint8_t  input_volume(void);
+uint8_t  input_volume_read(void);
+extern uint8_t input_volume_adc;
 void     input_volume_poll(void);
 void     leds_dc(uint8_t base);
 void     leds_rest(uint8_t c);
 uint8_t  input_volume_raw(void);
 #define EAR_HOLES   17
 /* Ear 0 counts on T0CKI, ear 1 on T13CKI; which is the left one is still to
- * be confirmed on Lazare (its right ear's motor is dead, 2026-11-24): the
+ * be confirmed on Lazare (its right ear blocked, its gears, 2026-11-24 to 2026-12-20): the
  * one that stalls is the right one. */
 #define EAR_RIGHT   0
 #define EAR_LEFT    1
 uint8_t ears_busy(void);
+
+#ifdef LINK_ESP
+/* --- app/esp.c: the Wi-Fi bridge on the serial header (DESIGN.md 11).
+ * One command, its payload in net_tx; the answer's status in esp_status,
+ * its payload back in net_tx, esp_len bytes. 0: answered. */
+#define ESP_MAX         240
+#define ESP_OPEN        0               /* 'R': connected (the payload may be empty) */
+#define ESP_CONNECTING  1
+#define ESP_EOF         2               /* closed by the server, everything read */
+#define ESP_FAILED      3               /* no such name, refused, timed out */
+#define ESP_RESET       4               /* the connection broke, or there is none */
+#define ESP_NO_WIFI     5
+extern uint8_t net_tx[340];
+extern uint8_t esp_status, esp_len, esp_setup_wanted;
+uint8_t esp_cmd(uint8_t cmd, uint8_t len);
+#endif
 
 /* --- app/prism.c: the card */
 extern __data uint8_t our_mac[6];
@@ -272,6 +298,8 @@ void net_init(void);
 void net_poll(void);
 void net_rx(uint16_t len);               /* the card has a frame of len bytes at offset 60 */
 uint8_t net_state(void);
+uint8_t net_idle(void);                  /* no connection open */
+void    net_poll_now(void);              /* the next poll at once (after a sound: the next one) */
 #define NET_DOWN      0
 #define NET_DHCP      1
 #define NET_DNS       2
@@ -280,8 +308,20 @@ extern uint16_t polls_answered;
 extern uint8_t  boot_rcon;                 /* RCON at this start: rc= on the first poll */
 extern uint8_t  oki_last;                  /* the last sound: sp= on the next poll (oki.c) */
 extern uint16_t oki_bursts, oki_stalls;
+extern uint16_t oki_waits, oki_ticks;
 
 /* --- app/oki.c: the ML2870A, Violet's register sequence */
+/* The sound's bytes, checked (2026-11-30): CRC-16/CCITT-FALSE (polynomial
+ * 0x1021, start 0xFFFF, high bit first, nothing reflected, no final XOR;
+ * "123456789" gives 29B1) over the ADPCM data, the Audi file from its
+ * byte 16 on: as it came from the network (snd_crc_net), as the serial
+ * flash gives it back with E8, the opcode it is played with (snd_crc_oki),
+ * and with the loader's opcode 52 (snd_crc_52); the two reads are made
+ * after the sound. Sent as &sc= with sp=. */
+extern uint16_t crc_v;
+void    crc_add(uint8_t b);
+extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
+extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
 

@@ -79,6 +79,7 @@ void update_end(uint8_t complete)
     hdr[HDR_COMPLETE_OFF] = HDR_COMPLETE;
     flash_write(slot_page(target), hdr, HDR_SIZE);
     log_line("update: written, rebooting into the loader");
+    ears_halt();                        /* a restart under a turning ear would count against it */
     __asm__("reset");
   }
   log_s("update: incomplete at "); log_dec((uint16_t)got); log_nl();

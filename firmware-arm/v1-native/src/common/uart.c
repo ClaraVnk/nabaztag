@@ -8,8 +8,15 @@ void uart_init(void)
 {
   TRISCbits.TRISC6 = 0;
   TRISCbits.TRISC7 = 1;
+#ifdef UART_FAST
+  /* The line to the Wi-Fi bridge (app/esp.c): 115 200, as near as the
+   * 24 MHz gives it with BRGH (24e6 / 16 / 13 = 115 385, + 0.16 %). */
+  SPBRG1 = 12;
+  TXSTA1 = 0x24;                /* TXEN, BRGH 1 */
+#else
   SPBRG1 = UART_SPBRG;
   TXSTA1 = 0x20;                /* TXEN, BRGH 0, async, 8 bits */
+#endif
   RCSTA1 = 0x90;                /* SPEN, CREN */
 }
 

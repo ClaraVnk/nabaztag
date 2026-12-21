@@ -1,0 +1,5 @@
+#!/bin/bash
+# The system's reboot, as the client asks it for the page's "Restart"
+# (Terrier client 0.1.30, 2026-12-20): recorded, the container left running.
+. /karotz-stubs/hw.sh
+hw "reboot $*"

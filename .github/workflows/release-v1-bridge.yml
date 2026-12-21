@@ -1,0 +1,119 @@
+# A signed image of the v1's Wi-Fi bridge (an ESP32-C3 on J3,
+# firmware-arm/v1-esp32), built and signed here (Clara, 2026-12-21: "dans
+# une CI") as a DRAFT release: the proofs (v1-bridge-sign-proof.sh, a real
+# C3) come before anybody publishes it.
+#
+# Same guard as release-naboot.yml: only Clara starts it (a v1-bridge-* tag
+# or by hand), the keys are secrets of the `release` environment (main and
+# the release tags only), every action pinned to a commit. The bridge takes
+# an image only signed Ed25519 AND ML-DSA-65 (main/ota.c); the public halves
+# are firmware-arm/keys/bridge_pubkey.h, the private ones also in Bao
+# (apollo/nabaztag/v1-bridge-keys).
+name: release-v1-bridge
+
+on:
+  push:
+    tags: ["v1-bridge-*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v1-bridge-0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-v1-bridge
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: github.actor == 'ClaraVnk'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+      state: ${{ steps.look.outputs.state }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: look
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\") | if .draft then \"draft\" else \"published\" end" | sort -u)
+          echo "release for $TAG: ${state:-none}"
+          echo "state=${state:-none}" >> "$GITHUB_OUTPUT"
+          case "$state" in
+            *published*) echo "already published: nothing built"; echo build=no >> "$GITHUB_OUTPUT" ;;
+            draft) if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo build=yes >> "$GITHUB_OUTPUT"
+                   else echo "a draft exists: run it by hand to replace it"; echo build=no >> "$GITHUB_OUTPUT"; fi ;;
+            *) echo build=yes >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  sign:
+    needs: guard
+    if: github.actor == 'ClaraVnk' && needs.guard.outputs.build == 'yes'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the bridge's version
+        run: |
+          V=${TAG#v1-bridge-}
+          grep -q "BRIDGE_VERSION  \"$V\"" firmware-arm/v1-esp32/main/bridge.h \
+            || { echo "$TAG is not BRIDGE_VERSION in main/bridge.h"; exit 1; }
+      - name: Build (not signed yet)
+        run: firmware-arm/v1-esp32/build.sh
+      - name: Sign and verify
+        # OpenSSL 3.5 signs ML-DSA: the runner's is 3.0, so Rocky 10, pinned.
+        env:
+          ED_PEM: ${{ secrets.BRIDGE_ED25519_PEM }}
+          ML_PEM: ${{ secrets.BRIDGE_MLDSA65_PEM }}
+        run: |
+          umask 077
+          printf '%s\n' "$ED_PEM" > "$RUNNER_TEMP/ed.pem"
+          printf '%s\n' "$ML_PEM" > "$RUNNER_TEMP/ml.pem"
+          docker run --rm -v "$PWD:/w" -v "$RUNNER_TEMP:/k" -w /w/firmware-arm/v1-esp32 \
+            docker.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 sh -c 'set -e
+              dnf -q -y install openssl python3 >/dev/null
+              python3 tools/sign-bridge.py sign out/v1-bridge.bin out/v1-bridge.signed --ed /k/ed.pem --ml /k/ml.pem
+              python3 tools/sign-bridge.py verify out/v1-bridge.signed --pub ../keys/bridge_pubkey.h'
+          rm -f "$RUNNER_TEMP/ed.pem" "$RUNNER_TEMP/ml.pem"
+      - name: Forget the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ed.pem" "$RUNNER_TEMP/ml.pem"
+      - name: Files
+        # .signed for the bridge's page; the rest for the first flash by USB
+        # (flash.sh: bootloader 0x0, partitions 0x8000, ota_data 0xf000,
+        # image 0x20000).
+        run: |
+          mkdir -p dist
+          cd firmware-arm/v1-esp32/out
+          cp v1-bridge.signed "../../../dist/$TAG.signed"
+          cp v1-bridge.bin "../../../dist/$TAG.bin"
+          cp bootloader.bin partition-table.bin ota_data_initial.bin ../../../dist/
+          cd ../../../dist && sha256sum ./* | sed "s|  ./|  |" | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.TAG }}
+          path: dist/
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.guard.outputs.state }}
+        run: |
+          if [ "$STATE" = draft ]; then
+            gh release upload "$TAG" --clobber dist/*
+          else
+            gh release create "$TAG" --draft --title "$TAG (draft, to prove)" \
+              --notes "Signed Ed25519 + ML-DSA-65 by the release workflow, run ${{ github.run_id }}. Prove it before publishing (docs/RUNBOOK.md, the v1's bridge)." \
+              dist/*
+          fi

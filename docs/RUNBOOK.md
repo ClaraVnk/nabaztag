@@ -736,6 +736,24 @@ ipecmd.sh -P18LF6525 -TPPK3 -M -Y -Fdumps/violet-v1-1.4b.hex   # the original ba
 probe's (2026-11-24): erase first, then the original reads back identical,
 EEPROM included.
 
+### Our v1 firmware for a real rabbit: its network and server built in (2026-11-27)
+
+A plain `make` in `firmware-arm/v1-native` builds the proof's image: no Wi-Fi
+network and no server built in. Written to Lazare, such an image stays blue,
+looking for nothing; on 2026-11-26 that read as "main does not associate on
+hardware", and the slider fix (#288) was blamed with it. Built with the
+network, the server and Lazare's own key, main gives byte for byte the image
+that works:
+
+```sh
+sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.nabaztag/v1-keys/<rabbit>.key /tmp/full.hex
+# 2026-11-27: 7cf8c1e built so == lazare-native19's app-30.hex (cmp), the
+#   image Lazare ran; a plain make differed in 25 887 bytes.
+cd firmware-arm/v1-icsp
+ipecmd.sh -P18LF6525 -TPPK3 -E
+ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F/tmp/full.hex
+```
+
 **Result on Lazare (2026-11-24): station firmware 1.4.2** (EEPROM `05 20 1F
 02 01 04`, component 0x1F). Host-side WPA2 needs 1.7.0 or later: not with
 this card's firmware, whatever the PIC. The one way left would load a newer
@@ -924,7 +942,7 @@ tools/v1-audio-proof.sh                                  # PASS
 
 The same firmware against the Terrier's real code, not the stand-in
 server: `firmware-arm/emulator/tools/v1-native-terrier-proof.sh --terrier
-<Terrier checkout>` (its `tools/v1_warren.py --native`, the shipped
+<Terrier checkout>` (its tools/v1_warren.py, `--native`, the shipped
 `nabv1`/`v1native` handlers; the throwaway keys/test-rabbit.key).
 2026-11-25: "PASS: v30 polled the Terrier, was offered v31, fetched it
 signed for its key, installed it; v31 polls".
@@ -1059,7 +1077,14 @@ repository's root on the dev VM, one heavy job at a time:
    later) reports `lapinlibre <version>`, and without this line the rabbit's
    page and the admin table call the rabbit "LapinLibre". That file is in the
    core: it goes out with the next grouped core deploy.
-7. The update from the rabbit's page (Karotz client 0.1.17 and later):
+7. The update from the rabbit's page (Karotz client 0.1.17 and later).
+   **By the CI** (since 1.0.3, 2026-12-21): attach the image and its
+   `.sha256` to a draft release `terrier-os-<version>`, then run
+   `release-terrier-os` by hand with the version (`gh workflow run
+   release-terrier-os.yml -R ClaraVnk/nabaztag -f version=<version>`). It
+   makes the package with the keys of the `release` environment, checks it
+   (`--check`, `--verify-img`) and attaches `terrier-os-<version>.ota.tar`
+   to the draft. **By hand**, as before:
    `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin --mldsa-key <karotz ML-DSA PEM>`
    makes `terrier-os-<version>.ota.tar`, its manifest signed with the Karotz
    client key and, in `manifest.mldsa`, with its ML-DSA-65 key (OpenBao
@@ -1357,6 +1382,28 @@ line timed. Read only: nothing is sent to the rabbit, the Pi does not power
 it. Our v1 runs firmware 1.4b (`v=14` in its polls, 2026-11-21); the
 emulator's dump is 2.0b.
 
+### A Nabaztag v1's Wi-Fi through an ESP32-C3 (the bridge on J3)
+
+`firmware-arm/v1-esp32/` (README there): an ESP32-C3 on J3 does the Wi-Fi,
+the PIC runs the native firmware built `LINK=esp`. `build.sh` builds it
+(`--bench HOST:PORT` for the bench image), `flash.sh` writes it by USB.
+Proofs: `firmware-arm/emulator/tools/v1-esp32-proof.sh` (the
+bridge's model), `firmware-arm/emulator/tools/v1-esp32-tty-proof.sh` (its
+`link.c` on a pseudo-terminal, the emulator's `--esp-tty` path), and with the
+board on USB `firmware-arm/emulator/tools/v1-esp32-bench.sh` (the real radio,
+the emulated PIC). The
+README's "On the bench" is the order to follow when the boards arrive,
+before the rabbit is opened.
+
+The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
+"The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a
+signed image taken and run after a power cut; unsigned, other keys, a byte
+changed, either signature alone refused, the old image still running:
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-sign-proof.sh    # PASS v1-bridge-sign
+```
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the
@@ -1444,6 +1491,11 @@ rabbit's system before the update.
     #   at the start, no daemon running", "init's line is gone", "no second try
     #   armed": 17 LIVE-PASS, no LIVE-FAIL. The control, the same run without
     #   OTA_STAGE: the install runs beside the client and the controller (LIVE-PS).
+    # 2026-12-21, from 1.0.2 to 1.0.3 (build fcbf7546e2eedf4a, client 0.1.31
+    #   built in): "client before 0.1.28, image's 0.1.31, now 0.1.31", the
+    #   image's newer client in place as S50terrier does it; 17 LIVE-PASS, no
+    #   LIVE-FAIL. The check said "kept" only and failed when the image's
+    #   client is newer; it now checks the newer of the two.
 
 The kernel goes without BFQ: Alpine 3.25's arm-none-eabi-gcc 16.2 dies on
 the BFQ scheduler (internal compiler error, 2026-12-20).
@@ -2186,7 +2238,9 @@ written (the configuration at 4-5, the loader's state at 6-7, the log at
 with Violet's own RID values and order, read off the emulator's RID trace
 (`card: RID ... <- n bytes: ...`, FC03 0, FC06 3, FC07 1514, FC84 0x0F,
 FCB0 1 Mb/s, FCB3/FCB4 0x0F); SSID and server set at build time
-(`APP_DEFS='-DSSID=\"<name>\" -DSERVER_NAME=\"<host>\" -DNO_EAR_DEMO'`).
+(`APP_DEFS='-DSSID=\"<name>\" -DSERVER_NAME=\"<host>\" -DNO_EAR_DEMO'`;
+`NO_EAR_DEMO` is gone since 2026-12-16, `-DNO_EAR_HOME` builds a firmware
+that does not look for the ears' home: places counted from the start).
 On the dev VM: v1-native-proof, v1-loader-proof and v1-audio-proof PASS (the
 two last with shared `:z` mounts; SELinux refused `:Z` between containers).
 
@@ -2237,13 +2291,57 @@ tx_control 0000, INTEN 0000 after INITIALIZE, no WEPFLAGS write, no FD20
 read; and `st=00` on the first poll of a start only (the Terrier counts a
 start at each one).
 
+
+**Lazare stuck at blue after re-associating (2026-12-20).** The Prism card
+re-associates by itself and reports LinkStatus 5 (access point back in
+range) or 3 (another access point); the native firmware took only 1 as up
+and stayed blue for good while UniFi showed it associated. 1, 3 and 5 are
+up now. `--link-back N` makes the emulator report N when its access point
+comes back; `firmware-arm/emulator/tools/v1-native-reassoc-proof.sh` drops the link at 30 s and
+needs polls after (main's control FAILs; `FW=<hex>` runs a given image, as
+Lazare's chip dump: FAIL, its fixed image: PASS).
+
+**A blocked ear restarts a 1.4b at every homing (2026-12-20).** Lazare's right
+ear stalls (its gears, put back the same evening); the stall current trips the 1.4b's brown-out reset
+(CONFIG2L 0A). The Terrier's homing turn at every start (2026-12-15) drove
+it at each boot: a restart every ten seconds. `--brownout MS` restarts the
+emulated PIC when a `--stall` ear's motor has run MS ms with BOREN set;
+`firmware-arm/emulator/tools/v1-home-brownout-proof.sh --terrier <checkout>` serves the Terrier's
+real answer: before terrier #745, 17 starts in 120 s (FAIL); with it, 2
+(PASS). `V1_EMU_ARGS` passes such options to `v1-violet20-terrier.sh`.
+
+**A blocked ear on the native firmware (2026-12-20).** The same stall on
+our firmware (Lazare's right ear, its gears out of place): the Terrier's
+frame 11 sent it to a place, the motor ran until the 1.4b's brown-out reset,
+twice (the first restart went unrecorded: `moving` left at the erased
+EEPROM's FF hid the mark), and the sound being fetched or played then was
+lost, the Terrier having taken it out of its queue. Each move now starts in
+pushes of 100 ms on, 150 ms off, until the sensor changes level; after
+1.9 s of pushes with no change the ear is blocked, left alone until the next
+start and reported as `eb=` in the polls. A start after a restart mid-move
+leaves that ear alone for that start only (the old mark kept it for good;
+the gears can be put back). `--flash-busy MS` holds the emulated serial
+flash busy after each page program (the AT45DB's tEP, 20 ms), as the real
+chip does while a sound is written. `v1_terrier_snd.py` runs the Terrier's
+the Terrier checkout's tools/v1_warren.py with the site's `GET /vl/v1/snd` added (the warren
+answered it 404). `tools/v1-native-blocked-ear-proof.sh --terrier
+<checkout>`: three sounds and the ears (right 5, left 3) queued, `--stall 0
+--brownout 200 --flash-busy 20`; the image as `build-rabbit.sh` builds
+Lazare's, test key. Control `V1_FW_REF=97d5095`: 2 brown-out restarts, 6
+sounds fetched, 4 played (FAIL); this firmware: 0 restarts, 19 pushes of at
+most 114 ms, 4 fetched, 4 played, polling to the end (PASS). With the ears
+still, the same Terrier's sounds play on the firmware before this too (all
+fetched and played, polls on, with `--realtime`, a LinkStatus 5 drop at 48 s,
+`--flash-busy 20`): what lost Lazare's sound in the emulator is the
+restart.
+
 **Everything a v1 does, on the native firmware (2026-11-25).** Frames 11
 (ears), 12 (the five LEDs, for some seconds), 13 (a sound: GET
 `/vl/v1/snd?sn=&i=` into the serial flash, then played), 14 (asleep for some
 minutes), 15 (the server and the SSID, taken at the next boot); `sd=` reports
 the head button (0003 click, 0001 double, 0004 long) and an ear turned by
 hand (8R0L); the volume wheel is read. An ear whose move restarted the rabbit
-is marked in the EEPROM and never driven again (Lazare's right motor). The
+is left alone until the next start (a blocked ear, 2026-12-20, above). The
 sound reuses the update's 528-byte page (the PIC's 4 KB of RAM). On the dev
 VM, `firmware-arm/emulator/tools/v1-native-proof.sh` runs them all against
 `v1_native_warren.py` (`--ears 3 5 --leds ... --sound ... --asleep 1
@@ -2259,6 +2357,258 @@ loud -> silent, kept in the EEPROM at 0x79, played as Violet's 0x1FBC sets
 the chip (silent: nothing; 0x63 <- 3 or 0, 0x39 <- 5), sent as `&vl=0N`.
 The emulator's `--an0 REST` and `--sound-press AT` model it;
 `v1-native-proof.sh` checks frame 16, the breathing, and vl=01 then 02.
+
+**The sound as noise on Lazare: what the register log did not show (2026-11-30).**
+Our firmware played every encoding of the test tone as a loud robot noise,
+then scrambled radio, where Violet's 1.4b, on the same rabbit, plays its
+jingle and speaks. `v1-audio-proof.sh` said the two were equal: it compares
+the tone's start registers and its data bytes, and they are. The emulator
+now also says how the chip is driven (`--trace-clocks`, `--trace-oki-time`,
+`--oki-fifo`: `firmware-arm/emulator/v1/README.md`), and
+`v1-oki-timing.sh` compares the two firmwares on it:
+
+```sh
+cd firmware-arm/emulator && tools/v1-oki-timing.sh       # dev VM, ~3 min, PASS/FAIL
+OKI_FIFO=128 tools/v1-oki-timing.sh                      # another depth for the modelled FIFO (256 by default)
+# Before the fix (af1639e), Violet's | ours:
+#   SSPCON1 20 | 21: the bus at 6000 kHz | 1500 kHz (SMP, CKE, CKP and the
+#     6 MHz clock on RC2 at 50 % were equal);
+#   the boot table: 41<-00 (2 ms) 43<-FF 45<-00 (40 ms) 63<-0F ... | no pause;
+#   registers when the tone starts: 31=00 | 31=01 (0x1FE4 is Violet's MIDI
+#     start; ours ran it before every ADPCM sound and left it on);
+#   register 63: never below 03 from a program (VOL x MVOL, 200 at most) |
+#     00, Lazare's FD/FE read as "loud" where Violet's 0x5A4C says "normal".
+# 2026-11-30, the candidate: PASS at 128, 256 and 1024 bytes. Same bus
+# (SCK 6000 kHz, SMP 1 CKE 1 CKP 0, RC2 6000 kHz 50 %), same table with its
+# pauses, the 21 registers equal at the start; on the modelled FIFO nothing
+# lost, empty once (the end), 1510 ms for the 1.5 s tone (Violet's 1511);
+# "oki: done, 227 bursts, 224 waited, 139 ticks"; 63 <- 03 on loud.
+```
+
+Which of the four the chip minded is not known (no datasheet, and the
+emulator's OKI is a log with a FIFO that is an assumption): all four are
+Violet's now, and one test on Lazare says whether the sound is right. Its
+`sp=` should read `01`, `00E3` bursts, `0000` time-outs, about `00E0`
+waits and about `008B` ticks (1.5 s): waits near 0 and a few dozen ticks
+would mean the IRQ line never held a burst back. The sound switch is read
+once at start-up now (the power-up it needs is the MIDI side's).
+
+**The same pace, still noise: the bytes, checked (2026-11-30, 21:29).**
+9f4508c on Lazare: `sp=0100E3000000E2008F&va=FF`, vl=01: played, 227
+bursts, no time-out, 226 waits, 143 ticks (1.56 s), what the emulator
+foretold; and still loud scrambled radio. So the pace, the bus, the clock
+and the registers are Violet's and the sound is not: what is left is the
+bytes (network, serial flash, the read back) or what the chip makes of
+them. Three things, none of them proven to be the cause:
+
+- the application reads the serial flash with **E8**, the only read
+  Violet's 1.4b makes on this chip; ours was 52, from the AT45DB's older
+  opcode set, never checked on the rabbit (the loader keeps 52);
+- the poll after a sound carries **`sc=`**, 12 hex digits: the data's
+  CRC-16/CCITT-FALSE as received, as read for the OKI (E8), as read again
+  with 52 (the table in `firmware-arm/v1-native/DESIGN.md` section 8 says
+  how to read a difference);
+- what that test already says about the reads: `oki_play` takes the rate
+  from the file's byte 8 (3E: 16 kHz), read alone from the flash with 52.
+  One bit late it reads 1F (8 kHz, the tone would last 3 s), one bit early
+  7D (32 kHz, 0.75 s): 143 ticks say 16 kHz, so that read was not a bit
+  off. A whole byte off (04 or 80 there) would not show;
+- the emulator's MSSP can be strict about BF (`--mssp-strict`): our
+  firmware reads SSPBUF after every byte and sends none on a BF left set.
+
+```sh
+cd firmware-arm/emulator && tools/v1-sound-crc-proof.sh   # dev VM, ~4 min, PASS/FAIL
+# 2026-11-30: PASS. "sound: crc net f2f6 oki f2f6 52 f2f6", the poll's
+# sc=F2F6F2F6F2F6 = three times binascii.crc_hqx(file[16:], 0xFFFF);
+# 12 000 bytes to the OKI and 12 016 in the serial flash equal to the file;
+# 0 bytes sent with the last one unread under --mssp-strict.
+# Violet's 1.4b under --mssp-strict: no card line in 15 s (14 by default),
+# nearly every byte written on a BF left set: the strict rule is not the
+# whole of the real part, and stays an option.
+```
+
+**Lazare speaks; a crackle left (2026-11-30, 05fe4ae).** The tone:
+`sp=0100E3000000B6008E&va=F2&sc=B8BFB8BF0A69`, the file's CRC being B8BF:
+the network and the E8 read are right, the 52 read is wrong. Opcode 52
+misreads on this AT45DB081B at Fosc/4; E8, Violet's, was the fix. With
+the page's "ADPCM2 de Violet" coding Lazare speaks; both Dialogic orders
+stay noise: the chip decodes ADPCM2. Left: an "old radio" crackle that
+Violet's firmware does not have on the same rabbit. Checked for it:
+
+- the pace. 182 waits of 227 with the CRC in the burst loop, 226 without:
+  the 45 bursts that did not wait are the ones after each page's short
+  burst, not a FIFO near empty. On the modelled FIFO (`--oki-fifo 256`,
+  the leanest refill once it has been half full) ours is never below
+  Violet's, for 1.5 s and for 5 s, and Violet's own firmware is the one
+  that lets it run empty on 5 s (while it polls: 8 times, 7.1 s for 5).
+  The CRCs are computed after the sound now all the same;
+- what else runs under a sound. Nothing in ours: `oki_play` does not
+  return before the end, no poll, no card traffic, and there is no
+  interrupt in either firmware. Violet's keeps everything running and
+  refills from its main loop and its wait loops (0x0664 called from
+  0x0D4E, 0x59DA, 0xB3BC, 0xB422);
+- the data. No transform in ours (`OKI_SWAP_NIBBLES` is not in
+  `build-rabbit.sh`); of the 16-byte header both firmwares read byte 8
+  only;
+- the volume, the one difference found: the Terrier's program for Violet's
+  firmware plays with no VOL, so the jingle's level stays, register 63 at
+  03 on "normal"; ours played at 06. Now 03.
+
+Not aligned, and a difference still: Violet's chip has played its MIDI
+start-up jingle (0x5FDE, 115 bytes of score at 0x0FD6) before any sound;
+ours never sends it one.
+
+```sh
+cd firmware-arm/emulator && V1_TONE=5 tools/v1-oki-timing.sh    # and without V1_TONE: 1.5 s
+V1_TONE=5 tools/v1-sound-crc-proof.sh                           # the same over the network path
+```
+
+**The loader reads the serial flash with E8 too (2026-11-30).** Opcode 52
+misread on Lazare in the application (Fosc/4); the loader used it for
+everything it reads (state records, slot headers, the HMAC, the copy to
+the PIC, the compare) at Fosc/16, never measured. It is E8 now, Violet's
+framing (3 address bytes, 4 don't-care bytes, SMP 0), the loader's speed
+unchanged. A loader reaches a rabbit only through the PICkit
+(`build-rabbit.sh`, then `ipecmd.sh`); the application cannot rewrite it.
+
+```sh
+cd firmware-arm/emulator && tools/v1-loader-proof.sh                 # dev VM, PASS/FAIL
+V1_EMU_ARGS=--mssp-strict tools/v1-loader-proof.sh                   # the same, BF cleared by a read only
+```
+
+**Violet's firmware and a long sound: 62 KB at most (2026-11-30).** The
+Advent door is a 120 KB tune (15 s) then a 50 KB line, each in its own
+program frame. On the emulator, Violet's 1.4b (AT45DB081B) and 2.0b
+(AT45DB161) alike:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet-door-proof.sh             # the door as it is: FAIL, the tune never starts
+V1_TUNE=7.75 V1_LINE=1 V1_HOLD=3 tools/v1-violet-door-proof.sh        # a tune that fits, the line three polls later
+# sound in the frame   taken and played whole
+#   12 016 B           yes        30 016 B   yes
+#   60 016 B           yes        62 016 B   yes
+#   64 016 B           no         65 016 B, 65 456 B, 65 536 B, 70 016 B, 100 016 B, 120 416 B: no
+```
+
+A frame that is too long is downloaded whole (33 s for 120 KB), not taken
+(the next poll still says `tc=00000000`), and downloaded again at every
+poll, for ever. The limit is between 62 056 and 64 056 bytes of frame, not
+65 536. A second thing: a program with transition 1 takes over at once,
+so a line handed at the next poll (V1_HOLD=0) cuts the tune where it is
+(60 KB: 1.1 s of 7.5 played on 1.4b, 1.8 s on 2.0b); left three polls
+(V1_HOLD=3) both play whole. The frames are sound-test.vasm's bytecode
+with each sound (`firmware-arm/emulator/tools/violet-vasm/door-frames.py`), not the Terrier's
+PROGRAM_PLAY.
+
+**A v1 on Violet's firmware 2.0 on the Terrier: faint, then frozen (2026-12-01).**
+An owner: the sound barely audible with the rabbit at its loudest; then
+"the 3 belly LEDs fixed blue, no reaction, must unplug"; and restarts
+after bedtime. On the emulator, Violet's 2.0b and 1.4b against the
+Terrier's real code (the `v1_warren.py` of its checkout's tools, with
+`--service`, `--asleep-at`, `--awake-at`), in real time:
+
+```sh
+cd firmware-arm/emulator && tools/v1-violet20-terrier.sh --terrier ../../../terrier   # 2.0b, 7 min
+V1_FW=1.4b tools/v1-violet20-terrier.sh --terrier ../../../terrier
+V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500 \
+  tools/v1-violet20-terrier.sh --terrier ../../../terrier                             # a night: ears to 0, 25 minutes
+```
+
+- **Frozen: proven, and fixed in the Terrier.** After its sounds the
+  Terrier sends Violet's wait program back; that frame has transition 0
+  ("wait for the running program to end", Violet's manual s5.3), and ours
+  (PROGRAM_PLAY) never ends. Before: from 146 s on every poll was answered
+  3 781 bytes, the wait program, to the end of the run (23 times in
+  270 s), the rabbit still saying `tc=<our program>`, its LEDs not written
+  once after the swap at 57 s: as the swap left them, for good. After
+  (the frame sent with transition 1 over another program): one answer of
+  3 781 bytes at 147 s, `tc=7FFFFFFF` at the next poll, the LEDs and the
+  ears alive again. The same on 1.4b.
+- **Faint: the coding, not the volume.** With the switch on loud Violet's
+  wait program leaves register 63 at 03 and the amplifier comes on
+  (45 <- 01) at each of our sounds, on 2.0b and 1.4b: 255 x 200, more than
+  Violet's own message program's 210 x 200 (it opens the volume before
+  each sound, `vol`; ours had none and played on what the wait program
+  left; with `VOL 255` added, the same 63 <- 03 is written at each sound,
+  06 with the switch on normal: the master volume the wait program read
+  from the switch survives the swap). But a rabbit with no coding
+  chosen was sent Dialogic ADPCM, and the chip decodes ADPCM2 (Lazare,
+  2026-11-30): the bytes the emulator's OKI received, through an ADPCM2
+  decoder, have a likeness of 0.05 to the sound served and sit at -12 260
+  of +-16 384; with ADPCM2 as the default, 1.00 and 0.
+- **Restarts after bedtime: not reproduced.** Ears from 10/10 to 0/0, 25
+  minutes of Violet's wait program on 2.0b: 128 polls, one start, no
+  reset. The dump has the watchdog and the brown-out reset off; what
+  restarts that rabbit is not in the emulator.
+
+**Everyday use on the native v1 firmware (2026-12-16, emulator only).**
+ROADMAP section 2, the firmware's side: the ears find their home on the
+wheel's gap at each start (the hole after it is place 15, two before
+upright, as Violet's v2 and as the Terrier's program for Violet's v1
+firmware); an ear with no hole for 3 s is left alone until the next start,
+an ear driven at three restarts in a row for good (one restart until now:
+with an ear turning at every start, an unplugged rabbit would have lost
+it); a fetched sound waits for the ears to be still (the play holds the
+loop, a turning ear ran on uncounted); a sound offered with frame 14 is
+left with the Terrier; the poll after a sound goes at once, so a queue
+comes out in one go; `st=00` stays on the first poll when the count of
+polls wraps (every 7.6 days it said a start, with the Terrier's jingle).
+`eh=` says what each ear found (`firmware-arm/v1-native/DESIGN.md` section 8).
+Each point against the firmware before, built from git:
+
+```sh
+cd firmware-arm/emulator && tools/v1-everyday-proof.sh   # dev VM, ~25 min, PASS/FAIL
+# V1_BASE=<commit> the firmware before (9ae220c); V1_PORT the warren's port
+# 2026-12-16: PASS. Now | the firmware before (9ae220c):
+#   1. from slots 3/3, 0/9, 16/16, 8/1 at power-on the ears end on slots 7/5
+#      (left 3, right 5), the gap 146 ticks (eh=02920D02920D from 3/3: each
+#      ear home, gap 0x92, 13 holes before it) | 8/6, 5/12, 4/2, 13/4; with
+#      no access point: upright (2/2) after 20 s
+#   2. a stalled ear: one move of pushes (at most 20 motor starts in
+#      1.9 s), then blocked, never driven again in 80 s | 7 times
+#   3. an ear that restarts the rabbit: 1 restart, said (2 st=00 with rc=),
+#      then left alone for that start, the other ear home
+#   4. two power cuts under a turning ear: left alone at the start after the
+#      first, home found at the start after the second | left alone
+#   5. ears to 9/12 and a sound in one answer: slots 14/11, the sound after
+#      the first ear | slots 0/12 for 15/12: two holes too far
+#   6. asleep in polls 2-5: the sound fetched after poll 6 | after poll 2
+#   7. a queue of three: 1.07 s from a sound's end to the next one's start
+#      | 9.98 s
+#   8. the count started at 65 534: no st=00 | st=00 and rc= at the wrap
+```
+
+The emulator learnt `--ear-sag EAR` (that ear's motor restarts the PIC, as
+Lazare's right one) and `--power-cut AT`; the warren `--queue`,
+`--asleep-polls` and `--ears-from` (`firmware-arm/emulator/v1/README.md`).
+The toolchain image no longer built since the base's update to Alpine 3.25
+(GCC 15 defaults to C23, gputils 1.5.2 is C99 with its own `false`):
+`-std=gnu17` for gputils in `firmware-arm/v1-native/Containerfile`.
+
+The 6525 was full: the application before was 40 430 bytes of 40 960, and
+the first cut of this one 1 544 too many. Room made: the moving ear in
+plain statics instead of `ear[e].field` (ears.c 4 522 -> 3 250 B), and
+four library routines no longer linked (16-bit multiply, divide, two
+modulos: 890 B; `* 4` on an int called the multiply). 40 432 B now,
+528 left; nothing more goes in without something going out.
+2026-12-21, with the pushes (#341), the sound fixes (#298) and the ESP32
+link (#300): 40 840 B, 120 left.
+
+For Lazare (one PICkit write; the key and the network stay on Clara's
+machine), then `eh=`, `sp=` and the starts in the Terrier's events:
+
+```sh
+sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.nabaztag/v1-keys/<rabbit>.key /tmp/lazare-31.hex
+cd firmware-arm/v1-icsp
+ipecmd.sh -P18LF6525 -TPPK3 -E
+ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F/tmp/lazare-31.hex
+# v=31. Lazare restarts once at its first start (its right ear), then
+# leaves that ear alone until the next start: gears put back, it turns again.
+```
+
+Not decided by the emulator: the real wheels' gap (Newbaztag's scope says
+1.4 s; `eh=` will say Lazare's), whether a motor coasts past a hole after
+its stop, whether Lazare's right ear restarts it or only stalls.
 
 ### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
 

@@ -42,7 +42,16 @@ CFLAGS  = --obanksel=2 --optimize-cmp --optimize-df --denable-peeps -Isrc \
 COMMON  = src/common/uart.c src/common/flash.c src/common/state.c
 LSRC    = src/loader/loader.c src/loader/config.c $(COMMON)
 TSRC    = src/loader/shatest.c src/loader/config.c src/common/uart.c
-ASRC    = $(wildcard src/app/*.c) $(COMMON)
+# LINK=esp: the Wi-Fi through an ESP32 on the serial header (DESIGN.md
+# section 11): app/esp.c in place of the card's driver, and net.c without
+# its IP stack.
+ifeq ($(LINK),esp)
+LINK_DEFS = -DLINK_ESP -DUART_FAST
+ASRC    = $(filter-out src/app/prism.c,$(wildcard src/app/*.c)) $(COMMON)
+else
+LINK_DEFS =
+ASRC    = $(filter-out src/app/esp.c,$(wildcard src/app/*.c)) $(COMMON)
+endif
 APP_BASE = 0x2000
 LOBJ    = $(patsubst src/%.c,$(O)/obj-loader/%.o,$(LSRC)) $(O)/obj-loader/loader/sha256_asm.o
 TOBJ    = $(patsubst src/%.c,$(O)/obj-shatest/%.o,$(TSRC)) $(O)/obj-shatest/loader/sha256_asm.o
@@ -78,7 +87,7 @@ $(O)/obj-shatest/%.o: src/%.c src/board.h src/loader/sha256.h
 
 $(O)/obj-app-$(APP_TAG)/%.o: src/%.c src/board.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) --ivt-loc=$(APP_BASE) -DAPP_VERSION=$(APP_VERSION) $(APP_DEFS) -c $< -o $@
+	$(CC) $(CFLAGS) --ivt-loc=$(APP_BASE) -DAPP_VERSION=$(APP_VERSION) $(APP_DEFS) $(LINK_DEFS) -c $< -o $@
 
 $(O)/obj-app-$(APP_TAG)/app/entry.o: src/app/entry.asm
 	@mkdir -p $(dir $@)

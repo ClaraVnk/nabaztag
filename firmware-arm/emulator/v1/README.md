@@ -73,10 +73,20 @@ Read in the process, against what the sources said:
 | `--hand EAR SLOTS AT` | a hand turns ear 0 or 1 by SLOTS holes at AT seconds |
 | `--press AT HOLD` | the head button, pressed at AT seconds for HOLD seconds |
 | `--stall EAR` | ear 0 or 1 is stalled: its motor runs, its wheel never turns (Lazare's right ear, 2026-11-24) |
+| `--ears-at SLOT0 SLOT1` | the slot each ear's wheel is at on power-on (3 and 3 by default): homing on the gap must end on the same slots from anywhere |
+| `--ear-sag EAR` | that ear's motor pulls the supply down: the PIC restarts 30 ms after each of its starts, as Lazare did at each move of its right ear (2026-11-24). The brown-out is electrical and not modelled; this is its effect |
+| `--power-cut AT` | a restart at AT seconds (up to eight): the data EEPROM, the PIC's flash and the serial flash keep their content |
 | `--flash FILE` | keep the serial flash (configuration page, program) across runs |
 | `--pic 6525` | Lazare's PIC18LF6525: 48 KB, 8-byte flash write blocks (DS39612); the default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows (DS39646). The row or block written is the one TBLPTR points at when WR is set, as on the part |
 | `--pic-flash FILE` | keep the PIC's own flash across runs: the hex is loaded, then FILE laid over it when it exists, and the flash saved at exit. With `--seconds` cut short, a run is a power cut in the middle of whatever the loader was writing (`../tools/v1-loader-proof.sh`) |
 | `--trace-flash`, `--trace-oki` | every PIC flash erase and write; the OKI's registers with every byte of a data burst |
+| `--trace-clocks` | SSPSTAT (SMP, CKE), SSPCON1, T2CON, PR2, CCP1CON and CCPR1L each time one changes, decoded (SCK rate, the PWM on RC2 and its duty), with the cycle and the PC |
+| `--trace-oki-time` | the bus at each OKI chip select when it changes (SCK, SMP, CKE, CKP, the clock on RC2); a pause of 0.5 ms or more before a register write; each data burst in microseconds (start, length, time since the last); every register written since the reset when a sound starts |
+| `--mssp-strict` | only a read of SSPBUF clears BF, as the datasheet says (DS39612 15.3); by default BF also falls when a byte starts. Violet's 1.4b writes without reading (0x1D40) and under the strict rule never reaches its card here, which it does on the rabbit; the native firmware reads after every byte and runs the same under both. At exit, with this or `--trace-clocks`: the bytes sent, and how many were started with the last one unread |
+| `--realtime` | never faster than the wall clock: for a server that times what it sends (the Terrier holds a v1 while a sound plays). The emulator runs several times faster otherwise, and a hold of 30 s lasted a dozen polls |
+| `--slider-live` | AN0 reads the sound switch whatever the OKI's register 31 says. Violet's programs read it at rest (`BUT3`, an interrupt on its change) for their master volume; with the divider dead at rest, as modelled from Lazare, every Violet program plays at volume 0 here (63 <- 0F, 45 <- 00) |
+| `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
+| `--flash-busy MS` | the serial flash busy (status bit 7 low) for MS ms after each page program or erase, as the AT45DB's tEP (up to 20 ms); without it the chip is always ready |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
 | `--link-down AT SECONDS` | the access point is gone from AT for SECONDS (0: for good); the card reports link status 2, then 1 when it is back |
@@ -115,6 +125,49 @@ the watchdog is abandoned after five boots.
 `../tools/v1-audio-proof.sh`: its OKI path against Violet's 1.4b playing
 the same 16 kHz tone: the start registers, the burst lengths and every data
 byte equal.
+
+`../tools/v1-oki-timing.sh`: what that proof cannot see (2026-11-30, Lazare
+playing noise with equal registers and bytes): the SPI bus and the clock
+the OKI is driven with, the boot table's pauses, every register the chip
+holds when the tone starts, and the pace on the modelled FIFO, the native
+firmware against Violet's 1.4b.
+
+`../tools/v1-esp32-proof.sh`: the native firmware built with `LINK=esp`,
+its Wi-Fi through a bridge on UART1 (`--esp`; `esp.c` around the bridge's
+own `../../v1-esp32/main/link.c`): polls, a sound, the PIC's update, on a
+clean line, a bad one (`--esp-lose N`, `--esp-corrupt N`, `--esp-garble N`:
+the Nth answer lost or flipped, the Nth command flipped), a slow one
+(`--esp-latency MS`) and with the Wi-Fi gone (`--esp-wifi-down AT SECONDS`;
+`--esp-wifi-at SECONDS` is when it first comes up). With `--esp`, UART1 has
+its timing (ten bit times a byte each way) and the part's two-byte receiver
+with its overrun.
+
+`../tools/v1-sound-crc-proof.sh`: a sound's bytes from the server to the
+OKI (2026-11-30, Lazare still playing noise with the pace, the bus and the
+registers Violet's): fetched as frame 13's sound and played under
+`--mssp-strict`, the poll's `sc=` three times the file's CRC, the OKI's
+bytes and the serial flash's equal to the file, no byte sent on a BF left
+set.
+
+`../tools/v1-everyday-proof.sh`: everyday use on the native firmware
+(2026-12-16), each point against the firmware before it, built from git
+(`V1_BASE`): the ears' home found on the wheel's gap from four places at
+power-on, an ear that never turns, an ear that restarts the rabbit, a
+power cut under a turning ear, an ear order and a sound in one answer, a
+sound held while asleep, a queue of three sounds, `st=00` across the wrap
+of the poll count.
+
+`../tools/v1-violet20-terrier.sh --terrier <checkout>`: a v1 on Violet's
+firmware (2.0b, or 1.4b with `V1_FW=1.4b`) served by the Terrier's real
+code through a morning of four services' sounds, then to sleep and awake:
+the programs it runs, each answer's size, the volume registers at each
+sound, what an ADPCM2 decoder makes of the bytes, starts and resets, the
+LEDs. It prints, it does not judge (2026-12-01, an owner's three faults).
+
+The MSSP takes its time since then: a byte lasts eight SCK periods at the
+rate SSPCON1 sets, BF falls when it starts and rises when it is out, a
+write in between is a collision (WCOL, logged). It was done at once, so a
+bus at Fosc/16 and one at Fosc/4 gave the same log.
 
 `../tools/v1-sha-proof.sh`: the loader's SHA-256 and HMAC-SHA-256 in
 assembly (`../../v1-native/src/loader/sha256.asm`) run on the emulated PIC with
