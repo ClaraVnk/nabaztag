@@ -2244,21 +2244,47 @@ comes back; `firmware-arm/emulator/tools/v1-native-reassoc-proof.sh` drops the l
 needs polls after (main's control FAILs; `FW=<hex>` runs a given image, as
 Lazare's chip dump: FAIL, its fixed image: PASS).
 
-**A dead ear restarts a 1.4b at every homing (2026-12-20).** Lazare's right
-ear motor stalls; the stall current trips the 1.4b's brown-out reset
+**A blocked ear restarts a 1.4b at every homing (2026-12-20).** Lazare's right
+ear stalls (its gears, put back the same evening); the stall current trips the 1.4b's brown-out reset
 (CONFIG2L 0A). The Terrier's homing turn at every start (2026-12-15) drove
 it at each boot: a restart every ten seconds. `--brownout MS` restarts the
 emulated PIC when a `--stall` ear's motor has run MS ms with BOREN set;
 `firmware-arm/emulator/tools/v1-home-brownout-proof.sh --terrier <checkout>` serves the Terrier's
 real answer: before terrier #745, 17 starts in 120 s (FAIL); with it, 2
 (PASS). `V1_EMU_ARGS` passes such options to `v1-violet20-terrier.sh`.
+
+**A blocked ear on the native firmware (2026-12-20).** The same stall on
+our firmware (Lazare's right ear, its gears out of place): the Terrier's
+frame 11 sent it to a place, the motor ran until the 1.4b's brown-out reset,
+twice (the first restart went unrecorded: `moving` left at the erased
+EEPROM's FF hid the mark), and the sound being fetched or played then was
+lost, the Terrier having taken it out of its queue. Each move now starts in
+pushes of 100 ms on, 150 ms off, until the sensor changes level; after
+1.9 s of pushes with no change the ear is blocked, left alone until the next
+start and reported as `eb=` in the polls. A start after a restart mid-move
+leaves that ear alone for that start only (the old mark kept it for good;
+the gears can be put back). `--flash-busy MS` holds the emulated serial
+flash busy after each page program (the AT45DB's tEP, 20 ms), as the real
+chip does while a sound is written. `v1_terrier_snd.py` runs the Terrier's
+the Terrier checkout's tools/v1_warren.py with the site's `GET /vl/v1/snd` added (the warren
+answered it 404). `tools/v1-native-blocked-ear-proof.sh --terrier
+<checkout>`: three sounds and the ears (right 5, left 3) queued, `--stall 0
+--brownout 200 --flash-busy 20`; the image as `build-rabbit.sh` builds
+Lazare's, test key. Control `V1_FW_REF=97d5095`: 2 brown-out restarts, 6
+sounds fetched, 4 played (FAIL); this firmware: 0 restarts, 19 pushes of at
+most 114 ms, 4 fetched, 4 played, polling to the end (PASS). With the ears
+still, the same Terrier's sounds play on the firmware before this too (all
+fetched and played, polls on, with `--realtime`, a LinkStatus 5 drop at 48 s,
+`--flash-busy 20`): what lost Lazare's sound in the emulator is the
+restart.
+
 **Everything a v1 does, on the native firmware (2026-11-25).** Frames 11
 (ears), 12 (the five LEDs, for some seconds), 13 (a sound: GET
 `/vl/v1/snd?sn=&i=` into the serial flash, then played), 14 (asleep for some
 minutes), 15 (the server and the SSID, taken at the next boot); `sd=` reports
 the head button (0003 click, 0001 double, 0004 long) and an ear turned by
 hand (8R0L); the volume wheel is read. An ear whose move restarted the rabbit
-is marked in the EEPROM and never driven again (Lazare's right motor). The
+is left alone until the next start (a blocked ear, 2026-12-20, above). The
 sound reuses the update's 528-byte page (the PIC's 4 KB of RAM). On the dev
 VM, `firmware-arm/emulator/tools/v1-native-proof.sh` runs them all against
 `v1_native_warren.py` (`--ears 3 5 --leds ... --sound ... --asleep 1

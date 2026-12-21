@@ -63,6 +63,14 @@ int flash_save(void)
 
 int flash_ready(void) { return 1; }
 
+/* --flash-busy MS: a page programmed (with or without its erase) or erased
+ * keeps the chip busy that long, status bit 7 low, as the AT45DB's tEP
+ * (up to 20 ms) and tPE do; 0, the default, is a chip always ready. The
+ * native firmware writes a fetched sound a page at a time from inside the
+ * network's receive (2026-12-20): instant writes hid what that costs. */
+static uint64_t busy_cycles, busy_until;
+void spi_flash_busy(unsigned ms) { busy_cycles = (uint64_t)ms * CYCLES_HZ / 1000; }
+
 static unsigned addr_bytes(uint8_t op)
 {
   switch(op) {
@@ -100,6 +108,10 @@ static void flash_end(void)
     case 0x50: for(unsigned k = 0; k < 8; k++) memset(mem[(page & ~7u) + k], 0xFF, page_size); dirty = 1; break;
     case 0x58: case 0x59: break;
   }
+  switch(fc.op) {
+    case 0x83: case 0x88: case 0x82: case 0x86: case 0x89: case 0x85: case 0x81: case 0x50:
+      busy_until = B.pic.cycles + busy_cycles;
+  }
   if(B.trace_bus && fc.op != 0x57 && fc.op != 0xD7)
     board_log("flash: op %02X page %u byte %u, %u bytes on the wire", fc.op, page, fc.byte, fc.n);
   fc.active = 0;
@@ -126,7 +138,7 @@ static uint8_t flash_byte(uint8_t in)
   if(fc.n <= na + nd) { fc.n++; return 0xFF; }
   fc.n++;
   switch(fc.op) {
-    case 0x57: case 0xD7: out = status_ready; break;
+    case 0x57: case 0xD7: out = B.pic.cycles < busy_until ? (uint8_t)(status_ready & 0x7F) : status_ready; break;
     case 0x52: case 0xD2:
       out = mem[fc.page][fc.byte];
       fc.byte = (fc.byte + 1) % page_size;
