@@ -1,0 +1,84 @@
+# Terrier OS's update package, signed here with the Karotz client key
+# (Ed25519 and ML-DSA-65), never on a laptop (Clara, 2026-12-21: the keys
+# went into the CI on 2026-12-10; Terrier OS was the one left by hand).
+#
+# The image is built on the dev VM (karotz/lapinlibre/build.sh, hours,
+# --privileged) and attached to a DRAFT release terrier-os-<version>
+# (img.xz and its .sha256). This job takes the image from the draft, makes
+# the package with make-ota.py, checks it as the client does and against
+# the image, and attaches terrier-os-<version>.ota.tar to the same draft.
+# Publishing stays a person's click, after the proofs (docs/RUNBOOK.md,
+# "Publishing a Terrier OS build").
+#
+# Only Clara can start it, by hand. The keys are secrets of the `release`
+# environment (main and the release tags only); every action is pinned to a
+# commit and this file is kept out of Renovate's automerge.
+name: release-terrier-os
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Terrier OS version, e.g. 1.0.3 (a draft release terrier-os-<version> with its img.xz)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-terrier-os
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.actor == 'ClaraVnk'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    env:
+      V: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The draft and its image
+        run: |
+          case "$V" in *[!0-9.]*|"") echo "not a version: $V"; exit 1 ;; esac
+          T="terrier-os-$V"
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$T\") | if .draft then \"draft\" else \"published\" end" | sort -u)
+          [ "$state" = draft ] || { echo "$T: ${state:-none}, a draft wanted (a published release is never signed again)"; exit 1; }
+          mkdir -p in
+          gh release download "$T" -R "$GITHUB_REPOSITORY" -D in -p "$T.img.xz" -p "$T.img.xz.sha256"
+          (cd in && sha256sum -c "$T.img.xz.sha256")
+      # OpenSSL 3.5 (ML-DSA) is Alpine 3.24's; make-ota.py's Ed25519 is the
+      # repository's pure Python one (firmware-arm/signing/ed25519.py).
+      - name: Sign
+        env:
+          SEED_B64: ${{ secrets.KAROTZ_SIGNING_SEED_B64 }}
+          MLDSA_PEM: ${{ secrets.KAROTZ_MLDSA_KEY_PEM }}
+        run: |
+          umask 077
+          K="$RUNNER_TEMP/k"
+          mkdir -p "$K"
+          printf %s "$SEED_B64" | base64 -d > "$K/seed.bin"
+          test "$(wc -c < "$K/seed.bin")" -eq 32
+          printf '%s\n' "$MLDSA_PEM" > "$K/mldsa.pem"
+          T="terrier-os-$V"
+          podman run --rm -v "$K:/k:Z" -v "$PWD:/w:Z" -w /w docker.io/library/alpine:3.24 sh -ec "
+            apk add -q openssl python3 xz >/dev/null
+            python3 karotz/lapinlibre/make-ota.py in/$T.img.xz out --priv /k/seed.bin --mldsa-key /k/mldsa.pem
+            python3 karotz/lapinlibre/make-ota.py --check out/$T.ota \
+              --pub karotz/lapinlibre/keys/karotz_signing_pubkey.h \
+              --mldsa-pub karotz/lapinlibre/keys/karotz_signing_pubkey_mldsa.pem
+            python3 karotz/lapinlibre/make-ota.py --verify-img in/$T.img.xz out/$T.ota.tar \
+              --pub karotz/lapinlibre/keys/karotz_signing_pubkey.h \
+              --mldsa-pub karotz/lapinlibre/keys/karotz_signing_pubkey_mldsa.pem"
+          rm -rf "$K"
+          sha256sum "out/$T.ota.tar"
+      - name: Forget the keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/k"
+      - name: Onto the draft
+        run: gh release upload "terrier-os-$V" -R "$GITHUB_REPOSITORY" --clobber "out/terrier-os-$V.ota.tar"
