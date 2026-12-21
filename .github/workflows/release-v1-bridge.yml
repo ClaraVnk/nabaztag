@@ -100,7 +100,7 @@ jobs:
           cp v1-bridge.signed "../../../dist/$TAG.signed"
           cp v1-bridge.bin "../../../dist/$TAG.bin"
           cp bootloader.bin partition-table.bin ota_data_initial.bin ../../../dist/
-          cd ../../../dist && sha256sum * | tee SHA256SUMS
+          cd ../../../dist && sha256sum ./* | sed "s|  ./|  |" | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.TAG }}
