@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Talks to the relay over its USB port, for relay.sh.
+
+    relayctl.py PORT wifi SSID [PASSWORD]   Improv Wi-Fi: spaces and any byte
+                                            in the SSID or the password pass
+    relayctl.py PORT status|forget
+    relayctl.py PORT tx DBM | host NAME
+
+The Wi-Fi goes as an Improv RPC rather than the plain "wifi" line, whose
+sscanf stops at the first space: a house network called "Box de Clara"
+would arrive as "Box". The port is opened with DTR and RTS low: on the C3's
+USB-Serial-JTAG, toggling them resets the chip (that is how esptool gets in).
+"""
+import sys
+import time
+
+import serial
+
+IMPROV = b"IMPROV"
+STATES = {1: "waiting", 2: "ready", 3: "joining the house network", 4: "joined"}
+ERRORS = {1: "packet refused (bad length or checksum)", 2: "unknown command",
+          3: "could not join the house network (name or password?)"}
+
+
+def packet(kind: int, data: bytes) -> bytes:
+    b = IMPROV + bytes([1, kind, len(data)]) + data
+    return b + bytes([sum(b) & 0xFF]) + b"\n"
+
+
+def rpc(cmd: int, *fields: bytes) -> bytes:
+    d = b"".join(bytes([len(f)]) + f for f in fields)
+    return packet(0x03, bytes([cmd, len(d)]) + d)
+
+
+def open_port(name: str) -> serial.Serial:
+    s = serial.Serial()
+    s.port, s.baudrate, s.timeout = name, 115200, 0.2
+    s.dtr = s.rts = False
+    s.open()
+    s.reset_input_buffer()
+    return s
+
+
+def packets(buf: bytearray):
+    """Pops the complete Improv packets at the front of buf."""
+    while True:
+        i = buf.find(IMPROV)
+        if i < 0 or len(buf) < i + 10 or len(buf) < i + 10 + buf[i + 8]:
+            return
+        n = buf[i + 8]
+        pkt = bytes(buf[i:i + 10 + n])
+        del buf[:i + 10 + n]
+        if sum(pkt[:-1]) & 0xFF == pkt[-1]:
+            yield pkt[7], pkt[9:9 + n]
+
+
+def wifi(s: serial.Serial, ssid: str, password: str) -> int:
+    a, b = ssid.encode(), password.encode()
+    if not 1 <= len(a) <= 32 or len(b) > 64:
+        print("the name is 1 to 32 bytes, the password at most 64")
+        return 2
+    s.write(rpc(0x01, a, b))
+    buf, end = bytearray(), time.time() + 40
+    while time.time() < end:
+        buf += s.read(256)
+        for kind, data in packets(buf):
+            if kind == 0x01 and data:
+                print(STATES.get(data[0], f"state {data[0]}"))
+                if data[0] == 4:
+                    return line(s, "status")
+            elif kind == 0x02 and data and data[0]:
+                print(ERRORS.get(data[0], f"error {data[0]}"))
+                return 1
+    print("no answer from the relay in 40 s (is it the relay? sh relay.sh flash)")
+    return 1
+
+
+def line(s: serial.Serial, text: str, wait: float = 3.0) -> int:
+    s.reset_input_buffer()
+    s.write(text.encode() + b"\n")
+    buf, end, got = b"", time.time() + wait, False
+    while time.time() < end:
+        buf += s.read(256)
+        while b"\n" in buf:
+            ln, buf = buf.split(b"\n", 1)
+            ln = ln.strip()
+            if ln and IMPROV not in ln:
+                print(ln.decode(errors="replace"))
+                got = True
+                end = min(end, time.time() + 0.5)
+    if not got:
+        print("no answer from the relay (is it the relay? sh relay.sh flash)")
+        return 1
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 3:
+        print(__doc__)
+        return 2
+    s = open_port(argv[1])
+    cmd = argv[2]
+    if cmd == "wifi" and len(argv) >= 4:
+        return wifi(s, argv[3], argv[4] if len(argv) > 4 else "")
+    if cmd in ("status", "forget"):
+        return line(s, cmd)
+    if cmd in ("tx", "host") and len(argv) == 4:
+        return line(s, f"{cmd} {argv[3]}")
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

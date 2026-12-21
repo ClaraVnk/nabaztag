@@ -35,13 +35,25 @@ Terrier's public pages. WEP would not have done better (broken in minutes).
 
 ## Setup (USB, never over the air)
 
-1. `sh build.sh`, then `sh flash.sh` (or any esptool: `out/v1-relay-full.bin`
-   at 0x0).
-2. On the USB port (any terminal at 115200, or a browser speaking Improv
-   Wi-Fi): `wifi HOUSE-SSID PASSWORD`. `status` says what it holds.
-3. The cell is `terrier-XXXX` (the relay's MAC suffix). Point the rabbit at
-   it from its setup page (RUNBOOK, "Setting up a Nabaztag v1's Wi-Fi"),
-   open network. The first rabbit that joins is bound.
+On a Mac, a Linux PC or a Raspberry Pi, the C3 plugged in by USB, from the
+repository's root (Python 3 is all it needs; no container, no ESP-IDF):
+
+```
+sh firmware-arm/v1-relay/relay.sh setup                    # once
+sh firmware-arm/v1-relay/relay.sh flash                    # writes the relay
+sh firmware-arm/v1-relay/relay.sh wifi "SSID" "PASSWORD"   # the house's Wi-Fi
+```
+
+`flash` writes `out/v1-relay-full.bin` if `sh build.sh` left one, else the
+published release `v1-relay-0.1.0`, checked against its SHA-256 first. `wifi`
+goes as Improv Wi-Fi, so a name or a password with spaces arrives whole
+(the plain line stops at the first space). Then `status`, `tx DBM`,
+`forget`, `host NAME` the same way. Its USB talk is tested against the
+relay's own parser: `sh test/relayctl.sh`.
+
+The cell is `terrier-XXXX` (the relay's MAC suffix). Point the rabbit at it
+from its setup page (RUNBOOK, "Setting up a Nabaztag v1's Wi-Fi"), open
+network. The first rabbit that joins is bound.
 
 Other lines: `host NAME` (another Terrier), `tx DBM` (2-20, see Power),
 `forget`. The LED: steady, the rabbit is there; slow blink, house joined and

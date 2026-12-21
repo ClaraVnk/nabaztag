@@ -1332,9 +1332,17 @@ configuration pages, or save and restore them, before it is tried again.
 an ESP32-C3 SuperMini beside it joins the house network and offers the
 rabbit a cell of its own, which reaches the Terrier and nothing else.
 
-    sh firmware-arm/v1-relay/test/run.sh     # the rules on the host, and their control
-    sh firmware-arm/v1-relay/build.sh        # the image (dev VM), with the hook check
-    sh firmware-arm/v1-relay/flash.sh        # by USB; then on its port: wifi SSID PASSWORD
+Installing one (Mac, Linux or a Raspberry Pi, the C3 on USB):
+
+    sh firmware-arm/v1-relay/relay.sh setup                    # once
+    sh firmware-arm/v1-relay/relay.sh flash                    # writes the relay
+    sh firmware-arm/v1-relay/relay.sh wifi "SSID" "PASSWORD"   # the house's Wi-Fi
+
+Building and proving it:
+
+    sh firmware-arm/v1-relay/test/run.sh       # the rules on the host, and their control
+    sh firmware-arm/v1-relay/test/relayctl.sh  # relay.sh's USB talk against the relay's parser
+    sh firmware-arm/v1-relay/build.sh          # the image (dev VM), with the hook check
     sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU)
 
 Then the rabbit's setup page (above): network `terrier-XXXX`, open.
