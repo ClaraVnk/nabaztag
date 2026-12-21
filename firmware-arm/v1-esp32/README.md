@@ -129,17 +129,26 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   for ten minutes. It is open (the rabbit has no screen for a password),
   which is why it is never opened without that button once a network is
   known, and why a network that does not answer is retried, not replaced.
-- **HTTPS**: the rabbit's firmware speaks HTTP on port 80; with the box
-  ticked, the bridge sends the same requests in TLS on 443, checked against
-  the IDF's certificate bundle. The PIC is the same either way.
-- **The bridge's own updates**: the image (`v1-bridge.bin`, in `out` after a build) sent from the page, on
-  the access point's side only (the house's network can read the page, not
-  change anything); two slots, and the bootloader returns to the old image
-  if the new one does not hold 30 s. The first flash is by USB:
+- **HTTPS**: the rabbit's firmware speaks HTTP on port 80; the bridge sends
+  the same requests in TLS on 443, checked against the IDF's certificate
+  bundle. On by default since 0.2.0 (2026-12-21; before, only when ticked);
+  the page can still untick it. The PIC is the same either way.
+- **The bridge's own updates**: a signed image (`v1-bridge.signed`, in
+  `out` after a build with the keys) sent from the page, on the access
+  point's side only (the house's network can read the page, not change
+  anything); two slots, and the bootloader returns to the old image if the
+  new one does not hold 30 s. The first flash is by USB:
   `./flash.sh out` (esptool in a container; the addresses are in it).
 
-  The images are not signed: whoever holds the rabbit's button holds the
-  bridge.
+  Since 0.2.0 an image is taken only signed twice, Ed25519 and ML-DSA-65
+  (FIPS 204), both over `nabaztag v1-bridge image 1\n` and the image's
+  SHA-256, both checked before the slot is chosen (`main/ota.c`,
+  `main/sig.c`; the Karotz client's scheme, Clara: "hybride
+  post-quantique"). Before, any image was taken: whoever was near the open
+  set-up access point held the bridge. `tools/sign-bridge.py` makes the
+  keys (`keys`), signs (`sign`) and checks (`verify`); the public halves
+  are built in from `../keys/bridge_pubkey.h`, the private ones never enter
+  the repository. A USB cable still writes anything: the owner's, by hand.
 - **The page** shows the Wi-Fi's state, the line's counters and the PIC's
   log.
 

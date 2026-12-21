@@ -29,8 +29,12 @@ static void load(void)
 {
   nvs_handle_t h;
   size_t n;
-  uint8_t tls = 0;
+  /* TLS unless the owner unticks it: since 0.2.0 (2026-12-21) a bridge
+   * set up anew sends the rabbit's polls and sounds in TLS, checked
+   * against the IDF's bundle; before, in the clear unless ticked. */
+  uint8_t tls = 1;
   esp_read_mac(settings.sn, ESP_MAC_WIFI_STA);
+  settings.tls = tls;                   /* a new bridge: nothing in NVS yet */
   if(nvs_open("bridge", NVS_READONLY, &h) != ESP_OK) return;
   n = sizeof(settings.ssid); nvs_get_str(h, "ssid", settings.ssid, &n);
   n = sizeof(settings.pass); nvs_get_str(h, "pass", settings.pass, &n);

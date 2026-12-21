@@ -19,6 +19,12 @@ RUN git clone -q --depth 1 -b ${IDF_TAG} --recursive --shallow-submodules \
     && ./install.sh esp32c3 >/dev/null \
     && (command -v ninja >/dev/null || python3 tools/idf_tools.py install ninja >/dev/null) \
     && rm -rf ${IDF_TOOLS_PATH}/dist
+# Espressif's QEMU for the ESP32-C3, for ../emulator/tools/v1-bridge-sign-proof.sh
+# (the bridge's signed updates, 2026-12-21): its libraries from Rocky.
+RUN dnf -y install glib2 pixman libgcrypt libslirp SDL2 && dnf clean all \
+    && python3 ${IDF_PATH}/tools/idf_tools.py install qemu-riscv32 >/dev/null \
+    && ln -s ${IDF_TOOLS_PATH}/tools/qemu-riscv32/*/qemu/bin/qemu-system-riscv32 /usr/local/bin/ \
+    && rm -rf ${IDF_TOOLS_PATH}/dist
 # idf.py through the IDF's own environment, whatever the command.
 RUN printf '#!/bin/bash\n. ${IDF_PATH}/export.sh >/dev/null 2>&1\nexec "$@"\n' > /usr/local/bin/idf-env \
     && chmod +x /usr/local/bin/idf-env && git config --system --add safe.directory '*'

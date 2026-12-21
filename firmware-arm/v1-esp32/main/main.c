@@ -38,6 +38,39 @@ static const struct link_host host = {
   h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log
 };
 
+#ifdef OTA_PROOF
+/* The proof's build (tools/bridge-sign-proof.sh, in QEMU, which has no
+ * Wi-Fi): no network and no page; an image offered on UART1 (its length,
+ * 4 bytes big-endian, then its bytes) goes through ota.c as the page's
+ * would, and the console says what became of it. */
+#include <stdio.h>
+static int uart_rd(void *ctx, char *buf, size_t n)
+{
+  (void)ctx;
+  return uart_read_bytes(PORT, buf, n, pdMS_TO_TICKS(100));
+}
+
+static void proof(void)
+{
+  uint8_t l[4];
+  const char *why;
+  printf("proof: running %s %s\n", PROOF_TAG, BRIDGE_VERSION);
+  esp_ota_mark_app_valid_cancel_rollback();
+  uart_driver_install(PORT, 4096, 0, 0, NULL, 0);
+  if(uart_read_bytes(PORT, l, 4, pdMS_TO_TICKS(20000)) != 4) {
+    printf("proof: nothing offered\n");
+    for(;;) vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+  why = ota_take(uart_rd, NULL, (int)((uint32_t)l[0] << 24 | (uint32_t)l[1] << 16 | l[2] << 8 | l[3]));
+  printf("proof: %s\n", why ? why : "taken");
+  fflush(stdout);
+  /* No esp_restart here: QEMU's warm restart crashed the new image in
+   * early start-up (2026-12-21), and the bootloader then rolled back to
+   * this one. The proof cuts the power instead and starts QEMU cold. */
+  for(;;) vTaskDelay(pdMS_TO_TICKS(1000));
+}
+#endif
+
 static void link_task(void *arg)
 {
   uint8_t buf[128];
@@ -56,6 +89,9 @@ void app_main(void)
   };
   esp_err_t e = nvs_flash_init();
   if(e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
+#ifdef OTA_PROOF
+  proof();
+#endif
 
   wifi_start();
   conn_start();
