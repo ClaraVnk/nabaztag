@@ -1377,7 +1377,7 @@ cd firmware-arm/emulator && tools/v1-bridge-sign-proof.sh    # PASS v1-bridge-si
 ```
 
 The adoption key and the TLS 1.3 PSK session of a "v1 Reborn"
-(`firmware-arm/v1-esp32/REBORN.md`; bridge 0.3.0, not released). Proof, in
+(REBORN.md beside the bridge's README; bridge 0.3.0, not released). Proof, in
 the same QEMU with its Ethernet as the network, a script as the PIC and a
 warren speaking the Terrier's kx.jsp and TLS port (image
 `python:3.13-alpine`, pulled; `cryptography` installed in it at each run):
@@ -1394,7 +1394,7 @@ tools/v1-reborn-kx-proof.sh --terrier ~/Projects/terrier     # the same, the Ter
 That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the
 bridge about one run in two (a yield not taken at the end of a critical
 section, the link task twice on a list, seen under gdb on 2026-12-21); the
-proof runs it with `-icount 3` (`tools/v1_reborn_pic.py`). A bridge that
+proof runs it with `-icount 3` (`firmware-arm/emulator/tools/v1_reborn_pic.py`). A bridge that
 "does not answer 'R'" there is that, first.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
