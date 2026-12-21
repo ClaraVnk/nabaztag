@@ -1,0 +1,57 @@
+/*
+ * link.h -- the serial protocol between the v1's PIC and its Wi-Fi bridge,
+ * the bridge's side (the PIC's is v1-native/src/app/esp.c, where the frame
+ * is described). Portable C: the ESP32 firmware and the v1 emulator's model
+ * of the bridge (emulator/v1/esp.c) compile this same file, so what the
+ * emulator proves of the protocol is proven of the code the ESP32 runs.
+ */
+#ifndef LINK_H
+#define LINK_H
+
+#include <stdint.h>
+
+#define LINK_PAYLOAD        240             /* a payload's bytes */
+#define LINK_VERSION    1
+
+/* 'R' answers with one of these (board.h ESP_*). */
+enum { LINK_OPEN, LINK_CONNECTING, LINK_EOF, LINK_FAILED, LINK_RESET, LINK_NO_WIFI };
+/* 'S' answers with one of these. */
+enum { WIFI_UP, WIFI_JOINING, WIFI_SETUP };
+
+/* What the protocol needs of the world. */
+struct link_host {
+  int  (*wifi)(void);                                   /* WIFI_* */
+  void (*serial)(uint8_t sn[6]);                        /* the rabbit's serial number */
+  int  (*rssi)(void);                                   /* dBm, 0 unknown */
+  void (*open)(int tls, uint16_t port, const char *host);
+  int  (*write)(const uint8_t *p, unsigned n);          /* 0, or LINK_RESET.. */
+  int  (*read)(uint8_t *p, unsigned max, unsigned *n);  /* LINK_* */
+  void (*close)(void);
+  void (*setup)(void);                                  /* open the set-up access point */
+  void (*tx)(const uint8_t *p, unsigned n);             /* to the PIC */
+  void (*log)(uint8_t c);                               /* a byte of the PIC's log */
+};
+
+struct link {
+  const struct link_host *h;
+  uint8_t  state;                       /* 0 outside a frame, else the field awaited */
+  uint8_t  seq, cmd, len, got;
+  uint8_t  payload[LINK_PAYLOAD];
+  uint16_t crc;
+  uint32_t last_ms;                     /* when the last byte came */
+  /* the last answer, for a command repeated because its answer was lost */
+  int      have_last;
+  uint8_t  last_seq, last_cmd;
+  uint8_t  answer[5 + LINK_PAYLOAD + 2];
+  unsigned answer_len;
+  /* counters, for the status page */
+  unsigned frames, bad_crc, repeats, aborted;
+};
+
+void link_init(struct link *l, const struct link_host *h);
+/* Bytes from the PIC, and the time: a frame whose bytes stop for 50 ms is
+ * abandoned. */
+void link_rx(struct link *l, const uint8_t *p, unsigned n, uint32_t now_ms);
+uint16_t link_crc(uint16_t crc, uint8_t b);
+
+#endif

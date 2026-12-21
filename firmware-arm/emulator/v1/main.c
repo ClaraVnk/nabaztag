@@ -10,7 +10,7 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS] [--link-back N]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
- *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS]
+ *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS] [--esp-tty PATH]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -39,6 +39,7 @@
 
 #include "board.h"
 #include "prism.h"
+#include "esp.h"
 #include "../src/gw.h"
 
 extern int net_trace;
@@ -179,6 +180,7 @@ void gw_rabbit_closed_hook(unsigned long down)
 int main(int argc, char **argv)
 {
   const char *hex = "nabaztag.hex", *flash = NULL, *warren = NULL;
+  int esp = 0; unsigned esp_port80 = 0; const char *esp_tty = NULL;
   double seconds = 10;
   int want_hot = 0;
 
@@ -193,7 +195,15 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--flash-chip") && i + 1 < argc) spi_flash_chip(!strcmp(argv[++i], "081"));
     else if(!strcmp(argv[i], "--warren") && i + 1 < argc) warren = argv[++i];
     else if(!strcmp(argv[i], "--ssid") && i + 1 < argc) snprintf(prism_ssid, sizeof(prism_ssid), "%s", argv[++i]);
-    else if(!strcmp(argv[i], "--port80") && i + 1 < argc) gw_set_port80((uint16_t)atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--port80") && i + 1 < argc) { esp_port80 = (unsigned)atoi(argv[++i]); gw_set_port80((uint16_t)esp_port80); }
+    else if(!strcmp(argv[i], "--esp")) esp = 1;
+    else if(!strcmp(argv[i], "--esp-tty") && i + 1 < argc) { esp_tty = argv[++i]; realtime = 1; }
+    else if(!strcmp(argv[i], "--esp-wifi-at") && i + 1 < argc) esp_set("wifi-at", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-latency") && i + 1 < argc) esp_set("latency", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-lose") && i + 1 < argc) esp_set("lose", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-wifi-down") && i + 2 < argc) { esp_set("down-at", atof(argv[i + 1])); esp_set("down-for", atof(argv[i + 2])); i += 2; }
     else if(!strcmp(argv[i], "--bcast-deaf")) gw_set_bcast_deaf(1);
     else if(!strcmp(argv[i], "--press") && i + 2 < argc && presses < 8) {
       press[presses].at_ms = (uint64_t)(atof(argv[i+1]) * 1000);
@@ -211,7 +221,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--mac") && i + 1 < argc) {
       unsigned v[6];
       if(sscanf(argv[++i], "%2x%2x%2x%2x%2x%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
-        for(int k = 0; k < 6; k++) prism_mac[k] = (uint8_t)v[k];
+        { for(int k = 0; k < 6; k++) prism_mac[k] = (uint8_t)v[k]; esp_set_serial(prism_mac); }
     }
     else if(!strcmp(argv[i], "--hand") && i + 3 < argc) { ears_hand(atoi(argv[i+1]), atoi(argv[i+2]), (uint64_t)(atof(argv[i+3]) * 1000)); i += 3; }
     else if(!strcmp(argv[i], "--trace-net")) { net_trace = 1; gw_set_trace(1); }
@@ -255,6 +265,8 @@ int main(int argc, char **argv)
 
   ears_init(3, 3);
   gw_init(warren);
+  if(esp_tty) esp_attach_tty(esp_tty);
+  else if(esp) esp_attach(warren, (uint16_t)esp_port80);
   uint64_t end = (uint64_t)(seconds * (double)CYCLES_HZ);
   struct timespec rt0;
   clock_gettime(CLOCK_MONOTONIC, &rt0);
@@ -290,9 +302,13 @@ int main(int argc, char **argv)
         clock_gettime(CLOCK_MONOTONIC, &now);
         double wall = (double)(now.tv_sec - rt0.tv_sec) + (double)(now.tv_nsec - rt0.tv_nsec) / 1e9;
         double ahead = (double)B.pic.cycles / CYCLES_HZ - wall;
+        /* behind after a stall of the host: the wall clock's start moves,
+         * so the PIC never runs flat out and its 300 ms stay 300 ms */
+        if(ahead < -0.020) { double back = -ahead; rt0.tv_sec += (time_t)back; rt0.tv_nsec += (long)((back - (double)(time_t)back) * 1e9);
+                             if(rt0.tv_nsec >= 1000000000L) { rt0.tv_sec++; rt0.tv_nsec -= 1000000000L; } }
         if(ahead > 0.002) { struct timespec d = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) }; nanosleep(&d, NULL); }
       }
-      prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll();
+      prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll(); esp_tty_poll();
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }
       if(close_at >= 0 && now >= close_at) { close_at = -1; gw_server_close(0); }
@@ -314,6 +330,7 @@ int main(int argc, char **argv)
     board_log("pic flash: %u rows erased, %u blocks of %u written", B.flash_erases, B.flash_writes, B.pic.write_block);
   pic_flash_save();
   flash_save();
+  esp_report();
   gw_close();
   return 0;
 }

@@ -190,6 +190,50 @@ static void clocks_trace(uint16_t a, uint8_t v)
 
 /* --- SFR hooks ----------------------------------------------------------- */
 
+/* UART1's rate: Fosc / (16 or 64) / (SPBRG1 + 1), BRGH choosing. */
+unsigned board_uart_baud(void)
+{
+  return (unsigned)(4 * CYCLES_HZ / ((B.pic.ram[SFR_TXSTA1] & 0x04) ? 16 : 64) / (B.pic.ram[SFR_SPBRG1] + 1u));
+}
+
+static unsigned byte_cycles(void)
+{
+  unsigned baud = board_uart_baud();
+  return baud ? (unsigned)(10 * CYCLES_HZ / baud) : 1;
+}
+
+/* Bytes from the bridge, one every ten bit times from `after_ms` on. */
+void board_uart_to_pic(const uint8_t *p, unsigned n, double after_ms)
+{
+  uint64_t start = B.pic.cycles + (uint64_t)(after_ms * CYCLES_HZ / 1000) + byte_cycles();
+  if(B.rx_head == B.rx_tail) B.rx_next_at = start;
+  while(n--) {
+    B.rx_queue[B.rx_head] = *p++;
+    B.rx_head = (B.rx_head + 1) % sizeof(B.rx_queue);
+  }
+}
+
+/* The bytes that are whole by now into the receiver: two fit, the third
+ * finds it full and is lost, with OERR set until CREN is cleared (DS39612
+ * 16.2.2). Called whenever the firmware looks at the receiver. */
+static void uart_rx_pump(void)
+{
+  while(B.rx_head != B.rx_tail && B.pic.cycles >= B.rx_next_at) {
+    uint8_t c = B.rx_queue[B.rx_tail];
+    B.rx_tail = (B.rx_tail + 1) % sizeof(B.rx_queue);
+    B.rx_next_at += byte_cycles();
+    if(!(B.pic.ram[SFR_RCSTA1] & 0x10)) continue;               /* CREN off: deaf */
+    if(B.pic.ram[SFR_RCSTA1] & 0x02) continue;                  /* overrun: deaf until cleared */
+    if(B.rx_count == 2) {
+      B.pic.ram[SFR_RCSTA1] |= 0x02;
+      B.rx_overruns++;
+      board_log("uart: receive overrun, a byte from the bridge lost (%u so far) at pc %05X", B.rx_overruns, B.pic.pc);
+      continue;
+    }
+    B.rx_fifo[B.rx_count++] = c;
+  }
+}
+
 static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
 {
   int kind, p = port_of(a, &kind);
@@ -213,14 +257,48 @@ static uint8_t sfr_read(struct pic18 *pic, uint16_t a)
     case SFR_TMR3H:
       return (pic->ram[SFR_T3CON] & 0x80) ? B.tmr3h_buf : (uint8_t)(B.tmr3 >> 8);
     case SFR_TMR2: return B.tmr2;
-    case SFR_PIR1: return (uint8_t)(pic->ram[a] | 0x10);         /* TXIF: always room */
-    case SFR_TXSTA1: return (uint8_t)(pic->ram[a] | 0x02);       /* TRMT */
+    case SFR_PIR1:
+      if(B.esp) {
+        uart_rx_pump();
+        return (uint8_t)((pic->ram[a] & ~0x30) | (B.rx_count ? 0x20 : 0) | (pic->cycles >= B.tx_free_at ? 0x10 : 0));
+      }
+      return (uint8_t)(pic->ram[a] | 0x10);                      /* TXIF: always room */
+    case SFR_TXSTA1:
+      if(B.esp) return (uint8_t)((pic->ram[a] & ~0x02) | (pic->cycles >= B.tx_free_at ? 0x02 : 0));
+      return (uint8_t)(pic->ram[a] | 0x02);                      /* TRMT */
+    case SFR_RCREG1:
+      if(B.esp) {
+        uint8_t v;
+        uart_rx_pump();
+        if(!B.rx_count) return 0;
+        v = B.rx_fifo[0]; B.rx_fifo[0] = B.rx_fifo[1]; B.rx_count--;
+        return v;
+      }
+      return pic->ram[a];
+    case SFR_RCSTA1:
+      if(B.esp) uart_rx_pump();
+      return pic->ram[a];
     case SFR_SSPBUF: pic->ram[SFR_SSPSTAT] &= (uint8_t)~1; B.spi_unread = 0; return pic->ram[a];
   }
   return pic->ram[a];
 }
 
+void board_uart_line(uint8_t c);
+void esp_from_pic(uint8_t c);
+
 static void uart_tx(uint8_t c)
+{
+  /* With a bridge on the line, at the bridge's rate: every byte is the
+   * bridge's, which hands back what is log. At another rate (the loader's
+   * 9600) the bridge hears noise, and the log is printed as before. */
+  if(B.esp) {
+    B.tx_free_at = B.pic.cycles + byte_cycles();
+    if(board_uart_baud() > 100000) { esp_from_pic(c); return; }
+  }
+  board_uart_line(c);
+}
+
+void board_uart_line(uint8_t c)
 {
   if(c == '\r') return;
   if(c == '\n' || B.line_len >= sizeof(B.line) - 1) {
@@ -253,6 +331,10 @@ static void sfr_write(struct pic18 *pic, uint16_t a, uint8_t v)
     case SFR_TMR3H: B.tmr3 = (uint16_t)((B.tmr3 & 0x00FF) | (v << 8)); return;
     case SFR_TMR2: B.tmr2 = v; return;
     case SFR_TXREG1: uart_tx(v); return;
+    case SFR_RCSTA1:
+      /* OERR is the receiver's: kept while CREN stays set, cleared with it */
+      pic->ram[a] = (uint8_t)((v & ~0x02) | ((v & 0x10) ? (pic->ram[a] & 0x02) : 0));
+      return;
     /* The data EEPROM (1 KB, DS39612 section 7), for the Wi-Fi card probe
      * (v1-icsp/wifi-probe.py, 2026-11-24): a write takes WREN, then 55h and
      * AAh on EECON2 right before WR, as the datasheet demands; it lands at

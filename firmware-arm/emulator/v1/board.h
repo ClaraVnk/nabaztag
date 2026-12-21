@@ -36,6 +36,17 @@ struct board {
   /* uart */
   char     line[256];
   unsigned line_len;
+  /* --esp: a Wi-Fi bridge on UART1 (esp.c). Then the line has its timing:
+   * a byte takes ten bit times each way, the receiver holds two bytes and
+   * loses the third (OERR) when the firmware does not read in time. */
+  int      esp;
+  uint64_t tx_free_at;                 /* the transmitter is busy until this cycle */
+  uint8_t  rx_fifo[2];
+  int      rx_count;
+  uint8_t  rx_queue[1024];             /* bytes on their way from the bridge */
+  unsigned rx_head, rx_tail;
+  uint64_t rx_next_at;                 /* when the next one is whole */
+  unsigned rx_overruns;
   uint8_t  eeprom[1024];               /* data EEPROM, erased = FF (board_init) */
   int      ee_unlock;                  /* 1 after 55h on EECON2, 2 after AAh */
   int      trace_flash;                /* log every PIC flash erase and write */
@@ -59,6 +70,9 @@ struct board {
 };
 
 extern struct board B;
+void board_uart_line(uint8_t c);          /* a byte of the firmware's log, printed line by line */
+void board_uart_to_pic(const uint8_t *p, unsigned n, double after_ms);   /* bytes from the bridge */
+unsigned board_uart_baud(void);
 
 void board_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 uint64_t board_ms(void);
