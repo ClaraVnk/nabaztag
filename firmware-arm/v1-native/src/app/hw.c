@@ -22,9 +22,11 @@ void timer_poll(void)
 
 uint16_t ticks(void) { return tick_count; }
 
-void delay_ms(uint16_t ms)
+/* delay_ms() is a macro over this (board.h): the division by 11 at build
+ * time, not a 170-byte library routine at run time. */
+void delay_ticks(uint16_t n)
 {
-  uint16_t until = tick_count + MS_TO_TICKS(ms) + 1;
+  uint16_t until = tick_count + n;
   while((int16_t)(until - tick_count) > 0) { timer_poll(); clrwdt(); }
 }
 

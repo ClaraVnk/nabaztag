@@ -37,8 +37,11 @@ if [ -z "$TERRIER" ]; then
   cat "$OUT/emu.log"; cat "$OUT/capture.log"
   grep -q 'gw: DHCP acknowledge' "$OUT/emu.log" || fail "no DHCP"
   grep -q 'gw: DNS p.nabaztag.com' "$OUT/emu.log" || fail "no DNS for p.nabaztag.com"
-  grep -q "GET /vl/FR/p3.jsp?sn=0019DB00BEEF&ex=000000000000&v=20&st=00&tc=00000000 HTTP/1.0" \
-    "$OUT/capture.log" || fail "not the poll"
+  # 1.4b's poll has no ex= and says v=14: with V1_FW=1.4b this step looked
+  # for 2.0b's and always failed (2026-12-16).
+  POLL="GET /vl/FR/p3.jsp?sn=0019DB00BEEF&ex=000000000000&v=20&st=00&tc=00000000 HTTP/1.0"
+  [ "${V1_FW:-}" != 1.4b ] || POLL="GET /vl/FR/p3.jsp?sn=0019DB00BEEF&v=14&st=00&tc=00000000 HTTP/1.0"
+  grep -q "$POLL" "$OUT/capture.log" || fail "not the poll"
   echo "PROOF boot: Violet's firmware joins, gets an address, polls p3.jsp ($OUT)"
   exit 0
 fi
@@ -48,6 +51,8 @@ warren() {
     sh -c "pip install -q -r requirements.txt >/dev/null 2>&1; python3 tools/v1_warren.py --port $PORT $*"
 }
 
+# V1_ONLY=homing runs step 3 alone (the witness: a Terrier before homing).
+if [ "${V1_ONLY:-}" != homing ]; then
 # 1. One v1: program, ears 5/10 then 2/3, a hand on the right ear at 80 s,
 #    the head button held 3 s at 110 s.
 W=$(warren --ears 5 10 --ears 2 3 --after 2)
@@ -70,5 +75,34 @@ wait $EB
 sleep 2; podman logs "$W" > "$OUT/pair-warren.log" 2>&1; podman rm -f "$W" >/dev/null
 grep -E 'amoureux|sd=' "$OUT/pair-warren.log"; grep -E 'ear 0:' "$OUT/b.log"
 grep -q 'amoureux: 0019db00beef ears -> 0019db00bef0' "$OUT/pair-warren.log" || fail "B not told"
-grep -q 'ear 0: motor stopped, slot 7' "$OUT/b.log" || fail "B's ear did not follow"
-echo "PROOF terrier: program taken, ears stop, hand and long press reported, amoureux follow ($OUT)"
+# B's ear: 4 holes from where it starts, slot 3 without homing, slot 2 with.
+grep -q "ear 0: motor stopped, slot $([ "${V1_HOMING:-1}" = 1 ] && echo 6 || echo 7)" "$OUT/b.log" \
+  || fail "B's ear did not follow"
+fi
+# 3. Homing at boot (2026-12-15): from two different power-on positions the
+#    ears end on the same slot, two holes after the gap (target 0, Violet's
+#    EARS_OFFZERO); a stalled ear is given up and the other still homes.
+#    V1_HOMING=0 skips it, for a Terrier from before homing (the witness).
+if [ "${V1_HOMING:-1}" = 1 ]; then
+  for at in "3 3" "11 6" "16 9"; do
+    W=$(warren --after 99)
+    sleep 25
+    # shellcheck disable=SC2086
+    emu --seconds 50 --ears-at $at > "$OUT/home-${at% *}.log" 2>&1
+    podman rm -f "$W" >/dev/null
+    echo "start $at:"; grep -E 'ear [01]: motor' "$OUT/home-${at% *}.log"
+    for e in 0 1; do
+      grep 'ear '$e': motor stopped' "$OUT/home-${at% *}.log" | tail -1 | grep -q 'slot 2,' \
+        || fail "ear $e from $at did not home to slot 2"
+    done
+  done
+  W=$(warren --after 99)
+  sleep 25
+  emu --seconds 50 --ears-at 11 6 --stall 1 > "$OUT/home-stall.log" 2>&1
+  podman rm -f "$W" >/dev/null
+  grep -E 'ear [01]: motor' "$OUT/home-stall.log"
+  grep 'ear 0: motor stopped' "$OUT/home-stall.log" | tail -1 | grep -q 'slot 2,' || fail "ear 0 did not home beside a stalled ear"
+  grep -q 'ear 1: motor stopped' "$OUT/home-stall.log" || fail "the stalled ear was never given up"
+  echo "PROOF homing: ears home to the same slot from anywhere, a stalled ear is given up"
+fi
+[ "${V1_ONLY:-}" = homing ] || echo "PROOF terrier: program taken, ears stop, hand and long press reported, amoureux follow ($OUT)"
