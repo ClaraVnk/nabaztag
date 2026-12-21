@@ -21,7 +21,7 @@ confirmed on Lazare, Clara's 1.4b, one PICkit write per proven fix.
   and reset cause, a network report every 40 s (DHCP, DNS, TCP, HTTP, the
   card's events, the access point, our MAC), in the PIC's EEPROM.
 
-## 1. The rabbit's own functions (proving now)
+## 1. The rabbit's own functions (done; the sound proven on Lazare 2026-11-30)
 
 Frames from the Terrier, the rabbit's reports in `sd=` as Violet's v1:
 
@@ -35,20 +35,41 @@ Frames from the Terrier, the rabbit's reports in `sd=` as Violet's v1:
 | Settings (frame 15): network and server, next boot | done | no form yet |
 | Head: click, double click, long press (`sd=`) | done | click replays, double drops, long adopts |
 | Ears turned by hand (`sd=8R0L`): lovers' ears | done | done |
-| Volume wheel (AN0, three levels, as Violet reads it) | read, reported | — |
+| Sound switch (AN0, three positions, as Violet reads it) | read at start-up, reported (`vl=`), silent obeyed | shown |
+| The sound's bytes checked (`sc=`), its pace reported (`sp=`) | done | read |
 
-Then on Lazare: which ear is left (the dead right one is the one that gets
-marked), the volume wheel's real effect, the sound's level and rate.
+On Lazare (2026-11-30): it speaks, once the serial flash is read with
+Violet's opcode E8 (52 misreads on its chip). Still to see there: which ear
+is left (the dead right one is the one that gets marked), the switch's
+three positions (it read FD/FE in all three).
 
-## 2. Everyday use (next)
+## 2. Everyday use (firmware done 2026-12-16, to confirm on Lazare)
 
-- The ears' home: find the gap at the start of a turn at boot, as Violet's
-  program does, instead of taking the start as the top.
-- Sounds while asleep held back; a queue of more than one sound.
-- The Terrier's page for a native v1: its own card (firmware version,
-  update button, the diagnostic read back when it reaches the Terrier).
-- Frame 15 from the page: change network or server without the Pi.
-- A few days of Lazare on it before anyone else.
+Proven in the emulator against the firmware before
+(`../emulator/tools/v1-everyday-proof.sh`), not yet on a rabbit:
+
+| | Firmware | Terrier |
+|---|---|---|
+| The ears' home: the gap of the wheel found at each start, as Violet's v2 does; the hole after it is place 15, two before upright | done | nothing to change: frame 11's places are the wheel's now |
+| An ear with no hole for 3 s left alone until the next start; an ear driven at three restarts in a row never driven again (one until now) | done | — |
+| `eh=`: what each ear found (state, the gap's length, holes before it) | done | to read and show (DESIGN.md section 8) |
+| A sound played once the ears are still, never under a turning ear | done | — |
+| Sounds while asleep held back: not fetched while the answer carries frame 14 | done | nothing to change (it keeps the sound and offers it again) |
+| A queue of more than one sound: the poll after a sound goes at once | done | nothing to change (its queue comes out one after the other) |
+| `st=00` on the first poll of a start only, also after 65 536 polls | done | — |
+| Frame 15 from the page: change network or server without the Pi | done (2026-11-25) | no form yet |
+| The Terrier's page for a native v1: its own card (firmware version, update button, the diagnostic read back when it reaches the Terrier) | — | to do |
+
+Then on Lazare, one PICkit write (`build-rabbit.sh`, v=31): the gap's
+length its wheels really give (`eh=`), the right ear left alone after three
+restarts, the left one upright from anywhere, a queue said in one go. (The
+coding is settled: the Terrier sends a v1 ADPCM2 only, since 2026-12-01.)
+
+The 6525 is full: the application is 40 432 of 40 960 bytes (four
+library routines went to make room, DESIGN.md section 6). What comes next
+in the application must first take something out, or live on the 6627.
+
+A few days of Lazare on it before anyone else.
 
 ## 3. WPA2
 

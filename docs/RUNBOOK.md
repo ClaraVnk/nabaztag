@@ -2196,7 +2196,9 @@ written (the configuration at 4-5, the loader's state at 6-7, the log at
 with Violet's own RID values and order, read off the emulator's RID trace
 (`card: RID ... <- n bytes: ...`, FC03 0, FC06 3, FC07 1514, FC84 0x0F,
 FCB0 1 Mb/s, FCB3/FCB4 0x0F); SSID and server set at build time
-(`APP_DEFS='-DSSID=\"<name>\" -DSERVER_NAME=\"<host>\" -DNO_EAR_DEMO'`).
+(`APP_DEFS='-DSSID=\"<name>\" -DSERVER_NAME=\"<host>\" -DNO_EAR_DEMO'`;
+`NO_EAR_DEMO` is gone since 2026-12-16, `-DNO_EAR_HOME` builds a firmware
+that does not look for the ears' home: places counted from the start).
 On the dev VM: v1-native-proof, v1-loader-proof and v1-audio-proof PASS (the
 two last with shared `:z` mounts; SELinux refused `:Z` between containers).
 
@@ -2496,6 +2498,75 @@ V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500
   minutes of Violet's wait program on 2.0b: 128 polls, one start, no
   reset. The dump has the watchdog and the brown-out reset off; what
   restarts that rabbit is not in the emulator.
+
+**Everyday use on the native v1 firmware (2026-12-16, emulator only).**
+ROADMAP section 2, the firmware's side: the ears find their home on the
+wheel's gap at each start (the hole after it is place 15, two before
+upright, as Violet's v2 and as the Terrier's program for Violet's v1
+firmware); an ear with no hole for 3 s is left alone until the next start,
+an ear driven at three restarts in a row for good (one restart until now:
+with an ear turning at every start, an unplugged rabbit would have lost
+it); a fetched sound waits for the ears to be still (the play holds the
+loop, a turning ear ran on uncounted); a sound offered with frame 14 is
+left with the Terrier; the poll after a sound goes at once, so a queue
+comes out in one go; `st=00` stays on the first poll when the count of
+polls wraps (every 7.6 days it said a start, with the Terrier's jingle).
+`eh=` says what each ear found (`firmware-arm/v1-native/DESIGN.md` section 8).
+Each point against the firmware before, built from git:
+
+```sh
+cd firmware-arm/emulator && tools/v1-everyday-proof.sh   # dev VM, ~25 min, PASS/FAIL
+# V1_BASE=<commit> the firmware before (9ae220c); V1_PORT the warren's port
+# 2026-12-16: PASS. Now | the firmware before (9ae220c):
+#   1. from slots 3/3, 0/9, 16/16, 8/1 at power-on the ears end on slots 7/5
+#      (left 3, right 5), the gap 146 ticks (eh=02920D02920D from 3/3: each
+#      ear home, gap 0x92, 13 holes before it) | 8/6, 5/12, 4/2, 13/4; with
+#      no access point: upright (2/2) after 20 s
+#   2. a stalled ear: one move of pushes (at most 20 motor starts in
+#      1.9 s), then blocked, never driven again in 80 s | 7 times
+#   3. an ear that restarts the rabbit: 1 restart, said (2 st=00 with rc=),
+#      then left alone for that start, the other ear home
+#   4. two power cuts under a turning ear: left alone at the start after the
+#      first, home found at the start after the second | left alone
+#   5. ears to 9/12 and a sound in one answer: slots 14/11, the sound after
+#      the first ear | slots 0/12 for 15/12: two holes too far
+#   6. asleep in polls 2-5: the sound fetched after poll 6 | after poll 2
+#   7. a queue of three: 1.07 s from a sound's end to the next one's start
+#      | 9.98 s
+#   8. the count started at 65 534: no st=00 | st=00 and rc= at the wrap
+```
+
+The emulator learnt `--ear-sag EAR` (that ear's motor restarts the PIC, as
+Lazare's right one) and `--power-cut AT`; the warren `--queue`,
+`--asleep-polls` and `--ears-from` (`firmware-arm/emulator/v1/README.md`).
+The toolchain image no longer built since the base's update to Alpine 3.25
+(GCC 15 defaults to C23, gputils 1.5.2 is C99 with its own `false`):
+`-std=gnu17` for gputils in `firmware-arm/v1-native/Containerfile`.
+
+The 6525 was full: the application before was 40 430 bytes of 40 960, and
+the first cut of this one 1 544 too many. Room made: the moving ear in
+plain statics instead of `ear[e].field` (ears.c 4 522 -> 3 250 B), and
+four library routines no longer linked (16-bit multiply, divide, two
+modulos: 890 B; `* 4` on an int called the multiply). 40 432 B now,
+528 left; nothing more goes in without something going out.
+2026-12-21, with the pushes (#341), the sound fixes (#298) and the ESP32
+link (#300): 40 840 B, 120 left.
+
+For Lazare (one PICkit write; the key and the network stay on Clara's
+machine), then `eh=`, `sp=` and the starts in the Terrier's events:
+
+```sh
+sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.nabaztag/v1-keys/<rabbit>.key /tmp/lazare-31.hex
+cd firmware-arm/v1-icsp
+ipecmd.sh -P18LF6525 -TPPK3 -E
+ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F/tmp/lazare-31.hex
+# v=31. Lazare restarts once at its first start (its right ear), then
+# leaves that ear alone until the next start: gears put back, it turns again.
+```
+
+Not decided by the emulator: the real wheels' gap (Newbaztag's scope says
+1.4 s; `eh=` will say Lazare's), whether a motor coasts past a hole after
+its stop, whether Lazare's right ear restarts it or only stalls.
 
 ### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
 

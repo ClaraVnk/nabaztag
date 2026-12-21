@@ -21,13 +21,17 @@ WORKDIR /build
 ENV CFLAGS="-O2 -std=gnu17"
 ARG GPUTILS_VER=1.5.2
 ARG GPUTILS_SHA256=8fb8820b31d7c1f7c776141ccb3c4f06f40af915da6374128d752d1eee3addf2
+# gputils 1.5.2 is C99 with its own `false`/`true` enumeration: Alpine 3.25's
+# GCC 15 defaults to C23, where they are keywords, and the image stopped
+# building with the base's update (found 2026-12-16); gnu17 for it.
 ARG SDCC_VER=4.5.0
 ARG SDCC_SHA256=d5030437fb436bb1d93a8dbdbfb46baaa60613318f4fb3f5871d72815d1eed80
 RUN curl -sSL -o gputils.tar.bz2 \
       "https://downloads.sourceforge.net/project/gputils/gputils/1.5.0/gputils-${GPUTILS_VER}.tar.bz2" \
     && echo "${GPUTILS_SHA256}  gputils.tar.bz2" | sha256sum -c - \
     && tar xjf gputils.tar.bz2 && cd gputils-${GPUTILS_VER} \
-    && ./configure --prefix=/usr/local >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null \
+    && ./configure --prefix=/usr/local CFLAGS="-O2 -std=gnu17" >/dev/null \
+    && make -j"$(nproc)" >/dev/null && make install >/dev/null \
     && cd .. && rm -rf gputils-${GPUTILS_VER} gputils.tar.bz2
 # Only the pic16 port: the other back ends are not needed and triple the build.
 # (sdbinutils stays: sdcpp links its libiberty.)

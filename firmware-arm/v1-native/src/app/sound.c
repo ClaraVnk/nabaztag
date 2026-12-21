@@ -10,6 +10,15 @@
  * it from there, as sound_boot() plays sound 0 of the directory. A body
  * cut short is not played. Lazare could not be made to speak from his
  * page on our firmware (2026-11-25): this is that.
+ *
+ * Since 2026-12-16: the sound is played from the main loop, once the ears
+ * are still and no connection is open (oki_play() holds the loop for the
+ * whole sound: an ear started before it turned on, uncounted, and the boot
+ * now starts with the ears looking for their homes); a sound offered while
+ * the rabbit is asleep (frame 14 in the same answer) is not fetched, so the
+ * Terrier keeps it for the morning; and the poll after a sound goes at
+ * once, so a queue of several comes out one after the other instead of
+ * one every ten seconds.
  */
 #include "board.h"
 
@@ -17,7 +26,7 @@
 #define SND_MAX     60000UL                     /* ~15 s of ADPCM; the region holds far more */
 
 static uint8_t  want = 0xFF;                    /* the index offered, 0xFF none */
-static uint8_t  fetching;
+static uint8_t  fetching, ready;
 static uint32_t length, got;
 static uint16_t fill, pg;
 uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
@@ -46,12 +55,20 @@ static uint16_t sound_crc(uint8_t op)
 void sound_offer(uint8_t index, uint32_t len)
 {
   if(len < 32 || len > SND_MAX) { oki_last = 4; oki_bursts = 0; oki_stalls = 0; log_s("sound: refused, "); log_dec((uint16_t)(len >> 8)); log_line("00 B"); return; }
-  if(fetching) return;
+  if(fetching || ready) return;
   want = index; length = len;
   log_s("sound: "); log_dec(index); log_s(" offered, "); log_dec((uint16_t)len); log_line(" B");
 }
 
-uint8_t sound_wanted(void) { return want != 0xFF && !fetching; }
+uint8_t sound_wanted(void) { return want != 0xFF && !fetching && !ready; }
+uint8_t sound_ready(void) { return ready; }
+
+void sound_hold(void)
+{
+  if(want == 0xFF || fetching || ready) return;
+  want = 0xFF;
+  log_line("sound: held, asleep");
+}
 uint8_t sound_index(void) { return want; }
 
 void sound_begin(void)
@@ -77,8 +94,19 @@ void sound_end(uint8_t complete)
     oki_last = 3; oki_bursts = (uint16_t)(got >> 8); oki_stalls = 0;
     return;
   }
-  log_line("sound: in, playing");
+  ready = 1;
+  log_line("sound: in");
+}
+
+uint8_t sound_poll(void)
+{
+  if(!ready || ears_busy() || !net_idle()) return 0;
+  log_line("sound: playing");
+  /* ready stays set while it plays: oki_play() calls ears_poll() between
+   * bursts, and next_move() keeps the ears still only while sound_ready()
+   * (an ear started under the sound, v1-everyday-proof s5, 2026-12-21). */
   oki_play(PG_SND_DL, length - 16);
+  ready = 0;
   /* The same pages once more with E8, the opcode they were played with,
    * and with the loader's 52 (which misread on Lazare, 2026-11-30:
    * sc=B8BFB8BF0A69 for a file of B8BF). */
@@ -87,4 +115,5 @@ void sound_end(uint8_t complete)
   log_s("sound: crc net "); log_hex8((uint8_t)(snd_crc_net >> 8)); log_hex8((uint8_t)snd_crc_net);
   log_s(" oki "); log_hex8((uint8_t)(snd_crc_oki >> 8)); log_hex8((uint8_t)snd_crc_oki);
   log_s(" 52 "); log_hex8((uint8_t)(snd_crc_52 >> 8)); log_hex8((uint8_t)snd_crc_52); log_nl();
+  return oki_last == 1;
 }

@@ -73,6 +73,9 @@ Read in the process, against what the sources said:
 | `--hand EAR SLOTS AT` | a hand turns ear 0 or 1 by SLOTS holes at AT seconds |
 | `--press AT HOLD` | the head button, pressed at AT seconds for HOLD seconds |
 | `--stall EAR` | ear 0 or 1 is stalled: its motor runs, its wheel never turns (Lazare's right ear, 2026-11-24) |
+| `--ears-at SLOT0 SLOT1` | the slot each ear's wheel is at on power-on (3 and 3 by default): homing on the gap must end on the same slots from anywhere |
+| `--ear-sag EAR` | that ear's motor pulls the supply down: the PIC restarts 30 ms after each of its starts, as Lazare did at each move of its right ear (2026-11-24). The brown-out is electrical and not modelled; this is its effect |
+| `--power-cut AT` | a restart at AT seconds (up to eight): the data EEPROM, the PIC's flash and the serial flash keep their content |
 | `--flash FILE` | keep the serial flash (configuration page, program) across runs |
 | `--pic 6525` | Lazare's PIC18LF6525: 48 KB, 8-byte flash write blocks (DS39612); the default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows (DS39646). The row or block written is the one TBLPTR points at when WR is set, as on the part |
 | `--pic-flash FILE` | keep the PIC's own flash across runs: the hex is loaded, then FILE laid over it when it exists, and the flash saved at exit. With `--seconds` cut short, a run is a power cut in the middle of whatever the loader was writing (`../tools/v1-loader-proof.sh`) |
@@ -145,6 +148,14 @@ registers Violet's): fetched as frame 13's sound and played under
 `--mssp-strict`, the poll's `sc=` three times the file's CRC, the OKI's
 bytes and the serial flash's equal to the file, no byte sent on a BF left
 set.
+
+`../tools/v1-everyday-proof.sh`: everyday use on the native firmware
+(2026-12-16), each point against the firmware before it, built from git
+(`V1_BASE`): the ears' home found on the wheel's gap from four places at
+power-on, an ear that never turns, an ear that restarts the rabbit, a
+power cut under a turning ear, an ear order and a sound in one answer, a
+sound held while asleep, a queue of three sounds, `st=00` across the wrap
+of the poll count.
 
 `../tools/v1-violet20-terrier.sh --terrier <checkout>`: a v1 on Violet's
 firmware (2.0b, or 1.4b with `V1_FW=1.4b`) served by the Terrier's real
