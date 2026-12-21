@@ -66,8 +66,10 @@ jobs:
           test "$(wc -c < "$K/seed.bin")" -eq 32
           printf '%s\n' "$MLDSA_PEM" > "$K/mldsa.pem"
           T="terrier-os-$V"
+          # mtools: make-ota.py reads the image's FAT with mcopy (the first run, 1.0.3,
+          # stopped there, 2026-12-21).
           podman run --rm -v "$K:/k:Z" -v "$PWD:/w:Z" -w /w docker.io/library/alpine:3.24 sh -ec "
-            apk add -q openssl python3 xz >/dev/null
+            apk add -q openssl python3 xz mtools >/dev/null
             python3 karotz/lapinlibre/make-ota.py in/$T.img.xz out --priv /k/seed.bin --mldsa-key /k/mldsa.pem
             python3 karotz/lapinlibre/make-ota.py --check out/$T.ota \
               --pub karotz/lapinlibre/keys/karotz_signing_pubkey.h \
