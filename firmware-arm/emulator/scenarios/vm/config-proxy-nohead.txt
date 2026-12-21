@@ -1,0 +1,18 @@
+# bytecode: bootloader
+#
+# Review 2026-12-20: the save's proxy fields (c on, d its address, e its
+# port) were not counted as a new server. A stranger on the open access
+# point sent them with the server the page offers and no press of the head;
+# every later request, the key exchange's and the bytecode's included, went
+# to that proxy in clear. With config_presence a proxy switched on needs the
+# press as a server does: the error page, nothing saved, config mode.
+# tools/config-presence.sh runs it; a build before the fix saves it and
+# joins the network (expect-mode master fails).
+config-mode
+ap 02:00:5e:10:00:01 Terrier 6 open -52
+tick 50
+stop 60000
+
+at 6000 get /b.htm?w=Terrier&k=&m=0&n=&f=1&c=1&d=192.0.2.66&e=8080&a=<OFFERED>&z=1
+at 55000 expect-mode master
+at 59000 expect-no-reset

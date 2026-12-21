@@ -90,6 +90,7 @@ uint8_t spi_transfer(uint8_t out);
 void    spi_flash_chip(int db081);        /* 1: AT45DB081B (264-byte pages) */
 void    spi_latch(void);                  /* TLC5922 XLAT rising */
 void    spi_oki_fifo(unsigned depth);     /* --oki-fifo: the ADPCM FIFO modelled, RB2 its IRQ */
+void    spi_flash_busy(unsigned ms);      /* --flash-busy: the serial flash busy after a program or erase */
 void    spi_oki_tick(void);               /* each step: the FIFO drains, RB2 follows */
 void    spi_oki_report(void);             /* at exit: what the FIFO saw */
 unsigned board_sck_cycles(void);          /* instruction cycles per SPI bit */

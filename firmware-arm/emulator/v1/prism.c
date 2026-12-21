@@ -435,7 +435,14 @@ void prism_attr_write(uint8_t a, uint8_t v)
  * the firmware's own re-initialisation of the card (INITIALIZE, ENABLE) is
  * shown. 2026-11-24: how Violet's firmware lives through a Wi-Fi drop. */
 static uint64_t down_at, down_until;
-static int down_forever, is_down;
+static int down_forever, is_down, was_down;
+/* The LinkStatus the card reports when the access point comes back
+ * (--link-back N, default 1). Lazare's real card said 5 (AP in range) after
+ * re-associating on its own, 2026-12-20, read back from its EEPROM: the
+ * emulator's 1 had hidden that the firmware only took a 1 as connected. */
+static uint16_t back_status = 1;
+
+void prism_link_back_status(uint16_t st) { back_status = st; }
 
 void prism_link_down(uint64_t at_ms, uint64_t seconds)
 {
@@ -456,13 +463,14 @@ void prism_tick(void)
   }
   if(is_down && !down_forever && board_ms() >= down_until) {
     is_down = 0;
+    was_down = 1;
     board_log("card: the access point is back");
     if(enabled) link_at = board_ms() + 300;
   }
   if(is_down) return;
   if(enabled && !connected_reported && board_ms() >= link_at && !(reg[R_EVSTAT / 2] & EV_INFO)) {
     connected_reported = 1;
-    link_status(1);
+    link_status(was_down ? back_status : 1);
   }
 }
 

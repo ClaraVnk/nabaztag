@@ -34,7 +34,10 @@ cat > $R/sbin/reboot <<'RB'
 #!/bin/sh
 # ota-live: the flash to /usr/etc/conf/ota-test, then the real reboot.
 T=/usr/etc/conf/ota-test
-if [ -f $T/installed ] && [ ! -f $T/mtd2.bin ]; then
+# A live install (phase.sh) or one at the start (boot-install.sh's `installing`,
+# OTA_STAGE=boot); not the staging reboot, the flash still empty.
+if [ ! -f $T/mtd2.bin ] && { [ -f /usr/etc/conf/os-update/installing ] ||
+        { [ -f $T/installed ] && [ "$(cat $T/mode 2> /dev/null)" != boot ]; }; }; then
     nanddump -q -f $T/mtd1.bin /dev/mtd1 && nanddump -q -f $T/mtd2.bin /dev/mtd2 && sync
     echo "LIVE: the install asked for its reboot; the flash is copied" > /dev/console
 fi

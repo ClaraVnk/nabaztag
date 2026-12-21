@@ -579,6 +579,12 @@ flash + recovery procedure and `../docs/BRICK_FORENSICS.md` if anything goes wro
 ```
 
 The build is deterministic: a fresh rebuild is byte-identical to these files
-(same sha256). Only these two builds — the verified `lean` stable and the
+(same sha256), with the Dockerfile of the release's own commit. Since
+2026-12-20 the Dockerfile is Rocky 9 + Arm GNU Toolchain 12.2.Rel1, the
+compiler Debian's image repackaged: on a release built with Debian, it gives
+the same code at the same addresses, the linker's ARM/Thumb veneers in
+another order (naboot-1.2.1.8: 829 of 123,244 bytes);
+`firmware-arm/tools/cmp-builds.sh <a/Nab.elf> <b/Nab.elf>` shows that. For
+the sha256, the Debian image: `git show <release commit>:firmware-arm/Dockerfile`. Only these two builds — the verified `lean` stable and the
 `minimal` rescue — are committed; the other modes (`full`, `max`, `mdns-only`,
 `phase8-rom`) build the same way but stay under the ignored `bin/`.

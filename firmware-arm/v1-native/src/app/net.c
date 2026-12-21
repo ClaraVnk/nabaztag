@@ -403,6 +403,8 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       t.sd = input_sd();
       if(t.sd) { puts_code("&sd="); put_hex_upper((uint8_t)(t.sd >> 8)); put_hex_upper((uint8_t)t.sd); }
       puts_code("&vl="); put_hex_upper(input_volume_raw());
+      /* the ears left alone (blocked) this start, a bit each (ears.c) */
+      if(ear_blocked) { puts_code("&eb="); put_hex_upper(ear_blocked); }
       /* Telemetry (2026-11-26): why the last start (RCON: 1x TO clear =
        * watchdog, POR/BOR clear = power), and what the last sound did. */
       if(!polls_answered) { puts_code("&rc="); put_hex_upper(boot_rcon); }

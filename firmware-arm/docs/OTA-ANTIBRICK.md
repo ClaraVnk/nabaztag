@@ -42,6 +42,16 @@ upload page (`httpflash` in `boot.0.0.0.13.mtl`) -- end in the same opcode.
 2. **`verifySig`**: Ed25519 over the plain image, the watchdog fed from
    inside the hash and the field arithmetic (`verify_wdt`). On success the
    SHA-512 of the image is kept (`nab_flash_fp`).
+   Since `verify_inplace` (2026-12-20 review) Ed25519 hashes the image
+   where it lies: before, `OPverifySig` allocated a copy, image + 64 bytes,
+   at the moment the heap was fullest (in the emulator, the 126,964-byte
+   1.2.1.7-slh through the upload page: a GC then 31,761 words for the copy,
+   the heap at 140,275 of 196,608 words; with the step the gate allocates
+   nothing and the live heap is the 108,514 words before it). Not *while*
+   it arrives: both signatures are at the end of the `.sim` and both hashes
+   begin with R from the signature, so no byte can be hashed before the
+   last one is in, and nothing may be flashed unchecked, so the whole image
+   is in RAM anyway.
 3. **`flashFirmware`** (`OPflashFirmware`, `vinterp.c`): the two magic words,
    then `nab_fw_verified` hashes the image again and compares -- only the
    bytes a signature covered can go further. Nothing looked at the length or

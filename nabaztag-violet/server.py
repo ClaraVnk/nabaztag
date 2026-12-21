@@ -2769,8 +2769,8 @@ class BootHandler(BaseHTTPRequestHandler):
             return
         rabbit_pub = bytes.fromhex(pub)
         priv, ours = adoption.keypair()
-        if q.get("v") == ["2"]:
-            return self._kx_offer_mlkem(mac, priv, rabbit_pub, ours)
+        if q.get("v") in (["2"], ["3"]):
+            return self._kx_offer_mlkem(mac, priv, rabbit_pub, ours, commit=q.get("v") == ["3"])
         try:
             key, colors = adoption.derive(priv, rabbit_pub, rabbit_pub, ours)
         except adoption.LowOrderPoint:
@@ -2780,15 +2780,17 @@ class BootHandler(BaseHTTPRequestHandler):
         if self._kx_keep(mac, key, colors, hybrid=False):
             self._bytes(ours.hex().encode())
 
-    def _kx_keep(self, mac: str, key: bytes, colors: list[int], hybrid: bool) -> bool:
+    def _kx_keep(self, mac: str, key: bytes, colors: list[int], hybrid: bool,
+                 committed: bool = False) -> bool:
         """Keep an agreed key as pending and tell the owner; False (answered
         409) when another got there first."""
         if not KEYS.offer(mac, key, colors):
             self.send_error(409, "this rabbit already has a key")
             return False
         _kx_count(self._ip())
-        log.info("kx: %s agreed a %skey; its belly shows %s -- confirm on the adoption page",
+        log.info("kx: %s agreed a %skey%s; its belly shows %s -- confirm on the adoption page",
                  mac, "hybrid X25519+ML-KEM-768 " if hybrid else "",
+                 " (adoption v3, committed)" if committed else "",
                  adoption.describe_colors(colors))
         notify_ha("Nabaztag: confirm the adoption",
                   f"The rabbit {mac} shows five colours on its belly: "
@@ -2798,10 +2800,11 @@ class BootHandler(BaseHTTPRequestHandler):
         return True
 
     def _kx_offer_mlkem(self, mac: str, priv: bytes, rabbit_pub: bytes,
-                        warren_pub: bytes) -> None:
+                        warren_pub: bytes, commit: bool = False) -> None:
         """Adoption v2, first half: our X25519 key in 64 hex digits, then a
         fresh ML-KEM-768 encapsulation key, raw. Nothing is kept for the
-        rabbit until its ciphertext comes back."""
+        rabbit until its ciphertext comes back. v3 (kx_commit): then our
+        commitment to a nonce, revealed after the rabbit's (c=3)."""
         if not any(adoption.x25519(priv, rabbit_pub)):
             log.warning("kx: %s sent a low-order public key, refused", mac)
             self.send_error(400, "unusable public key")
@@ -2817,10 +2820,12 @@ class BootHandler(BaseHTTPRequestHandler):
                 # gives other colours, which the owner sees.
                 log.warning("kx: %s asked again before sending its ciphertext (from %s)",
                             mac, self._ip())
-            _PQ_PENDING[mac] = (now, priv, rabbit_pub, warren_pub, ek, dk)
-        log.info("kx: %s asked for adoption v2; ML-KEM-768 key sent, waiting for "
-                 "its ciphertext", mac)
-        self._bytes(warren_pub.hex().encode() + ek, "application/octet-stream")
+            nonce = secrets.token_bytes(adoption.NONCE_LEN) if commit else None
+            _PQ_PENDING[mac] = (now, priv, rabbit_pub, warren_pub, ek, dk, nonce)
+        log.info("kx: %s asked for adoption %s; ML-KEM-768 key sent, waiting for "
+                 "its ciphertext", mac, "v3 (committed)" if commit else "v2")
+        self._bytes(warren_pub.hex().encode() + ek
+                    + (adoption.commitment(nonce) if commit else b""), "application/octet-stream")
 
     def _kx_renew_offer(self, mac: str) -> None:
         """A rabbit adopted with X25519 alone renews its key (kxRenew): GET
@@ -2850,7 +2855,8 @@ class BootHandler(BaseHTTPRequestHandler):
         except ValueError:
             n = -1
         renew = q.get("c") == ["2"]
-        if mac is None or (n != mlkem.CT_LEN + 32 if renew else
+        v3 = q.get("c") == ["3"]
+        if mac is None or (n != mlkem.CT_LEN + 32 if renew or v3 else
                            (q.get("c") != ["1"] or n != mlkem.CT_LEN)):
             self.close_connection = True
             self.send_error(400, "kx.jsp wants m=<mac>&c=1 and a 1088-byte ciphertext")
@@ -2860,7 +2866,13 @@ class BootHandler(BaseHTTPRequestHandler):
             self.send_error(400, "short ciphertext")
             return
         with _KX_LOCK:
-            entry = _PQ_PENDING.pop(("rk:" if renew else "") + mac, None)
+            entry = _PQ_PENDING.get(("rk:" if renew else "") + mac)
+            # A v2 ciphertext for a v3 exchange, or the reverse, is not this
+            # exchange's: refused, and the exchange stays for the right one.
+            if entry is not None and not renew and (entry[6] is not None) != v3:
+                entry = None
+            elif entry is not None:
+                del _PQ_PENDING[("rk:" if renew else "") + mac]
         if entry is None or time.time() - entry[0] > PQ_WAIT_S:
             log.warning("kx: %s sent a ciphertext no exchange was waiting for (from %s)",
                         mac, self._ip())
@@ -2868,15 +2880,20 @@ class BootHandler(BaseHTTPRequestHandler):
             return
         if renew:
             return self._kx_renew_ct(mac, body, entry)
-        _, priv, rabbit_pub, warren_pub, ek, dk = entry
+        _, priv, rabbit_pub, warren_pub, ek, dk, nonce = entry
+        ct, rabbit_nonce = body[:mlkem.CT_LEN], body[mlkem.CT_LEN:]
         try:
-            key, colors = adoption.derive_hybrid(priv, rabbit_pub, rabbit_pub, warren_pub,
-                                                 mlkem.decaps(dk, body), ek, body)
+            if v3:
+                key, colors = adoption.derive_commit(priv, rabbit_pub, rabbit_pub, warren_pub,
+                                                     mlkem.decaps(dk, ct), ek, ct, rabbit_nonce, nonce)
+            else:
+                key, colors = adoption.derive_hybrid(priv, rabbit_pub, rabbit_pub, warren_pub,
+                                                     mlkem.decaps(dk, ct), ek, ct)
         except adoption.LowOrderPoint:
             self.send_error(400, "unusable public key")
             return
-        if self._kx_keep(mac, key, colors, hybrid=True):
-            self._bytes(b"ok")
+        if self._kx_keep(mac, key, colors, hybrid=True, committed=v3):
+            self._bytes(b"ok" + (nonce if v3 else b""))
 
     def _kx_renew_ct(self, mac: str, body: bytes, entry: tuple) -> None:
         """The renewed key waits beside the current one until a TLS handshake

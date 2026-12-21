@@ -15,7 +15,8 @@
 # 1 normal, 2 loud: the default); V1_SECONDS the run's length (420), in
 # real seconds (--realtime: the Terrier times its sounds);
 # V1_ASLEEP / V1_AWAKE the polls it is put to sleep and woken at (22, 28);
-# V1_PORT the warren's port (28175). V1_NOSOUND=1 queues no sound; V1_EARS="R L"
+# V1_PORT the warren's port (28175). V1_EMU_ARGS more emulator options
+# (--stall 1: an ear that never turns, Lazare's, 2026-12-20). V1_NOSOUND=1 queues no sound; V1_EARS="R L"
 # orders the ears at the second poll (the day's place, before the night's
 # 0 0); V1_FAST=1 runs as fast as the emulator goes (no sound to time). The Terrier's tools/v1_warren.py takes
 # --service, --asleep-at, --awake-at for this.
@@ -61,7 +62,7 @@ sleep 30
 echo "== $(date +%H:%M:%S) the rabbit starts"
 # shellcheck disable=SC2086
 podman run --rm --network host $FW nabaztag-v1 --warren 127.0.0.1 --port80 "$PORT" $FWARGS \
-  --seconds "$SECS" $RT --slider-live --slider "${V1_SLIDER:-2}" --trace-oki --oki-fifo 256 > "$OUT/emu.log" 2>&1 || true
+  --seconds "$SECS" $RT ${V1_EMU_ARGS:-} --slider-live --slider "${V1_SLIDER:-2}" --trace-oki --oki-fifo 256 > "$OUT/emu.log" 2>&1 || true
 podman logs "$WNAME" > "$OUT/warren.log" 2>&1 || true
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
 

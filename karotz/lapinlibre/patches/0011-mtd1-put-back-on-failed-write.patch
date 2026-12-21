@@ -1,0 +1,51 @@
+diff --git a/image/usbkey/autorun b/image/usbkey/autorun
+index c8e169d..69cbfc8 100755
+--- a/image/usbkey/autorun
++++ b/image/usbkey/autorun
+@@ -112,7 +112,7 @@ play checks-passed.mp3
+ play install-start.mp3
+ start_loop
+ LOG "Writing the kernel to mtd1"
+-write_partition /dev/mtd1 /tmp/zImage zImage
++write_partition /dev/mtd1 /tmp/zImage zImage keep
+ LOG "Writing the root filesystem to mtd2"
+ write_partition /dev/mtd2 /tmp/rootfs.img.gz rootfs.img.gz
+ 
+diff --git a/image/usbkey/install-lib.sh b/image/usbkey/install-lib.sh
+index 652055d..3515680 100644
+--- a/image/usbkey/install-lib.sh
++++ b/image/usbkey/install-lib.sh
+@@ -160,14 +160,30 @@ read_back_ok() { # device file
+ # different is logged and the install carries on, as before the read-back existed: a bad block
+ # that nandwrite skipped reads differently through dd, and stopping there would leave the
+ # partition erased.
+-write_partition() { # device file name
++#
++# With keep (the kernel, mtd1): the partition is copied aside first, and twice different puts the
++# copy back and stops the install. The bootloader runs whatever mtd1 holds, with no checksum and no
++# fallback (karotz/kernel/FLASH-PLAN.md): carrying on there left a rabbit that never booted again
++# without a key (Terrier OS review, 2026-12-20).
++write_partition() { # device file name [keep]
++    local old=
++    if [ "${4:-}" = keep ]; then
++        old=/tmp/old-${1##*/}
++        dd if="$1" of="${old}" bs=2048 2> /dev/null || ERROR "copying ${1##*/} aside failed"
++    fi
+     erase_partition "$1" || ERROR "erasing ${1##*/} failed"
+     /sbin/nandwrite -pm "$1" "$2" || ERROR "writing $3 to ${1##*/} failed"
+-    read_back_ok "$1" "$2" && { LOG "$3: read back from ${1##*/}, identical"; return 0; }
++    read_back_ok "$1" "$2" && { LOG "$3: read back from ${1##*/}, identical"; rm -f "${old}"; return 0; }
+     LOG "$3: the read-back of ${1##*/} differs; writing it once more"
+     erase_partition "$1" || ERROR "erasing ${1##*/} failed"
+     /sbin/nandwrite -pm "$1" "$2" || ERROR "writing $3 to ${1##*/} failed"
+-    read_back_ok "$1" "$2" && { LOG "$3: read back from ${1##*/}, identical"; return 0; }
++    read_back_ok "$1" "$2" && { LOG "$3: read back from ${1##*/}, identical"; rm -f "${old}"; return 0; }
++    if [ -n "${old}" ]; then
++        LOG "$3: the read-back of ${1##*/} differs again; putting back what it held"
++        erase_partition "$1" && /sbin/nandwrite -pm "$1" "${old}" && read_back_ok "$1" "${old}" &&
++            ERROR "$3 could not be written to ${1##*/}; the previous one is back, nothing else was changed"
++        ERROR "$3 could not be written to ${1##*/}, nor the previous one put back"
++    fi
+     LOG "$3: the read-back of ${1##*/} differs again (a bad block?); carrying on"
+ }
+ 

@@ -1,0 +1,37 @@
+diff --git a/image/core/usr/share/lapinlibre/web.sh b/image/core/usr/share/lapinlibre/web.sh
+index 2361dbf..6a69172 100644
+--- a/image/core/usr/share/lapinlibre/web.sh
++++ b/image/core/usr/share/lapinlibre/web.sh
+@@ -303,6 +303,23 @@ same_origin() {
+     return 0
+ }
+ 
++# host_ok: the DNS-rebinding rule. A page on another site can make its own name point at the
++# rabbit; the browser then sends that name as Host and as Origin, and same_origin passes. So the
++# Host must be an address, the rabbit's name, that name under .local, or localhost; a client
++# that sends no Host (HTTP/1.0 scripts) passes. The setup network answers every name with its
++# own address on purpose (hotspot.sh), and is left to its own rules.
++host_ok() {
++    [ -f /var/run/hotspot/active ] && return 0
++    case ${HTTP_HOST:-} in '') return 0 ;; '['*) return 0 ;; esac
++    lower "${HTTP_HOST%:*}"
++    _hh=$LO
++    case $_hh in *[!0-9.]*) ;; *) return 0 ;; esac
++    _hn=$(cat /proc/sys/kernel/hostname 2> /dev/null)
++    lower "${_hn:-karotz}"
++    case $_hh in "$LO" | "$LO.local" | localhost) return 0 ;; esac
++    return 1
++}
++
+ # web_begin read|change [NAMES]: the checks of every request, in order, then its parameters. A
+ # failed check refuses the request (and ends the program) before anything is done. NAMES are the
+ # parameters (space-separated) whose tabs and line ends become spaces.
+@@ -327,6 +344,8 @@ web_begin() {
+     fi
+     # 2. A client on the local network.
+     lan_address "$WEB_CLIENT" || web_refuse 403 "requests are only taken from the local network"
++    # 2b. Asked for by a name that is the rabbit's (Terrier OS review, 2026-12-20).
++    host_ok || web_refuse 403 "the Host is not this rabbit's name or address"
+     # 3. No cross-site request may change anything.
+     if [ "$WEB_KIND" = change ] && ! same_origin; then
+         web_refuse 403 "a cross-site request was refused"

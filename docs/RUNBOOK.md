@@ -115,14 +115,20 @@ By hand, as before:
 
 ```sh
 make -C firmware-arm/tests            # crypto + protocol, under ASan/UBSan
+make -C firmware-arm/tests verify-inplace   # verify_inplace: Ed25519 over the image in place == crypto_sign_open (lengths 0-300, 123244, bad bits)
 make -C firmware-arm/tests tls-interop   # the TLS client against OpenSSL (python3 cryptography)
 make -C firmware-arm/tests kx-pq        # adoption v2: ML-KEM-768 encapsulation + hybrid key against OpenSSL (cryptography >= 46)
+make -C firmware-arm/tests kx-commit    # adoption v3 (kx_commit): the commitment, both nonces, against OpenSSL
 make -C firmware-arm/tests tls-interop-chacha   # the same, ChaCha20-Poly1305 only (tls_chacha_only)
 make -C firmware-arm/tests SAN= tls-interop-dhe # psk_dhe_ke with an X25519 share; the Python half needs Python 3.13 (python:3.13-alpine with gcc musl-dev make openssl binutils)
 make -C firmware-arm/tests CFLAGS="-Os -g -std=c99 -Wall -Wextra -Werror -pedantic" TNFLAGS="-Os -g -std=c99 -w"   # the same at -Os, as opt_size_crypto compiles the crypto (2026-11-19)
 BEFORE=1 make -C firmware-arm/tests vm_strcmp   # OPstrcmp as shipped before 1.2.1.0: an ASan READ (review S-4)
 FIRSTCUT=1 make -C firmware-arm/tests vm_strcmp # S-4's first cut: bounded, and "md5-sess\0" no longer equals "md5-sess" (the 2026-11-18 bind loop)
 make -C firmware-arm/tests arm        # the same code built for ARM (gcc-arm-none-eabi)
+firmware-arm/tools/cmp-builds.sh <a/Nab.elf> <b/Nab.elf>   # two builds compared by code: bytes, symbols, functions (veneer order aside)
+# 2026-12-20, Debian -> Rocky 9 + Arm 12.2.Rel1 (Dockerfile): main's naboot-1.2.1.8, BUILD_MARK=2612200000
+# BOOT_FLOOR=202612200000, both images: 123,244 bytes each, 829 differ; no symbol moved, no function differs,
+# 22 veneers in another order. Without the _muldi3 rename: 1,643 differ; Alpine 3.18's gcc 12.2.0: 1,709.
 firmware-arm/tools/run-tests.sh       # the Metal toolchain against the reference compiler
 python3 -m unittest discover -s firmware-arm/tests/apply_mods   # apply-mods' own steps and its mode table
 ```
@@ -307,6 +313,24 @@ NO_BUILD=1 tools/config-presence.sh ../bin/naboot-1.2.1.0/Nab.elf   # S-6: who m
 # the control: the base image's Nab.elf (before config_presence) takes the stranger's server
 # 2026-11-19: a press of the head arms a minute (config-server-head: the save 30 s
 # after the press is taken; config-server-head-late: 70 s after, refused)
+# 2026-12-20: config-proxy-nohead, a proxy switched on with no press: refused
+# (naboot-1.2.1.8 on main, the control: saved, FAIL)
+# 2026-12-20: config-reset-nohead, /r and /d with no press: refused (main: reset, FAIL);
+# the upload (/c) needs a press too, five minutes for it. With a signed .sim and the
+# image's VM built with owner_unlock (STEPS=$(python3 tools/emu-steps.py --tree
+# naboot-1.2.1.8),owner_unlock, EMU_TREE=1):
+#   SCENARIO=scenarios/vm/config-upload-nohead.txt tools/config-upload.sh ... # verifySig 0 calls, no flash
+#   SCENARIO=scenarios/vm/config-upload.txt tools/config-upload.sh ...        # press first: verifySig reached
+# A released .signed.sim verifies only against the release SLH-DSA key: SLH_PUBKEY=slh_pubkey.h
+# (the Containerfile's default is the test key; before 2026-12-20 config-upload.sh passed neither
+# it nor EMU_TREE to the build). releases/naboot-1.2.1.7-slh.signed.sim on main's naboot-1.2.1.8:
+#   SLH_PUBKEY=slh_pubkey.h EMU_TREE=1 tools/config-upload.sh ../bin/naboot-1.2.1.8/Nab.elf ../releases/naboot-1.2.1.7-slh.signed.sim
+#   # verifySig 1 call, 1 ok, flash writes 1 (the test key, or main's script: 1 call, 0 ok)
+# verify_inplace (2026-12-20): the gate allocates no copy of the image. With SLH_PUBKEY=slh_pubkey.h
+# (#336) and the released 1.2.1.7-slh: verifySig 1 call, 1 ok, flash writes 1 on both; main's
+# run collects (#GC hp=108514) then allocates 31,761 words at the gate (hp=140275); this one
+# has no collection at the gate (its hp there is garbage not yet collected).
+#   SCENARIO=scenarios/vm/owner-unlock.txt / owner-unlock-nopress.txt        # unsigned: 1 write / 0
 NO_BUILD=1 tools/noserver-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # boot_noserver: the belly with the Wi-Fi up and no warren
 STEPS=$(python3 tools/emu-steps.py naboot-1.2.1.0) tools/diag-proof.sh ../bin/naboot-1.2.1.0/Nab.elf   # wifi_diag + boot_diag: the line in flash at 1024, &dg= on the next boot, cleared after
 # the control: the image before the step shows amber and green only (its refused run FAILs)
@@ -397,6 +421,29 @@ tools/adoption-pq-proof.sh /tmp/pq --emulator emu-pq --elf ../bin/naboot-1.2.1.4
 The add-on's own suite holds the same exchange to OpenSSL's ML-KEM-768 and
 the firmware's vectors: `cd nabaztag-violet && python3 -m unittest discover
 -s tests` (Python 3.13 for TLS; the CI's addon.yml runs it).
+
+### Adoption v3: commit-then-reveal (`kx_commit`, 2026-12-20)
+
+The colours a party in the middle can no longer match
+(docs/ADOPTION-KEY.md "Adoption v3"). The attack on v2 and on v3, the C
+against OpenSSL, then the image in the emulator, with its control:
+
+```sh
+python3 firmware-arm/tools/kx-grind.py      # v2: matched every time (~32,768 encapsulations); v3: no match
+make -C firmware-arm/tests kx-commit        # nab_kx_derive_commit + the VM flow, the Terrier's vector
+./build.sh --mode naboot-1.2.1.8 --remote <dev-vm> --runtime podman
+podman build --build-arg MOD_STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.8) \
+  -t emu-kx3 -f firmware-arm/emulator/Containerfile .
+cd firmware-arm/emulator
+tools/adoption-pq-proof.sh /tmp/kx3 --emulator emu-kx3 --elf ../bin/naboot-1.2.1.8/Nab.elf \
+  --modes "commit badreveal v2only on off" --v3 [--terrier <image of core/kx-commit>] [--addon]
+#   PASS commit: kept, the belly shows the warren's colours, the exchange was v3
+#   PASS badreveal, v2only, on, off: no key kept by the rabbit
+#   PASS terrier / addon: adoption v3, committed, same key and colours; renewals unchanged
+# the control: the same run on main's image and emulator (--modes "on v2only" --v3)
+# FAILs: main keeps the key a warren answered without a commitment (2026-12-20:
+# "FAIL on: a key was kept", "FAIL v2only: a key was kept"). Size: 123,884 bytes (+640).
+```
 
 The cost on the rabbit's CPU: `firmware-arm/tools/cost`, case
 `naboot_encaps` (size, instructions, the longest stretch between two
@@ -895,7 +942,7 @@ tools/v1-audio-proof.sh                                  # PASS
 
 The same firmware against the Terrier's real code, not the stand-in
 server: `firmware-arm/emulator/tools/v1-native-terrier-proof.sh --terrier
-<Terrier checkout>` (its `tools/v1_warren.py --native`, the shipped
+<Terrier checkout>` (its tools/v1_warren.py, `--native`, the shipped
 `nabv1`/`v1native` handlers; the throwaway keys/test-rabbit.key).
 2026-11-25: "PASS: v30 polled the Terrier, was offered v31, fetched it
 signed for its key, installed it; v31 polls".
@@ -1049,6 +1096,17 @@ repository's root on the dev VM, one heavy job at a time:
    Terrier OS with an older build then sees "Update Terrier OS" on its
    firmware card. Prove it first in the emulator: `karotz/ota`,
    `OTA_MODE=package`.
+8. Say in the release notes how an owner checks the image against the signed
+   package, which the image's own MD5s and `.sha256` cannot show (they travel
+   with it):
+   ```sh
+   python3 karotz/lapinlibre/make-ota.py --verify-img terrier-os-<version>.img.xz terrier-os-<version>.ota.tar
+   ```
+   The Karotz client's public keys are in `karotz/lapinlibre/keys/` (Ed25519
+   and ML-DSA-65; OpenSSL 3.5 or later for the second, `--pub` alone checks
+   the first). 2026-12-20, the 1.0.2 release: "23 files signed (Ed25519 +
+   ML-DSA-65), the image is the signed build"; `test-make-ota.sh` refuses a
+   key with a changed root filesystem or an extra file.
 
 ### The three rabbits at once
 
@@ -1375,6 +1433,30 @@ Wi-Fi after the power cycle), the real flash's timing.
 A build not released yet is the update when its key's directory is mounted
 on `/key` (`podman run --rm -v ~/lapinlibre-work/usbkey:/key:ro,Z
 karotz-ota-live`): the rabbit runs the released image and updates to it.
+
+`OTA_STAGE=boot` is the update as the client stages it from 0.1.30 (patch
+0012, Terrier OS review 2026-12-20): with the whole system running, phase 1
+puts the package in place, adds init's first line for its
+`boot-install.sh`, marks it `staged` and reboots; the next start installs it
+from that line, before `startup.sh`; the boot after runs phase 2. The package
+is put in place once everything runs, in both modes, as the client
+downloads it: a client from 0.1.19 removes a package it finds at its start.
+`--build-arg TOS=1.0.2 --build-arg TOS_SHA=<its sha256>` runs 1.0.2 as the
+rabbit's system before the update.
+
+    podman build -t karotz-ota-live --build-arg TOS=1.0.2 --build-arg TOS_SHA=d7433845e5962dfd633616cc52141ad25badd68958d3225efa82bb2e70d36df2 \
+      -f firmware-arm/emulator/karotz/ota-live/Containerfile .
+    podman run --rm -e OTA_STAGE=boot -v <key built with patch 0012>:/key:ro,Z karotz-ota-live
+    # 2026-12-20, from 1.0.2 to a build with 0001-0012: staged while the client
+    #   and the controller ran; "boot-install: installing build 9195b29d1100dae1
+    #   at the start (try 1 of 2); daemons running: []"; the next start's linuxrc
+    #   "build ... already runs"; the eleven checks of phase 2 and "the install ran
+    #   at the start, no daemon running", "init's line is gone", "no second try
+    #   armed": 17 LIVE-PASS, no LIVE-FAIL. The control, the same run without
+    #   OTA_STAGE: the install runs beside the client and the controller (LIVE-PS).
+
+The kernel goes without BFQ: Alpine 3.25's arm-none-eabi-gcc 16.2 dies on
+the BFQ scheduler (internal compiler error, 2026-12-20).
 
 ### Linux 6.1 for the Karotz: the size
 
@@ -2050,6 +2132,31 @@ proofs, all without a rabbit:
     # 2026-11-24: nowait.600: 61 of 61 answered; nowait.60: 59 of 61; PASS
     karotz/lapinlibre/test-web-local.sh         # patch 0004, LapinLibre's own inetd.sh
     # 2026-11-24: "PASS: drawn password -> 1 allow rule (127.0.0.1); owner's password -> 5 (the local network); the login kept in both"
+    karotz/lapinlibre/test-keep-web-password.sh # patch 0007, LapinLibre's own applysettings.sh
+    karotz/lapinlibre/test-web-host.sh          # patch 0008, web.sh's host_ok (DNS rebinding)
+    karotz/lapinlibre/test-mpd-password.sh      # patch 0010, S40lapinlibre's mpd_network
+    karotz/lapinlibre/test-mtd1-restore.sh      # patch 0011, install-lib.sh's write_partition keep
+    # 2026-12-20: test-patches "11 patches apply to 1a643b9"; the four PASS; without
+    # 0008, 0010 or 0011 their test FAILs. (Behind a git config that rewrites https to ssh:
+    # GIT_CONFIG_GLOBAL=/dev/null in front.)
+    karotz/lapinlibre/test-boot-install.sh      # patch 0012, the key's boot-install.sh
+    # 2026-12-20: "PASS: staged -> installed once, init's line out, the table kept; a stop at
+    # the checks is not retried; a stop after the flash is retried once by linuxrc; a stick or
+    # nothing staged installs nothing"; without 0012 "FAIL: the key has no boot-install.sh"
+    karotz/lapinlibre/test-flash-order.sh       # what a power cut leaves, in both write orders
+    # 2026-12-20: 6 of 8 cuts dead in both orders (1.0.x->1.0.y); 7 against 6 for 0.x->1.0;
+    # 0011's stop leaves old+old only in the shipped order: the order stays (patches/README.md)
+
+The whole image with the patches, on the dev VM (`LL_WORK_DIR` a copy of the
+last build's, so only what changed is rebuilt):
+
+    LL_WORK_DIR=$HOME/<copy> sh karotz/lapinlibre/build.sh
+    # 2026-12-20, 0001-0011 (main after #333): BUILD-OK; multimedia-daemon (patch
+    #   0010's C change) carries /usr/etc/conf/mpd_admin_password; llvm-readelf -A:
+    #   the 60 ELF files of /usr/karotz/bin and /usr/bin all "ARM v4T". Installed by
+    #   ota-live from 1.0.2 (the install beside everything, as today): 13 LIVE-PASS,
+    #   its root filesystem booted with the daemons, the controller and the client.
+    #   0001-0012: the key carries boot-install.sh; ota-live OTA_STAGE=boot (its section).
 
 The second is the measure behind patch 0001: BusyBox inetd refuses the
 connection past its count and pauses the service for ten minutes, and the
@@ -2140,13 +2247,57 @@ tx_control 0000, INTEN 0000 after INITIALIZE, no WEPFLAGS write, no FD20
 read; and `st=00` on the first poll of a start only (the Terrier counts a
 start at each one).
 
+
+**Lazare stuck at blue after re-associating (2026-12-20).** The Prism card
+re-associates by itself and reports LinkStatus 5 (access point back in
+range) or 3 (another access point); the native firmware took only 1 as up
+and stayed blue for good while UniFi showed it associated. 1, 3 and 5 are
+up now. `--link-back N` makes the emulator report N when its access point
+comes back; `firmware-arm/emulator/tools/v1-native-reassoc-proof.sh` drops the link at 30 s and
+needs polls after (main's control FAILs; `FW=<hex>` runs a given image, as
+Lazare's chip dump: FAIL, its fixed image: PASS).
+
+**A blocked ear restarts a 1.4b at every homing (2026-12-20).** Lazare's right
+ear stalls (its gears, put back the same evening); the stall current trips the 1.4b's brown-out reset
+(CONFIG2L 0A). The Terrier's homing turn at every start (2026-12-15) drove
+it at each boot: a restart every ten seconds. `--brownout MS` restarts the
+emulated PIC when a `--stall` ear's motor has run MS ms with BOREN set;
+`firmware-arm/emulator/tools/v1-home-brownout-proof.sh --terrier <checkout>` serves the Terrier's
+real answer: before terrier #745, 17 starts in 120 s (FAIL); with it, 2
+(PASS). `V1_EMU_ARGS` passes such options to `v1-violet20-terrier.sh`.
+
+**A blocked ear on the native firmware (2026-12-20).** The same stall on
+our firmware (Lazare's right ear, its gears out of place): the Terrier's
+frame 11 sent it to a place, the motor ran until the 1.4b's brown-out reset,
+twice (the first restart went unrecorded: `moving` left at the erased
+EEPROM's FF hid the mark), and the sound being fetched or played then was
+lost, the Terrier having taken it out of its queue. Each move now starts in
+pushes of 100 ms on, 150 ms off, until the sensor changes level; after
+1.9 s of pushes with no change the ear is blocked, left alone until the next
+start and reported as `eb=` in the polls. A start after a restart mid-move
+leaves that ear alone for that start only (the old mark kept it for good;
+the gears can be put back). `--flash-busy MS` holds the emulated serial
+flash busy after each page program (the AT45DB's tEP, 20 ms), as the real
+chip does while a sound is written. `v1_terrier_snd.py` runs the Terrier's
+the Terrier checkout's tools/v1_warren.py with the site's `GET /vl/v1/snd` added (the warren
+answered it 404). `tools/v1-native-blocked-ear-proof.sh --terrier
+<checkout>`: three sounds and the ears (right 5, left 3) queued, `--stall 0
+--brownout 200 --flash-busy 20`; the image as `build-rabbit.sh` builds
+Lazare's, test key. Control `V1_FW_REF=97d5095`: 2 brown-out restarts, 6
+sounds fetched, 4 played (FAIL); this firmware: 0 restarts, 19 pushes of at
+most 114 ms, 4 fetched, 4 played, polling to the end (PASS). With the ears
+still, the same Terrier's sounds play on the firmware before this too (all
+fetched and played, polls on, with `--realtime`, a LinkStatus 5 drop at 48 s,
+`--flash-busy 20`): what lost Lazare's sound in the emulator is the
+restart.
+
 **Everything a v1 does, on the native firmware (2026-11-25).** Frames 11
 (ears), 12 (the five LEDs, for some seconds), 13 (a sound: GET
 `/vl/v1/snd?sn=&i=` into the serial flash, then played), 14 (asleep for some
 minutes), 15 (the server and the SSID, taken at the next boot); `sd=` reports
 the head button (0003 click, 0001 double, 0004 long) and an ear turned by
 hand (8R0L); the volume wheel is read. An ear whose move restarted the rabbit
-is marked in the EEPROM and never driven again (Lazare's right motor). The
+is left alone until the next start (a blocked ear, 2026-12-20, above). The
 sound reuses the update's 528-byte page (the PIC's 4 KB of RAM). On the dev
 VM, `firmware-arm/emulator/tools/v1-native-proof.sh` runs them all against
 `v1_native_warren.py` (`--ears 3 5 --leds ... --sound ... --asleep 1

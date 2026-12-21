@@ -208,7 +208,11 @@ void oki_play(uint16_t page, uint32_t length)
      * Ours waited for that bit before every burst: once the reads were
      * right (SMP, 2026-11-30) the FIFO ran dry between bursts and Lazare
      * played a loud robot, then noise. */
-    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); }
+    /* ears_poll() between bursts: an ear pushed or turning while a sound
+     * plays is still stopped on time (a blocked one restarts a 1.4b in
+     * ~200 ms; the sound plays from inside the network's receive). */
+    ears_poll();
+    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); if(!(k & 63)) ears_poll(); }
       if(k) oki_waits++;
       if(k == 50000) oki_stalls++; }
     timer_poll();
@@ -229,7 +233,7 @@ void oki_play(uint16_t page, uint32_t length)
   }
   /* The tail still in the FIFO plays out: stop when register 0x06 bit 0
    * says the chip is done, as Violet does, not on the last byte sent. */
-  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); } }
+  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); if(!(k & 63)) ears_poll(); } }
   oki_ticks = ticks() - oki_ticks;
   oki_wr(0x45, 0x00); oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);    /* Violet's stop, 0x21CA */
   oki_last = 1;

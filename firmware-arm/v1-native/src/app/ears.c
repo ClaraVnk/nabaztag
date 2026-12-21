@@ -9,20 +9,41 @@
  * count is reached, or after a timeout -- Lazare's right ear draws current
  * and never turns (2026-11-24): a stalled motor is stopped and said so,
  * not waited for.
+ *
+ * A blocked ear restarts the rabbit before any timeout: on a 1.4b (brown-out
+ * reset on) the stall current pulls the supply under 2.7 V in about 200 ms
+ * (Lazare, 2026-12-20: its right ear's gears out of place, a restart at
+ * every move). A hole takes ~430 ms and the gap at the start of a turn
+ * 1.4 s, so a sensor edge cannot be waited for under 200 ms. Each move
+ * therefore starts in short pushes, PUSH_ON on and PUSH_OFF off for the
+ * supply to recover, until the sensor changes level (the ear turns: driven
+ * on from there) or until the pushes add up to more than the longest still
+ * stretch of a turn (the ear is blocked: stopped, and left alone until the
+ * next start). tools/v1-native-blocked-ear-proof.sh.
  */
 #include "board.h"
 
 #define HOLE_TIMEOUT_TICKS  (3 * TICKS_PER_S)   /* one hole takes ~430 ms */
+#define PUSH_ON     MS_TO_TICKS(100)    /* well under the ~200 ms to a brown-out */
+#define PUSH_OFF    MS_TO_TICKS(150)
+#define PUSH_BUDGET MS_TO_TICKS(1900)   /* the 1.4 s gap and a low (190 ms) and slack, turning */
 
-static struct {
+struct ear_s {
   int8_t   left;        /* holes still to go, signed by direction */
   uint8_t  pos;         /* holes from the top, 0-16, counted forward from the start */
   uint8_t  want;        /* where frame 11 asked it to be, 0xFF: nowhere */
   uint16_t last_count;
   uint16_t started;     /* ticks at the last hole */
-  uint16_t start_tick;
-} ear[2];
-static uint8_t dead, moving;       /* bit per ear, as EE_EAR_DEAD and EE_EAR_MOVING */
+  uint8_t  pushing;     /* 1 a push on, 2 between two pushes, 0 driven on */
+  uint8_t  level;       /* the sensor at the push's start */
+  uint16_t push_at;     /* ticks at this push's start or end */
+  uint16_t pushed;      /* ticks of pushing so far */
+};
+static __data struct ear_s ear[2];
+/* ear_blocked: a bit per ear left alone until the next start (no move made it
+ * turn, or a move restarted the rabbit: EE_EAR_MOVING set at the start). */
+uint8_t ear_blocked;
+static uint8_t moving;
 static uint8_t  by_hand;           /* an ear turned with no motor on: report it */
 static uint16_t hand_at;
 
@@ -38,6 +59,8 @@ static uint16_t count(uint8_t e)
   else       { lo = TMR3L; hi = TMR3H; }
   return ((uint16_t)hi << 8) | lo;
 }
+
+static uint8_t sensor(uint8_t e) { return e == 0 ? PORTAbits.RA4 : PORTCbits.RC0; }
 
 static void drive(uint8_t e, int8_t dir)
 {
@@ -58,29 +81,37 @@ void ears_init(void)
   TRISF &= 0xF0;
   ear[0].want = ear[1].want = 0xFF;
   /* An ear being driven when the rabbit restarted is the one that
-   * restarted it: never again (EE_EAR_DEAD). */
-  dead = ee_get(EE_EAR_DEAD);
-  if(dead == 0xFF) dead = 0;
+   * restarted it: left alone for this start. Not for good any more
+   * (EE_EAR_DEAD, 2026-11-24, kept every later start from moving it): a
+   * blocked ear can be freed (Lazare's gears put back, 2026-12-20). */
   moving = ee_get(EE_EAR_MOVING);
   if(moving != 0xFF && moving) {
-    dead |= moving;
-    ee_put(EE_EAR_DEAD, dead);
-    log_s("ears: restarted while driving "); log_dec(moving); log_line(", that ear is left alone");
+    ear_blocked = moving & 3;
+    log_s("ears: restarted while driving "); log_dec(moving); log_line(": left alone");
   }
-  if(moving != 0) ee_put(EE_EAR_MOVING, 0);
+  /* and 0 in RAM too: left at an erased EEPROM's 0xFF, mark_moving() found
+   * every bit already set and never wrote the mark, so the first restart a
+   * blocked ear caused went unrecorded and the next start drove it again
+   * (the emulator, 2026-12-20: two brown-outs where one was the design). */
+  if(moving != 0) { moving = 0; ee_put(EE_EAR_MOVING, 0); }
+  if(ee_get(EE_EAR_DEAD) != 0xFF) ee_put(EE_EAR_DEAD, 0xFF);
 }
 
 uint8_t ears_busy(void) { return ear[0].left || ear[1].left; }
 
 void ear_move(uint8_t e, int8_t holes)
 {
+  __data struct ear_s *x = &ear[e];
   if(!holes) return;
-  if(dead & (1 << e)) { log_s("ear "); log_dec(e); log_line(" left alone (it restarted the rabbit)"); return; }
+  log_s("ear "); log_dec(e);
+  if(ear_blocked & (1 << e)) { log_line(" blocked"); return; }
   mark_moving(moving | (uint8_t)(1 << e));
-  ear[e].left = holes;
-  ear[e].last_count = count(e);
-  ear[e].started = ear[e].start_tick = ticks();
-  log_s("ear "); log_dec(e); log_line(holes > 0 ? " fwd" : " back");
+  x->left = holes;
+  x->last_count = count(e);
+  x->started = x->push_at = ticks();
+  x->pushing = 1; x->pushed = 0;
+  x->level = sensor(e);
+  log_line(holes > 0 ? " fwd" : " back");
   drive(e, holes);
 }
 
@@ -101,13 +132,14 @@ static void next_move(void)
   uint8_t e;
   if(ears_busy()) return;
   for(e = 0; e < 2; e++) {
-    if(ear[e].want == 0xFF) continue;
-    if(ear[e].want != ear[e].pos && !(dead & (1 << e))) {
-      ear_move(e, (int8_t)((ear[e].want + EAR_HOLES - ear[e].pos) % EAR_HOLES));
-      ear[e].want = 0xFF;
+    __data struct ear_s *x = &ear[e];
+    uint8_t w = x->want;
+    if(w == 0xFF) continue;
+    x->want = 0xFF;
+    if(w != x->pos && !(ear_blocked & (1 << e))) {
+      ear_move(e, (int8_t)((w + EAR_HOLES - x->pos) % EAR_HOLES));
       return;                       /* the other one when this one is done */
     }
-    ear[e].want = 0xFF;
   }
 }
 
@@ -119,12 +151,13 @@ void ears_poll(void)
    * sensor can tell; once both have been still for a second, sd= says
    * where they are, as Violet's v1 did (the Terrier's lovers' ears). */
   for(e = 0; e < 2; e++) {
+    __data struct ear_s *x = &ear[e];
     uint16_t c;
-    if(ear[e].left) continue;
+    if(x->left) continue;
     c = count(e);
-    if(c != ear[e].last_count) {
-      ear[e].last_count = c;
-      if(++ear[e].pos == EAR_HOLES) ear[e].pos = 0;
+    if(c != x->last_count) {
+      x->last_count = c;
+      if(++x->pos == EAR_HOLES) x->pos = 0;
       by_hand = 1; hand_at = ticks();
     }
   }
@@ -133,24 +166,46 @@ void ears_poll(void)
     input_ears(ear[EAR_RIGHT].pos, ear[EAR_LEFT].pos);
   }
   for(e = 0; e < 2; e++) {
-    uint16_t c;
-    if(!ear[e].left) continue;
+    __data struct ear_s *x = &ear[e];
+    uint16_t c, now, d;
+    const __code char *why;
+    if(!x->left) continue;
+    now = ticks();
     c = count(e);
-    if(c != ear[e].last_count) {
-      ear[e].last_count = c;
-      ear[e].started = ticks();
-      if(ear[e].left > 0) { ear[e].left--; if(++ear[e].pos == EAR_HOLES) ear[e].pos = 0; }
-      else { ear[e].left++; ear[e].pos = ear[e].pos ? ear[e].pos - 1 : EAR_HOLES - 1; }
-      if(ear[e].left) continue;
-      drive(e, 0);
-      mark_moving(moving & (uint8_t)~(1 << e));
-      log_s("ear "); log_dec(e); log_s(" done at "); log_dec(ear[e].pos); log_s(" in ");
-      log_dec((uint16_t)(ticks() - ear[e].start_tick) * 11); log_line(" ms");
-    } else if((uint16_t)(ticks() - ear[e].started) > HOLE_TIMEOUT_TICKS) {
-      ear[e].left = 0;
-      drive(e, 0);
-      mark_moving(moving & (uint8_t)~(1 << e));
-      log_s("ear "); log_dec(e); log_line(" stalled, stopped");
+    if(x->pushing) {
+      d = now - x->push_at;
+      if(sensor(e) != x->level || c != x->last_count) {
+        /* it turns: on for good, the hole timeout from now */
+        x->pushing = 0;
+        x->started = now;
+        drive(e, x->left);
+      } else {
+        if(x->pushing == 1 && d >= PUSH_ON) {
+          drive(e, 0);
+          x->pushing = 2; x->push_at = now;
+          x->pushed += d;
+          if(x->pushed >= PUSH_BUDGET) { ear_blocked |= (uint8_t)(1 << e); why = " blocked"; goto stop; }
+        } else if(x->pushing == 2 && d >= PUSH_OFF) {
+          x->pushing = 1; x->push_at = now;
+          drive(e, x->left);
+        }
+        continue;
+      }
     }
+    if(c != x->last_count) {
+      x->last_count = c;
+      x->started = now;
+      if(x->left > 0) { x->left--; if(++x->pos == EAR_HOLES) x->pos = 0; }
+      else { x->left++; x->pos = x->pos ? x->pos - 1 : EAR_HOLES - 1; }
+      if(x->left) continue;
+      log_s("ear "); log_dec(e); log_s(" done at "); log_dec(x->pos); log_nl();
+      why = 0;
+    } else if((uint16_t)(now - x->started) > HOLE_TIMEOUT_TICKS) why = " stalled";
+    else continue;
+stop:
+    x->left = 0; x->pushing = 0;
+    drive(e, 0);
+    mark_moving(moving & (uint8_t)~(1 << e));
+    if(why) { log_s("ear "); log_dec(e); log_line(why); }
   }
 }

@@ -655,6 +655,39 @@ class PostQuantumEndToEnd(EndToEnd):
                 socket.create_connection(("127.0.0.1", self.tls_port))) as s:
             self.assertEqual(s.version(), "TLSv1.3")
 
+    def test_v3_commits_then_reveals(self):
+        """kx_commit (2026-12-20): our commitment comes before the rabbit's
+        nonce, and both nonces go into the key and the colours."""
+        port = self.http.server_port
+        rpriv, rpub = adoption.keypair()
+        ans = self._get(f"/vl/kx.jsp?m={MAC}&p={rpub.hex()}&v=3")
+        self.assertEqual(len(ans), 64 + mlkem.EK_LEN + 32)
+        wpub, ek, commit = bytes.fromhex(ans[:64].decode()), ans[64:64 + mlkem.EK_LEN], ans[-32:]
+        secret, ct = mlkem.encaps(ek)
+        # A v2 ciphertext does not finish a v3 exchange, and leaves it waiting.
+        self.assertEqual(_post(port, f"/vl/kx.jsp?m={MAC}&c=1", ct)[0], 409)
+        nr = bytes(range(32))
+        code, body = _post(port, f"/vl/kx.jsp?m={MAC}&c=3", ct + nr)
+        self.assertEqual((code, body[:2], len(body)), (200, b"ok", 34))
+        nw = body[2:]
+        self.assertEqual(adoption.commitment(nw), commit)
+        key, colors = adoption.derive_commit(rpriv, wpub, rpub, wpub, secret, ek, ct, nr, nw)
+        row = server.KEYS.get(MAC)
+        self.assertEqual((row["key"], row["colors"]), (key, colors))
+        self.assertNotEqual(key, adoption.derive_hybrid(rpriv, wpub, rpub, wpub, secret, ek, ct)[0])
+
+    def test_v3_the_firmwares_vector(self):
+        # firmware-arm/tests/vectors_kx_pq.py, cm_* (Le Terrier's
+        # test_naboot_commit_kx holds kx.derive_commit to the same inputs).
+        rpriv = bytes(range(100, 132))
+        wpriv = bytes((250 - 7 * i) & 0xff for i in range(32))
+        rpub, wpub = adoption.public_key(rpriv), adoption.public_key(wpriv)
+        ek, _ = mlkem.keygen(bytes(range(32)), bytes(range(32, 64)))
+        secret, ct = mlkem.encaps(ek, bytes(range(100, 132)))
+        nr, nw = bytes(range(100, 132)), bytes(range(10, 42))
+        self.assertEqual(adoption.derive_commit(wpriv, rpub, rpub, wpub, secret, ek, ct, nr, nw),
+                         adoption.derive_commit(rpriv, wpub, rpub, wpub, secret, ek, ct, nr, nw))
+
     def test_without_v2_the_answer_is_the_old_one(self):
         rpub = adoption.public_key(bytes.fromhex(EXCHANGES[0]["rpriv"]))
         self.assertEqual(len(self._get(f"/vl/kx.jsp?m={MAC}&p={rpub.hex()}")), 64)
