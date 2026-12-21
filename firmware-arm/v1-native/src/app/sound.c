@@ -101,9 +101,12 @@ void sound_end(uint8_t complete)
 uint8_t sound_poll(void)
 {
   if(!ready || ears_busy() || !net_idle()) return 0;
-  ready = 0;
   log_line("sound: playing");
+  /* ready stays set while it plays: oki_play() calls ears_poll() between
+   * bursts, and next_move() keeps the ears still only while sound_ready()
+   * (an ear started under the sound, v1-everyday-proof s5, 2026-12-21). */
   oki_play(PG_SND_DL, length - 16);
+  ready = 0;
   /* The same pages once more with E8, the opcode they were played with,
    * and with the loader's 52 (which misread on Lazare, 2026-11-30:
    * sc=B8BFB8BF0A69 for a file of B8BF). */
