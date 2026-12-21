@@ -1,0 +1,5 @@
+out/
+out-bench/
+build/
+sdkconfig
+sdkconfig.old

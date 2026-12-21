@@ -1354,6 +1354,19 @@ line timed. Read only: nothing is sent to the rabbit, the Pi does not power
 it. Our v1 runs firmware 1.4b (`v=14` in its polls, 2026-11-21); the
 emulator's dump is 2.0b.
 
+### A Nabaztag v1's Wi-Fi through an ESP32-C3 (the bridge on J3)
+
+`firmware-arm/v1-esp32/` (README there): an ESP32-C3 on J3 does the Wi-Fi,
+the PIC runs the native firmware built `LINK=esp`. `build.sh` builds it
+(`--bench HOST:PORT` for the bench image), `flash.sh` writes it by USB.
+Proofs: `firmware-arm/emulator/tools/v1-esp32-proof.sh` (the
+bridge's model), `firmware-arm/emulator/tools/v1-esp32-tty-proof.sh` (its
+`link.c` on a pseudo-terminal, the emulator's `--esp-tty` path), and with the
+board on USB `firmware-arm/emulator/tools/v1-esp32-bench.sh` (the real radio,
+the emulated PIC). The
+README's "On the bench" is the order to follow when the boards arrive,
+before the rabbit is opened.
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the
@@ -2483,6 +2496,7 @@ V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500
   minutes of Violet's wait program on 2.0b: 128 polls, one start, no
   reset. The dump has the watchdog and the brown-out reset off; what
   restarts that rabbit is not in the emulator.
+
 ### Naboot 1.2.1.8-space: 3,392 bytes back, no release yet (2026-12-15)
 
 `naboot-1.2.1.8-space` = 1.2.1.8 + tweetnacl_small_consts + small_mem +
