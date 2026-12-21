@@ -205,8 +205,8 @@ polls: same house); otherwise the owner accepts it on the rabbit's page,
 which also shows whether the session is up and can forget the bridge. The
 token lets `v1/<serial>/ring` in and `v1/<serial>/state` out, nothing
 else. The Terrier's name is the one the PIC connects to, kept in NVS. The
-bridge's page shows the session's state. The Terrier's side is
-`terrier/v4/v1push.py` (private repository).
+bridge's page shows the session's state. The Terrier's side is its
+v1push module (private repository).
 
 ## On the bench, before the rabbit is opened
 
