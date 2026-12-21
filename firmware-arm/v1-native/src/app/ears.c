@@ -54,8 +54,8 @@
 #define H_NONE      0           /* place unknown: look for the gap at the next chance */
 #define H_SEEK      1           /* turning, waiting for the gap */
 #define H_DONE      2           /* the places are the wheel's */
-#define H_STALLED   3           /* no hole in 3 s while looking: left alone until the next start */
-#define H_DEAD      4           /* it restarted the rabbit, or pushes never turned it: until the next start */
+#define H_STALLED   3           /* never turned (pushes) or no hole in 3 s while looking: left alone until the next start */
+#define H_DEAD      4           /* it restarted the rabbit: left alone until the next start */
 
 static uint8_t  pos[2];         /* holes from the top, 0-16 */
 static uint8_t  want[2];        /* where frame 11 asked it to be, 0xFF: nowhere */
@@ -302,7 +302,7 @@ void ears_poll(void)
         pushing = 2; push_at = ticks();
         pushed += c;
         if(pushed >= PUSH_BUDGET) {
-          ear_blocked |= e + 1; home[e] = H_DEAD; home_news = 1;
+          ear_blocked |= e + 1; home[e] = H_STALLED; home_news = 1;
           ear_stop();
           log_ear(e, " blocked\n");
         }

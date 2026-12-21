@@ -134,9 +134,14 @@ s2() {
 echo "== 2. an ear that never turns"
 run stall new 80 "--ears 3 5" --stall 0
 run stallb base 80 "--ears 3 5" --stall 0
+# One move, made of pushes (v1/native-lazare, 2026-12-20): the motor starts
+# once per push, up to the 1.9 s budget, then never again this start.
 N=$(grep -ac 'ear 0: motor forward' "$OUT/stall.log" || true); NB=$(grep -ac 'ear 0: motor forward' "$OUT/stallb.log" || true)
-echo "   ear 0's motor started $N time(s) in 80 s, before $NB; ear 1 ends on slot $(slot stall 1)"
-[ "$N" = 1 ] || fail "the stalled ear was driven $N times"
+AFTER=$(sed -n '/uart: ear 0 blocked/,$p' "$OUT/stall.log" | grep -ac 'ear 0: motor forward' || true)
+echo "   ear 0's motor started $N time(s) in 80 s (pushes of one move), $AFTER after it was found blocked, before $NB; ear 1 ends on slot $(slot stall 1)"
+need "$OUT/stall.log" 'uart: ear 0 blocked' "the stalled ear was not found blocked"
+[ "$AFTER" = 0 ] || fail "the stalled ear was driven again after it was found blocked"
+[ "$N" -le 20 ] || fail "the stalled ear was pushed $N times, more than one move's budget"
 [ "$(slot stall 1)" = 5 ] || fail "with ear 0 stalled, ear 1 did not end on slot 5"
 need "$OUT/stall.warren" '&eh=03' "the stalled ear is not reported (eh=03)"
 [ "$NB" -ge 3 ] || fail "control: the firmware before does not drive a stalled ear again and again"
