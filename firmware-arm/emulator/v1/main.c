@@ -216,6 +216,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--esp-tty") && i + 1 < argc) { esp_tty = argv[++i]; realtime = 1; }
     else if(!strcmp(argv[i], "--esp-wifi-at") && i + 1 < argc) esp_set("wifi-at", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-latency") && i + 1 < argc) esp_set("latency", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-ring-at") && i + 1 < argc) esp_set("ring-at", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-lose") && i + 1 < argc) esp_set("lose", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));

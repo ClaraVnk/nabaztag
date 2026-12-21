@@ -11,7 +11,11 @@
 #include <stdint.h>
 
 #define LINK_PAYLOAD        240             /* a payload's bytes */
-#define LINK_VERSION    1
+/* 2: the 'S' answer's ninth byte, the Terrier's ring (push.c). A PIC of
+ * version 1 reads the first eight and polls as before. */
+#define LINK_VERSION    2
+#define LINK_RUNG       1               /* the Terrier rang since the last 'S': poll now */
+#define LINK_LIVE       2               /* the session is up: polls may be rarer */
 
 /* 'R' answers with one of these (board.h ESP_*). */
 enum { LINK_OPEN, LINK_CONNECTING, LINK_EOF, LINK_FAILED, LINK_RESET, LINK_NO_WIFI };
@@ -30,6 +34,7 @@ struct link_host {
   void (*setup)(void);                                  /* open the set-up access point */
   void (*tx)(const uint8_t *p, unsigned n);             /* to the PIC */
   void (*log)(uint8_t c);                               /* a byte of the PIC's log */
+  int  (*ring)(void);                                   /* LINK_RUNG | LINK_LIVE; NULL: none */
 };
 
 struct link {

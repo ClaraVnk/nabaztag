@@ -45,12 +45,14 @@ static struct {
   uint16_t port80;
   uint8_t  sn[6];
   double   wifi_at, latency_ms, down_at, down_for;
+  double   ring_at;                     /* --esp-ring-at: the Terrier rings once then; <0 never */
+  int      live, rung;                  /* the session up (with --esp-ring-at), rings served */
   unsigned lose, corrupt, garble;       /* the Nth answer, the Nth command */
   unsigned answers, frames_in;
   int      fd, state;                   /* LINK_* of the connection */
   int      setup;
   unsigned opens, bytes_up, bytes_down, lost, corrupted, garbled;
-} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1,
+} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1, .ring_at = -1,
         .sn = { 0x00, 0x19, 0xdb, 0x00, 0xbe, 0xef } };
 
 static int tty = -1;                    /* --esp-tty: a real bridge */
@@ -70,7 +72,7 @@ static int  s_read(uint8_t *p, unsigned max, unsigned *n) { (void)p; (void)max; 
 static void s_none(void) {}
 static void s_tx(const uint8_t *p, unsigned n) { (void)p; (void)n; }
 static void s_log(uint8_t c) { board_uart_line(c); }
-static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log };
+static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL };
 
 static double now_s(void) { return (double)B.pic.cycles / CYCLES_HZ; }
 
@@ -151,8 +153,20 @@ static void h_tx(const uint8_t *p, unsigned n)
 
 static void h_log(uint8_t c) { board_uart_line(c); }
 
+/* The bridge's MQTT session (v1-esp32/main/push.c), modelled: up with the
+ * Wi-Fi when a ring is planned, and one ring at --esp-ring-at. */
+static int h_ring(void)
+{
+  int f = 0;
+  if(E.ring_at < 0 || h_wifi() != WIFI_UP) return 0;
+  if(!E.live) { E.live = 1; board_log("esp: the Terrier's session is up"); }
+  f = LINK_LIVE;
+  if(!E.rung && now_s() >= E.ring_at) { E.rung = 1; f |= LINK_RUNG; board_log("esp: the Terrier rings (%.1f s)", now_s()); }
+  return f;
+}
+
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log
+  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring
 };
 
 void esp_attach(const char *warren_host, uint16_t port80)
@@ -175,6 +189,7 @@ void esp_set(const char *what, double v)
   else if(!strcmp(what, "garble")) E.garble = (unsigned)v;
   else if(!strcmp(what, "down-at")) E.down_at = v;
   else if(!strcmp(what, "down-for")) E.down_for = v;
+  else if(!strcmp(what, "ring-at")) E.ring_at = v;
 }
 
 void esp_attach_tty(const char *path)

@@ -1,6 +1,6 @@
 # The hybrid signature's code (sig.c): TweetNaCl as the v2's firmware has
 # it, mldsa-native as the Karotz client's (verification only, ML-DSA-65).
-idf_component_register(SRCS "main.c" "link.c" "wifi.c" "conn.c" "portal.c" "ota.c" "sig.c"
+idf_component_register(SRCS "main.c" "link.c" "wifi.c" "conn.c" "portal.c" "ota.c" "sig.c" "push.c"
                             "../../upstream/tweetnacl/tweetnacl.c"
                             "../../vendor/mldsa-native/mldsa_native.c"
                        INCLUDE_DIRS "." "../../upstream/tweetnacl" "../../vendor/mldsa-native")
