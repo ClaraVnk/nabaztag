@@ -148,7 +148,10 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   set-up access point held the bridge. `tools/sign-bridge.py` makes the
   keys (`keys`), signs (`sign`) and checks (`verify`); the public halves
   are built in from `../keys/bridge_pubkey.h`, the private ones never enter
-  the repository. A USB cable still writes anything: the owner's, by hand.
+  the repository: they are secrets of the `release` environment and in Bao
+  (`apollo/nabaztag/v1-bridge-keys`). A release: bump `BRIDGE_VERSION` in
+  `main/bridge.h`, push the tag `v1-bridge-<version>`; the workflow
+  `release-v1-bridge` builds, signs and leaves a draft release. A USB cable still writes anything: the owner's, by hand.
 - **The page** shows the Wi-Fi's state, the line's counters and the PIC's
   log.
 
