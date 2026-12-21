@@ -410,7 +410,12 @@ static void handle_info(void)
     if(type == INFO_LINK) {
       uint16_t st = bap_rd(1);
       link_last = st;
-      linked = st == 1;
+      /* Connected is 1, and also 3 (another access point) and 5 (the access
+       * point back in range): the card re-associates by itself. Lazare,
+       * 2026-12-20: re-associated 48 s after its first poll, the card said 5,
+       * and the firmware, waiting for a 1, stayed at blue for good while the
+       * controller showed it associated. 2, 4 and 6 are down. */
+      linked = st == 1 || st == 3 || st == 5;
       log_s("card: link "); log_dec(st); log_line(linked ? " up" : " down");
     }
   }
