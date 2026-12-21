@@ -92,6 +92,7 @@ void conn_open(int want_tls, uint16_t port, const char *host)
   r.tls = want_tls || settings.tls;
   r.port = (settings.tls && port == 80) ? 443 : port;
   strlcpy(r.host, host, sizeof(r.host));
+  push_host(host);                      /* the Terrier the rabbit polls: its broker */
 #ifdef BENCH
   /* On the bench the rabbit is the emulator's, its server the bench's
    * warren, whatever name the PIC asked for (logged on the page). */

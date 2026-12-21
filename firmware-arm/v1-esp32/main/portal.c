@@ -54,16 +54,16 @@ static void html(httpd_req_t *req, const char *s)
 static esp_err_t page(httpd_req_t *req)
 {
   static const char *states[] = { "connecté", "connexion en cours", "en attente de réglage" };
-  char b[320];
+  char b[448];
   unsigned i, start = (log_head + sizeof(pic_log) - log_len) % sizeof(pic_log);
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_sendstr_chunk(req, "<!doctype html><meta name=viewport content='width=device-width'><title>Nabaztag</title>"
     "<style>body{font:16px sans-serif;max-width:34em;margin:1em auto;padding:0 1em}input{font:inherit;width:100%;margin:.2em 0 .8em}"
     "pre{background:#eee;color:#111;padding:.5em;overflow:auto}</style><h1>Nabaztag v1, le Wi-Fi</h1>");
   snprintf(b, sizeof(b), "<p>Wi-Fi : %s, %d dBm. Version " BRIDGE_VERSION ".<br>Numéro de série : %02x%02x%02x%02x%02x%02x.<br>"
-           "Ligne série : %u trames, %u CRC faux, %u répétées, %u abandonnées.</p>",
+           "Ligne série : %u trames, %u CRC faux, %u répétées, %u abandonnées.<br>Le Terrier en direct : %s.</p>",
            states[wifi_state()], wifi_rssi(), settings.sn[0], settings.sn[1], settings.sn[2], settings.sn[3], settings.sn[4], settings.sn[5],
-           pic_link.frames, pic_link.bad_crc, pic_link.repeats, pic_link.aborted);
+           pic_link.frames, pic_link.bad_crc, pic_link.repeats, pic_link.aborted, push_state());
   httpd_resp_sendstr_chunk(req, b);
   if(from_ap(req)) {
     httpd_resp_sendstr_chunk(req, "<form method=post action=/wifi><h2>Réseau</h2>Nom du réseau<input name=ssid maxlength=32 value=\"");

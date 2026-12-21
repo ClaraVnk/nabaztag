@@ -1370,7 +1370,8 @@ Proofs: `firmware-arm/emulator/tools/v1-esp32-proof.sh` (the
 bridge's model), `firmware-arm/emulator/tools/v1-esp32-tty-proof.sh` (its
 `link.c` on a pseudo-terminal, the emulator's `--esp-tty` path), and with the
 board on USB `firmware-arm/emulator/tools/v1-esp32-bench.sh` (the real radio,
-the emulated PIC). The
+the emulated PIC), `firmware-arm/emulator/tools/v1-ring-proof.sh` (the
+Terrier's ring over MQTT: a poll within a second of it). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 

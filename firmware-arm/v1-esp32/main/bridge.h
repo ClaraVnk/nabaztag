@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include "link.h"
 
-#define BRIDGE_VERSION  "0.2.0"
+#define BRIDGE_VERSION  "0.3.0"
 
 /* The two wires to the rabbit's J3 (README.md): not the chip's own UART0
  * pins, where the ROM prints at every start. */
@@ -54,6 +54,12 @@ bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const u
 
 /* ota.c: NULL when taken, else why not (for the page) */
 const char *ota_take(int (*rd)(void *ctx, char *buf, size_t n), void *ctx, int len);
+
+/* push.c: the Terrier's ring, an MQTT session beside the PIC's polls */
+void push_start(void);
+void push_host(const char *host);       /* the Terrier's name, as the PIC opens */
+int  push_flags(void);                  /* LINK_RUNG | LINK_LIVE, the ring cleared */
+const char *push_state(void);           /* for the page */
 
 /* main.c */
 extern struct link pic_link;
