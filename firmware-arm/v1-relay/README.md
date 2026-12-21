@@ -44,12 +44,22 @@ sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay
 sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
 ```
 
-`flash` writes `out/v1-relay-full.bin` if `sh build.sh` left one, else the
+`flash` writes the image `sh build.sh` leaves in out/ (a build output, not in git) if there is one, else the
 published release `v1-relay-0.1.0`, checked against its SHA-256 first. `wifi`
 goes as Improv Wi-Fi, so a name or a password with spaces arrives whole
 (the plain line stops at the first space). Then `status`, `tx DBM`,
 `forget`, `host NAME` the same way. Its USB talk is tested against the
 relay's own parser: `sh ../v1-c3/test-usb.sh`. The same script flashes the bridge for our own firmware (`flash reborn`, ../v1-c3/c3.sh).
+
+**Or from a phone**, as the Karotz and the tag (Clara, 2026-12-21): on its
+first start, and for ten minutes after a short press on BOOT, the relay
+opens `terrier-reglage-XXXX` instead of the rabbit's cell; join it, the
+page opens by itself (network, password, server, transmit power), and once
+the house is joined the rabbit's cell comes back. On that cell a phone
+reaches the page, DHCP and DNS, nothing else, not even the Terrier
+(`guard_setup`, tested in `test/guard_test.c`); the house's side never
+sees the page. Held 3 s, BOOT still forgets the rabbit. The LED blinks
+twice a second while the set-up cell is up.
 
 The cell is `terrier-XXXX` (the relay's MAC suffix). Point the rabbit at it
 from its setup page (RUNBOOK, "Setting up a Nabaztag v1's Wi-Fi"), open

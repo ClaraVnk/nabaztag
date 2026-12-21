@@ -112,6 +112,31 @@ int main(void)
     CHECK(!guard_packet(&g, b, 22), "route: a header longer than the packet is refused");
     CHECK(!guard_packet(&g, b, 10), "route: a runt is refused");
 
+    /* The set-up cell: a phone reaches the page, DHCP and DNS, nothing else. */
+    uint8_t phone[6] = { 0x02, 0, 0, 0, 0xAB, 0xCD };
+    guard_join(&g, rabbit);             /* the rabbit, bound and here */
+    guard_setup(&g, true);
+    CHECK(g.stations == 0, "setup: the cell changing name puts everyone off");
+    CHECK(guard_join(&g, phone) == GUARD_ACCEPT && !memcmp(g.bound, rabbit, 6),
+          "setup: a phone joins, and is not bound in the rabbit's place");
+    CHECK(guard_join(&g, other) == GUARD_REFUSE, "setup: one station at a time there too");
+    n = packet(b, 6, relay, 80, 0);
+    CHECK(guard_packet(&g, b, n), "setup: the relay's page");
+    n = packet(b, 6, terrier, 443, 0);
+    CHECK(!guard_packet(&g, b, n), "setup: not even the Terrier (an open cell is no way out)");
+    n = packet(b, 6, ip4(192, 168, 1, 1), 80, 0);
+    CHECK(!guard_packet(&g, b, n), "setup: no house LAN");
+    n = packet(b, 6, relay, 22, 0);
+    CHECK(!guard_packet(&g, b, n), "setup: the relay on another port is refused");
+    n = packet(b, 17, relay, 53, 0);
+    CHECK(guard_packet(&g, b, n), "setup: the relay's DNS (its captive answers)");
+    guard_setup(&g, false);
+    n = packet(b, 6, relay, 80, 0);
+    CHECK(!guard_packet(&g, b, n), "setup over: the page is gone from the rabbit's cell");
+    CHECK(guard_join(&g, phone) == GUARD_REFUSE, "setup over: the phone is refused on the rabbit's cell");
+    CHECK(guard_join(&g, rabbit) == GUARD_ACCEPT, "setup over: the bound rabbit comes back");
+    guard_leave(&g, rabbit);
+
     /* --- what the DNS answers -------------------------------------------- */
     char name[80];
     uint16_t qt;

@@ -67,6 +67,11 @@ guard_join_t guard_join(guard_t *g, const uint8_t mac[6])
         g->refused_joins++;
         return GUARD_REFUSE;
     }
+    if (g->setup) {                     /* a phone on the set-up cell: never bound */
+        g->stations = 1;
+        memcpy(g->present, mac, 6);
+        return GUARD_ACCEPT;
+    }
     if (g->has_bound) {
         if (memcmp(mac, g->bound, 6)) {
             g->refused_joins++;
@@ -101,6 +106,13 @@ void guard_unbind(guard_t *g)
     g->has_bound = false;
     memset(g->bound, 0, 6);
     g->pairing = true;
+}
+
+void guard_setup(guard_t *g, bool on)
+{
+    g->setup = on;
+    g->stations = 0;                    /* the cell changes name: everyone is off */
+    memset(g->present, 0, 6);
 }
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
@@ -138,8 +150,8 @@ bool guard_packet(guard_t *g, const uint8_t *ip, size_t len)
     uint32_t dst = addr_at(ip + 16);
     uint16_t dport = be16(ip + ihl + 2);
 
-    /* The relay itself: its DHCP and its DNS, nothing else (no page, no
-     * console on this side). DHCP's discover goes to the broadcast. */
+    /* The relay itself: its DHCP and its DNS, nothing else (its page only
+     * on the set-up cell, below). DHCP's discover goes to the broadcast. */
     if (proto == 17) {
         if (dport == 67 && (dst == g->relay_ip || dst == 0xFFFFFFFFu))
             return true;
@@ -149,6 +161,8 @@ bool guard_packet(guard_t *g, const uint8_t *ip, size_t len)
     }
     if (proto != 6)                     /* no ICMP, nothing but TCP and the two above */
         return drop(g);
+    if (g->setup)                       /* the set-up cell: the relay's page only */
+        return dst == g->relay_ip && dport == 80 ? true : drop(g);
     if (g->n_addrs == 0)
         return drop(g);
     bool port_ok = false;

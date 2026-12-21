@@ -8,16 +8,25 @@
  * soft-AP has no WEP (esp_wifi_types_generic.h: "Do not support AUTH_WEP
  * ... in soft-AP mode"), so the cell is open and the guard is what holds.
  *
- * Set up over USB, never over the air: Improv Wi-Fi on the serial line
- * (the protocol ESP Web Tools speaks from a browser), or plain lines typed
- * in a terminal ("wifi", "host", "forget", "status").
+ * Set up over USB: Improv Wi-Fi on the serial line (the protocol ESP Web
+ * Tools speaks from a browser), or plain lines typed in a terminal ("wifi",
+ * "host", "forget", "status"). Or from a phone, as the Karotz and the tag
+ * do (Clara, 2026-12-21: "pourquoi en mode violet tu n'as pas mis aussi le
+ * hotspot"): a cell of its own, terrier-reglage-XXXX, up on the first start
+ * and for ten minutes after a short press on BOOT, never otherwise; its
+ * page sets the house network, and nothing on it reaches further than the
+ * relay (guard_setup).
  */
+#include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_event.h"
+#include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -43,6 +52,7 @@
 #define LED_GPIO  8         /* the SuperMini's blue LED, lit low */
 #define BOOT_GPIO 9         /* its BOOT button: held 3 s, the rabbit is forgotten */
 #define PAIR_WINDOW_MS (10 * 60 * 1000)
+#define SETUP_WINDOW_MS (10 * 60 * 1000)
 
 static guard_t s_guard;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -52,6 +62,10 @@ static char s_ssid[33], s_pass[65], s_host[GUARD_NAME_LEN] = DEFAULT_HOST, s_cel
 static volatile bool s_sta_up;
 static int8_t s_tx_dbm = 20;           /* "tx N": lower when fed by the rabbit (README) */
 static TickType_t s_pair_until;
+static volatile bool s_setup;          /* the set-up cell is up instead of the rabbit's */
+static TickType_t s_setup_until;       /* 0: until a house network is set (first start) */
+static char s_setup_cell[33];
+static uint32_t s_ap_ip;
 
 /* --- the rules, under the lock (the hook runs in lwIP's thread) ----------- */
 
@@ -192,6 +206,7 @@ static void start_wifi(void)
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(s_cell, sizeof s_cell, "terrier-%02x%02x", mac[4], mac[5]);
+    snprintf(s_setup_cell, sizeof s_setup_cell, "terrier-reglage-%02x%02x", mac[4], mac[5]);
     wifi_config_t ap = { 0 };
     strcpy((char *)ap.ap.ssid, s_cell);
     ap.ap.ssid_len = strlen(s_cell);
@@ -204,6 +219,7 @@ static void start_wifi(void)
     /* Its DHCP gives the relay as the only DNS (dns task below). */
     esp_netif_ip_info_t ipi;
     esp_netif_get_ip_info(s_ap, &ipi);
+    s_ap_ip = ipi.ip.addr;
     esp_netif_dns_info_t dns = { .ip.u_addr.ip4.addr = ipi.ip.addr, .ip.type = ESP_IPADDR_TYPE_V4 };
     esp_netif_dhcps_stop(s_ap);
     esp_netif_set_dns_info(s_ap, ESP_NETIF_DNS_MAIN, &dns);
@@ -277,6 +293,11 @@ static void dns_task(void *arg)
         k = ok ? s_guard.n_addrs : 0;
         memcpy(addrs, s_guard.addrs, sizeof addrs);
         taskEXIT_CRITICAL(&s_mux);
+        if (s_setup) {                          /* every name is the relay: the phone's sheet opens */
+            ok = true;
+            addrs[0] = s_ap_ip;
+            k = 1;
+        }
         if (ok && qt != 1)
             k = -1;                             /* AAAA and others: no record, no error */
         else if (ok && k == 0)
@@ -285,6 +306,190 @@ static void dns_task(void *arg)
         if (l)
             sendto(s, a, l, 0, (struct sockaddr *)&from, fl);
     }
+}
+
+/* --- the set-up cell and its page ---------------------------------------- */
+
+static void setup_cell(bool on, uint32_t ms)
+{
+    wifi_config_t ap = { 0 };
+    const char *name = on ? s_setup_cell : s_cell;
+    esp_wifi_deauth_sta(0);
+    taskENTER_CRITICAL(&s_mux);
+    guard_setup(&s_guard, on);
+    taskEXIT_CRITICAL(&s_mux);
+    s_setup = on;
+    s_setup_until = on && ms ? xTaskGetTickCount() + pdMS_TO_TICKS(ms) : 0;
+    esp_wifi_get_config(WIFI_IF_AP, &ap);
+    memset(ap.ap.ssid, 0, sizeof ap.ap.ssid);
+    strcpy((char *)ap.ap.ssid, name);
+    ap.ap.ssid_len = strlen(name);
+    esp_wifi_set_config(WIFI_IF_AP, &ap);
+    printf("%s\n", on ? "set-up cell up: join it from a phone" : "set-up cell closed: the rabbit's cell is back");
+    ESP_LOGI(TAG, "cell now %s", name);
+}
+
+/* Only on the relay's own cell while the set-up cell is up: the house's
+ * network never sees the page (httpd listens on every interface). */
+static bool from_setup(httpd_req_t *req)
+{
+    struct sockaddr_in6 a;
+    socklen_t n = sizeof a;
+    if (!s_setup || getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&a, &n))
+        return false;
+    if (a.sin6_family == AF_INET)
+        return ((struct sockaddr_in *)&a)->sin_addr.s_addr == s_ap_ip;
+    return a.sin6_addr.un.u32_addr[3] == s_ap_ip;
+}
+
+static void html(httpd_req_t *req, const char *v)
+{
+    for (; *v; v++) {
+        if (*v == '<') httpd_resp_sendstr_chunk(req, "&lt;");
+        else if (*v == '&') httpd_resp_sendstr_chunk(req, "&amp;");
+        else if (*v == '"') httpd_resp_sendstr_chunk(req, "&quot;");
+        else { char c[2] = { *v, 0 }; httpd_resp_sendstr_chunk(req, c); }
+    }
+}
+
+static esp_err_t page(httpd_req_t *req)
+{
+    char b[200];
+    if (!from_setup(req))
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_sendstr_chunk(req, "<!doctype html><meta name=viewport content='width=device-width'><title>Relais Nabaztag</title>"
+        "<style>body{font:16px sans-serif;max-width:34em;margin:1em auto;padding:0 1em}input{font:inherit;width:100%;margin:.2em 0 .8em}</style>"
+        "<h1>Relais Wi-Fi du Nabaztag v1</h1>");
+    snprintf(b, sizeof b, "<p>Version " RELAY_VERSION ". Réseau de la maison : %s. Lapin : %s.</p>",
+             s_sta_up ? "connecté" : (s_ssid[0] ? "pas joint" : "pas encore réglé"),
+             s_guard.has_bound ? "associé" : "pas encore venu");
+    httpd_resp_sendstr_chunk(req, b);
+    httpd_resp_sendstr_chunk(req, "<form method=post action=/wifi>Nom du réseau de la maison<input name=ssid maxlength=32 value=\"");
+    html(req, s_ssid);
+    httpd_resp_sendstr_chunk(req, "\">Mot de passe (vide : inchangé)<input name=pass type=password maxlength=64>"
+        "Serveur (vide : inchangé)<input name=host maxlength=63 placeholder=\"");
+    html(req, s_host);
+    snprintf(b, sizeof b, "\">Puissance d'émission, 2 à 20 dBm<input name=tx type=number min=2 max=20 value=%d>"
+             "<p><button>Enregistrer</button></form>", s_tx_dbm);
+    httpd_resp_sendstr_chunk(req, b);
+    httpd_resp_sendstr_chunk(req, "<p>Ensuite, le relais rejoint la maison et ce réseau de réglage disparaît. "
+        "Le lapin se règle sur le réseau ouvert « ");
+    html(req, s_cell);
+    httpd_resp_sendstr_chunk(req, " ».</p>");
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+/* name=value out of a form's body, decoded into out (portal.c's, v1-esp32). */
+static bool field(const char *body, const char *name, char *out, size_t max)
+{
+    size_t nl = strlen(name), n = 0;
+    const char *p = body;
+    while (p && *p) {
+        if (!strncmp(p, name, nl) && p[nl] == '=') {
+            for (p += nl + 1; *p && *p != '&' && n + 1 < max; p++) {
+                if (*p == '+') out[n++] = ' ';
+                else if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+                    char h[3] = { p[1], p[2], 0 };
+                    out[n++] = (char)strtol(h, NULL, 16);
+                    p += 2;
+                } else out[n++] = *p;
+            }
+            out[n] = 0;
+            return true;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+    out[0] = 0;
+    return false;
+}
+
+static void set_wifi(const char *ssid, const char *pass);
+static bool wait_house(int seconds);
+
+static void after_setup(void *arg)
+{
+    bool restart = (bool)(intptr_t)arg;
+    vTaskDelay(pdMS_TO_TICKS(1500));            /* the answer reaches the phone first */
+    if (restart)
+        esp_restart();                          /* a new Terrier: resolved afresh */
+    if (wait_house(30))
+        setup_cell(false, 0);                   /* joined: the rabbit's cell is back */
+    vTaskDelete(NULL);
+}
+
+static esp_err_t post_wifi(httpd_req_t *req)
+{
+    char body[512], ssid[33], pass[65], host[GUARD_NAME_LEN], v[8];
+    int n;
+    if (!from_setup(req))
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
+    n = httpd_req_recv(req, body, sizeof body - 1);
+    if (n <= 0)
+        return ESP_FAIL;
+    body[n] = 0;
+    field(body, "ssid", ssid, sizeof ssid);
+    field(body, "pass", pass, sizeof pass);
+    bool new_host = field(body, "host", host, sizeof host) && host[0] && strcmp(host, s_host);
+    if (field(body, "tx", v, sizeof v)) {
+        int tx = atoi(v);
+        if (tx >= 2 && tx <= 20) {
+            s_tx_dbm = (int8_t)tx;
+            esp_wifi_set_max_tx_power((int8_t)(tx * 4));
+            nvs_handle_t h;
+            if (nvs_open("relay", NVS_READWRITE, &h) == ESP_OK) {
+                nvs_set_i8(h, "tx", s_tx_dbm);
+                nvs_commit(h);
+                nvs_close(h);
+            }
+        }
+    }
+    if (new_host) {
+        snprintf(s_host, sizeof s_host, "%s", host);
+        save_str("host", s_host);
+    }
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    if (new_host) {
+        httpd_resp_sendstr(req, "Enregistré. Le relais redémarre.");
+    } else if (ssid[0]) {
+        httpd_resp_sendstr(req, "Enregistré. Le relais rejoint la maison ; ce réseau de réglage disparaît quand c'est fait.");
+    } else {
+        return httpd_resp_sendstr(req, "Enregistré.");
+    }
+    if (ssid[0] && !pass[0] && !strcmp(ssid, s_ssid))
+        snprintf(pass, sizeof pass, "%s", s_pass);   /* same network, password unchanged */
+    if (ssid[0])
+        set_wifi(ssid, pass);
+    xTaskCreate(after_setup, "after", 3072, (void *)(intptr_t)new_host, 4, NULL);
+    return ESP_OK;
+}
+
+/* Anything else a phone asks for when it joins ("is this the internet?"):
+ * sent to the page, which opens the set-up sheet. */
+static esp_err_t elsewhere(httpd_req_t *req, httpd_err_code_t err)
+{
+    (void)err;
+    if (!from_setup(req))
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "");
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/");
+    return httpd_resp_send(req, NULL, 0);
+}
+
+static void page_start(void)
+{
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    httpd_handle_t srv;
+    static const httpd_uri_t get = { .uri = "/", .method = HTTP_GET, .handler = page };
+    static const httpd_uri_t wifi = { .uri = "/wifi", .method = HTTP_POST, .handler = post_wifi };
+    cfg.stack_size = 6144;
+    cfg.lru_purge_enable = true;
+    if (httpd_start(&srv, &cfg) != ESP_OK)
+        return;
+    httpd_register_uri_handler(srv, &get);
+    httpd_register_uri_handler(srv, &wifi);
+    httpd_register_err_handler(srv, HTTPD_404_NOT_FOUND, elsewhere);
 }
 
 /* --- setup over USB: Improv Wi-Fi, and plain lines ------------------------ */
@@ -509,10 +714,20 @@ static void panel_task(void *arg)
             on = true;
         else
             on = (t % 10) == 0;
-        gpio_set_level(LED_GPIO, on ? 0 : 1);
-        held = gpio_get_level(BOOT_GPIO) == 0 ? held + 1 : 0;
-        if (held == 30)                          /* 3 s */
+        /* Set-up cell: two quick blinks a second. */
+        if (s_setup)
+            on = (t % 10) == 0 || (t % 10) == 2;
+        bool down = gpio_get_level(BOOT_GPIO) == 0;
+        if (!down && held >= 1 && held < 15)     /* a short press, released: the set-up cell */
+            setup_cell(true, SETUP_WINDOW_MS);
+        held = down ? held + 1 : 0;
+        if (held == 30)                          /* held 3 s: the rabbit is forgotten */
             forget();
+        if (s_setup && s_setup_until && xTaskGetTickCount() > s_setup_until)
+            setup_cell(false, 0);                /* ten minutes, unused or done */
+        if (s_setup && !s_setup_until && s_sta_up)
+            setup_cell(false, 0);                /* first start, set over USB meanwhile */
+        gpio_set_level(LED_GPIO, on ? 0 : 1);
         t++;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -529,6 +744,9 @@ void app_main(void)
     xTaskCreate(usb_task, "usb", 4096, NULL, 5, NULL);
     xTaskCreate(dns_task, "dns", 4096, NULL, 5, NULL);
     xTaskCreate(resolve_task, "resolve", 4096, NULL, 4, NULL);
-    xTaskCreate(panel_task, "panel", 2048, NULL, 3, NULL);
+    page_start();
+    if (!s_ssid[0])
+        setup_cell(true, 0);                    /* first start: until it is set */
+    xTaskCreate(panel_task, "panel", 3072, NULL, 3, NULL);
     status_line();
 }

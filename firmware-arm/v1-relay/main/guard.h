@@ -33,6 +33,7 @@ typedef struct {
     int      n_names;
     uint32_t addrs[GUARD_MAX_ADDRS];   /* the names' addresses, as resolved */
     int      n_addrs;
+    bool     setup;             /* the set-up cell (terrier-reglage-XXXX) is up instead */
     uint32_t dropped;           /* packets refused, for the status line */
     uint32_t refused_joins;
 } guard_t;
@@ -47,6 +48,12 @@ void guard_note_addr(guard_t *g, uint32_t addr);
 guard_join_t guard_join(guard_t *g, const uint8_t mac[6]);
 void guard_leave(guard_t *g, const uint8_t mac[6]);
 void guard_unbind(guard_t *g);   /* the button: forget, open the window */
+
+/* The set-up cell (Clara, 2026-12-21: "le hotspot", as the Karotz and the
+ * tag have): while it is up, one station at a time, never bound, which
+ * reaches the relay's page, DHCP and DNS and nothing else -- not even the
+ * Terrier: the cell is open, so it must not be a way out. */
+void guard_setup(guard_t *g, bool on);
 
 /* One IPv4 packet that arrived from the rabbit's cell: true to forward. */
 bool guard_packet(guard_t *g, const uint8_t *ip, size_t len);
