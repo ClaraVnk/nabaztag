@@ -5,11 +5,12 @@
  *   nabv1 [--hex nabaztag.hex] [--flash v1.flash] [--seconds N]
  *         [--mac 0019db00beef] [--warren host] [--port80 port] [--ssid name] [--trace-pins] [--trace-bus]
  *         [--trace-net] [--hot] [--hand EAR SLOTS AT_SECONDS]...
- *         [--press AT_SECONDS HOLD_SECONDS]... [--stall EAR]
+ *         [--press AT_SECONDS HOLD_SECONDS]... [--stall EAR] [--brownout MS]
  *         [--slider 0|1|2] [--slider-at SECONDS 0|1|2]...
- *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS]
+ *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS] [--link-back N]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
- *         [--trace-oki]
+ *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
+ *         [--mssp-strict] [--slider-live] [--realtime]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -21,11 +22,20 @@
  * code does when the server or the access point goes away (2026-11-24):
  * --server-vanish, the server dies without a FIN; --server-close, it closes
  * cleanly; --link-down, the access point is gone for SECONDS (0: for good);
+ * --link-back N, the LinkStatus reported when it comes back (1, or 5 as
+ * Lazare's card did, 2026-12-20);
  * --dns-mute, no DNS answer until that second (0: never).
+ *
+ * --brownout MS: a --stall ear's motor driven for MS milliseconds pulls the
+ * supply down, and a firmware with brown-out reset on (CONFIG2L BOREN, the
+ * 1.4b's 0A; the 2.0b has it off) restarts. Lazare, 2026-12-20: its dead
+ * right ear did not move, and the rabbit restarted at every homing the
+ * Terrier sent, every ten seconds; the emulator, without this, polled on.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "board.h"
 #include "prism.h"
@@ -40,6 +50,8 @@ void ears_init(int pos0, int pos1);
 void ears_poll(void);
 void ears_hand(int ear, int n, uint64_t at_ms);
 void ears_stall(int ear);
+uint64_t ears_stalled_ms(void);
+void ears_reset(void);
 
 static uint32_t hot[PIC_FLASH_SIZE / 2];
 
@@ -49,6 +61,7 @@ static int presses;
 
 static double vanish_at = -1, close_at = -1, dns_mute_until = -1;
 static int dns_muted;
+static uint64_t brownout_ms;
 static const char *pic_flash_path;
 
 /* A reset that is not a power-on: the watchdog's or the RESET instruction's.
@@ -84,9 +97,22 @@ static void pic_flash_save(void)
  * Lazare showed (00 in every position at rest) and Violet's 1.4b implies
  * (it reads the switch only after the chip's power-up). --slider POS sets
  * the position from the start (1 by default), --slider-at SECONDS POS moves
- * it; the readings are Violet's three bands (ADRESH < 0x40, < 0xC0, else). */
-static const uint16_t slider_adc[3] = { 0x10 << 2, 0x80 << 2, 0xF0 << 2 };
+ * it; the readings are Violet's three bands (0x5A4C: ADRESH < 0x40 silent,
+ * < 0xC0 loud, else normal -- normal and loud were the other way round here
+ * until 2026-11-30, as in the native firmware). */
+static const uint16_t slider_adc[3] = { 0x10 << 2, 0xF0 << 2, 0x80 << 2 };
 static int slider = 1, slider_moves;
+/* --slider-live: AN0 reads the slider whatever register 31 says. Violet's
+ * programs read it at rest (BUT3 in @vol, an interrupt on its change) and
+ * set the master volume from it: with the divider dead at rest every
+ * Violet program plays at volume 0 here (63 <- 0F, 45 <- 00), which the
+ * rabbits Violet sold did not (2026-12-01). */
+static int slider_live;
+/* --realtime: never faster than the wall clock. A server that times what it
+ * sends (the Terrier holds a v1 while a sound plays, nabv1._busy) counts in
+ * its own seconds; the emulator runs several times faster, and a hold of
+ * 30 s lasted a dozen polls (2026-12-01). */
+static int realtime;
 static struct { uint64_t at; int pos; } slider_move[4];
 
 static void sound_poll(void)
@@ -98,7 +124,7 @@ static void sound_poll(void)
       board_log("sound switch: moved to %d", slider);
       slider_move[i].at = 0;
     }
-  uint16_t want = B.oki_power ? slider_adc[slider] : 0;
+  uint16_t want = (B.oki_power || slider_live) ? slider_adc[slider] : 0;
   if(B.adc[0] != want) B.adc[0] = want;
 }
 
@@ -181,6 +207,7 @@ int main(int argc, char **argv)
       i += 2;
     }
     else if(!strcmp(argv[i], "--stall") && i + 1 < argc) ears_stall(atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--brownout") && i + 1 < argc) brownout_ms = strtoull(argv[++i], NULL, 10);
     else if(!strcmp(argv[i], "--mac") && i + 1 < argc) {
       unsigned v[6];
       if(sscanf(argv[++i], "%2x%2x%2x%2x%2x%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
@@ -190,6 +217,12 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--trace-net")) { net_trace = 1; gw_set_trace(1); }
     else if(!strcmp(argv[i], "--trace-flash")) B.trace_flash = 1;
     else if(!strcmp(argv[i], "--trace-oki")) B.trace_oki = 1;
+    else if(!strcmp(argv[i], "--trace-oki-time")) B.trace_oki_time = 1;
+    else if(!strcmp(argv[i], "--trace-clocks")) B.trace_clocks = 1;
+    else if(!strcmp(argv[i], "--mssp-strict")) B.mssp_strict = 1;
+    else if(!strcmp(argv[i], "--slider-live")) slider_live = 1;
+    else if(!strcmp(argv[i], "--realtime")) realtime = 1;
+    else if(!strcmp(argv[i], "--oki-fifo") && i + 1 < argc) spi_oki_fifo((unsigned)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--pic-flash") && i + 1 < argc) pic_flash_path = argv[++i];
     else if(!strcmp(argv[i], "--pic") && i + 1 < argc) {
       const char *d = argv[++i];
@@ -200,6 +233,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--server-vanish") && i + 1 < argc) vanish_at = atof(argv[++i]);
     else if(!strcmp(argv[i], "--server-close") && i + 1 < argc) close_at = atof(argv[++i]);
     else if(!strcmp(argv[i], "--link-down") && i + 2 < argc) { prism_link_down((uint64_t)(atof(argv[i+1]) * 1000), (uint64_t)atof(argv[i+2])); i += 2; }
+    else if(!strcmp(argv[i], "--link-back") && i + 1 < argc) prism_link_back_status((uint16_t)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--dns-mute") && i + 1 < argc) { dns_mute_until = atof(argv[++i]); dns_muted = 1; gw_set_dns_mute(1); }
     else if(!strcmp(argv[i], "--vm-audit") && i + 2 < argc) {
       B.pic.audit_on = 1;
@@ -221,6 +255,8 @@ int main(int argc, char **argv)
   ears_init(3, 3);
   gw_init(warren);
   uint64_t end = (uint64_t)(seconds * (double)CYCLES_HZ);
+  struct timespec rt0;
+  clock_gettime(CLOCK_MONOTONIC, &rt0);
   /* The watchdog (DS39612: a 4 ms nominal period times the CONFIG2H
    * postscaler). The 1.4b firmware of Clara's rabbit has it on in its
    * configuration (CONFIG2H 0F: 1:128, ~512 ms), the 2.0b dump off (1E):
@@ -237,11 +273,24 @@ int main(int argc, char **argv)
                 (unsigned long long)(wdt_period * 1000 / CYCLES_HZ), B.pic.pc, ++wdt_resets);
       soft_reset();
     }
+    if(brownout_ms && (B.pic.config[2] & 2) && ears_stalled_ms() >= brownout_ms) {
+      board_log("brown-out: a stalled ear's motor on for %llu ms, at pc %05X: reset #%u",
+                (unsigned long long)ears_stalled_ms(), B.pic.pc, ++B.pic.resets);
+      soft_reset();
+      ears_reset();         /* the ports are inputs again: the motors stop */
+    }
     if(B.pic.reset_req) {
       board_log("reset: RESET instruction at pc %05X: reset #%u", B.pic.pc - 2, ++B.pic.resets);
       soft_reset();
     }
     if((B.pic.cycles & 0x3FF) < 2) {
+      if(realtime) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double wall = (double)(now.tv_sec - rt0.tv_sec) + (double)(now.tv_nsec - rt0.tv_nsec) / 1e9;
+        double ahead = (double)B.pic.cycles / CYCLES_HZ - wall;
+        if(ahead > 0.002) { struct timespec d = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) }; nanosleep(&d, NULL); }
+      }
       prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll();
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }
@@ -256,6 +305,10 @@ int main(int argc, char **argv)
               B.pic.audit_stores ? B.pic.audit_min : 0, B.pic.audit_stores ? B.pic.audit_max : 0,
               B.pic.audit_escapes);
   if(want_hot) report_hot();
+  spi_oki_report();
+  if(B.mssp_strict || B.trace_clocks)
+    board_log("spi: %lu bytes sent, %lu of them with the last byte unread (BF still set)%s", B.spi_bytes, B.spi_stale,
+              B.mssp_strict ? ", strict BF" : "");
   if(B.flash_erases || B.flash_writes)
     board_log("pic flash: %u rows erased, %u blocks of %u written", B.flash_erases, B.flash_writes, B.pic.write_block);
   pic_flash_save();

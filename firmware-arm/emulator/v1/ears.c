@@ -45,6 +45,23 @@ void ears_stall(int ear)
 {
   stalled[ear & 1] = 1;
 }
+
+/* A reset: every port an input, so both motors stop. */
+void ears_reset(void)
+{
+  for(int e = 0; e < 2; e++) { ears[e].dir = 0; ears[e].moved_us = 0; }
+}
+
+/* How long a stalled ear's motor has been driven, in ms (0: none is). The
+ * stall current is what pulls the supply under the brown-out threshold. */
+uint64_t ears_stalled_ms(void)
+{
+  uint64_t ms = 0;
+  for(int e = 0; e < 2; e++)
+    if(stalled[e] && ears[e].dir && (uint64_t)(ears[e].moved_us / 1000) > ms)
+      ms = (uint64_t)(ears[e].moved_us / 1000);
+  return ms;
+}
 static uint64_t last_cycles;
 
 /* Sensor level at a phase, and which slot it is in. */
