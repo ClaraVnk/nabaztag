@@ -1077,7 +1077,14 @@ repository's root on the dev VM, one heavy job at a time:
    later) reports `lapinlibre <version>`, and without this line the rabbit's
    page and the admin table call the rabbit "LapinLibre". That file is in the
    core: it goes out with the next grouped core deploy.
-7. The update from the rabbit's page (Karotz client 0.1.17 and later):
+7. The update from the rabbit's page (Karotz client 0.1.17 and later).
+   **By the CI** (since 1.0.3, 2026-12-21): attach the image and its
+   `.sha256` to a draft release `terrier-os-<version>`, then run
+   `release-terrier-os` by hand with the version (`gh workflow run
+   release-terrier-os.yml -R ClaraVnk/nabaztag -f version=<version>`). It
+   makes the package with the keys of the `release` environment, checks it
+   (`--check`, `--verify-img`) and attaches `terrier-os-<version>.ota.tar`
+   to the draft. **By hand**, as before:
    `python3 karotz/lapinlibre/make-ota.py out/terrier-os-<version>.img.xz out --priv ~/.nabaztag/karotz_signing_key.bin --mldsa-key <karotz ML-DSA PEM>`
    makes `terrier-os-<version>.ota.tar`, its manifest signed with the Karotz
    client key and, in `manifest.mldsa`, with its ML-DSA-65 key (OpenBao
