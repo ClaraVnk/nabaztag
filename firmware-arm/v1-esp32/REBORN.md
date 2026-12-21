@@ -28,7 +28,7 @@ The goal is parity with a Nabaztag:tag under Naboot and with a Karotz:
 
 ## 1. Adoption: the Karotz's exchange, done by the bridge
 
-`main/kx.c`. When the PIC opens its first connection to its server and the
+main/kx.c (the step 1 PR). When the PIC opens its first connection to its server and the
 bridge holds no key for the rabbit's serial number:
 
     GET /vl/kx.jsp?m=<mac>&p=<X25519 public, 64 hex>&hw=v1reborn&e=<ML-KEM-768 key, 2368 hex>
@@ -91,7 +91,7 @@ colours.
 
 ## 3. The session: TLS 1.3 on the key
 
-`main/psk.c`, `main/conn.c`. Every connection the PIC opens to its server
+main/psk.c and `main/conn.c`. Every connection the PIC opens to its server
 (port 80: the poll `/vl/<lang>/p3.jsp`, a sound `/vl/v1/snd`, its own image
 `/vl/v1/fw`) is made by the bridge to the Terrier's TLS port (5223) instead:
 
@@ -176,7 +176,7 @@ Not covered:
 ## Steps
 
 1. **The exchange, the key in NVS, the session** in the bridge: proven in
-   QEMU by `../emulator/tools/v1-reborn-kx-proof.sh` (docs/RUNBOOK.md).
+   QEMU by the emulator's tools/v1-reborn-kx-proof.sh (docs/RUNBOOK.md).
    Not on an ESP32, not against the Terrier.
 2. The colours: `S` version 2, the PIC's LEDs, the state request.
 3. The Terrier's core (section 4), then a bridge release.
