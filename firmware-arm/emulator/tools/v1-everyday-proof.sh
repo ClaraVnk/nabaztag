@@ -168,7 +168,13 @@ start() { grep -a 'ear 0: motor forward' "$OUT/$1.log" | sed -n "$2p" | ms; }
 for f in new base; do
   run "cut0-$f" $f 20 "--ears 3 5"
   C1=$(python3 -c "print(($(start "cut0-$f" 1) + 300) / 1000)")
-  C2=$(python3 -c "print($C1 + 25)")
+  if [ "$f" = base ]; then
+    # the witness: cut again under its second move, as it needs two (below)
+    run "cut1-$f" $f 30 "--ears 3 5" --power-cut "$C1"
+    C2=$(python3 -c "print(($(start "cut1-$f" 2) + 250) / 1000)")
+  else
+    C2=$(python3 -c "print($C1 + 25)")
+  fi
   run "cut-$f" $f 100 "--ears 3 5" --power-cut "$C1" --power-cut "$C2"
   echo "   $f: cuts at $C1 and $C2 s; $(grep -a 'uart: ear.*\(restart\|left alone\)' "$OUT/cut-$f.log" | sed -E 's/.*uart: //' | tr '\n' ';') ear 0 ends on slot $(slot "cut-$f" 0)"
 done
