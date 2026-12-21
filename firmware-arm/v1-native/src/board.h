@@ -206,10 +206,11 @@ void    ears_poll(void);
 void    ear_move(uint8_t ear, int8_t holes);
 void    ears_goto(uint8_t left, uint8_t right);  /* frame 11: each ear to a place, 0-16 holes */
 /* EEPROM 0x7A: the ear being driven (bit 0 ear 0, bit 1 ear 1), set before
- * the motor starts and cleared when it stops; 0x7B: the ears found to have
- * restarted the rabbit (a set bit at the start), never driven again until
- * the next ICSP write erases the EEPROM. Lazare's right ear restarts it
- * (2026-11-24): with frame 11 in every answer it would have looped. */
+ * the motor starts and cleared when it stops: set at a start, that ear
+ * restarted the rabbit and is left alone until the next start. 0x7B kept
+ * such an ear for good until 2026-12-20 (Lazare's gears put back): erased
+ * at the start now. */
+extern uint8_t ear_blocked;             /* ears.c: a bit per ear left alone this start (eb=) */
 #define EE_EAR_MOVING   0x7A
 #define EE_EAR_DEAD     0x7B
 /* frame 12 (main.c): the five LEDs (bit 0 R, 1 G, 2 B; top first) for
@@ -242,7 +243,7 @@ void     leds_rest(uint8_t c);
 uint8_t  input_volume_raw(void);
 #define EAR_HOLES   17
 /* Ear 0 counts on T0CKI, ear 1 on T13CKI; which is the left one is still to
- * be confirmed on Lazare (its right ear's motor is dead, 2026-11-24): the
+ * be confirmed on Lazare (its right ear blocked, its gears, 2026-11-24 to 2026-12-20): the
  * one that stalls is the right one. */
 #define EAR_RIGHT   0
 #define EAR_LEFT    1

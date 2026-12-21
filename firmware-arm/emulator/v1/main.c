@@ -10,7 +10,7 @@
  *         [--server-vanish AT] [--server-close AT] [--link-down AT SECONDS] [--link-back N]
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
- *         [--mssp-strict] [--slider-live] [--realtime]
+ *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS]
  *
  * --pic 6525 is Lazare's PIC18LF6525 (48 KB, 8-byte write blocks; the
  * default is the 2.0b board's PIC18F6627, 96 KB, 64-byte rows); --pic-flash
@@ -223,6 +223,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--slider-live")) slider_live = 1;
     else if(!strcmp(argv[i], "--realtime")) realtime = 1;
     else if(!strcmp(argv[i], "--oki-fifo") && i + 1 < argc) spi_oki_fifo((unsigned)atoi(argv[++i]));
+    else if(!strcmp(argv[i], "--flash-busy") && i + 1 < argc) spi_flash_busy((unsigned)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--pic-flash") && i + 1 < argc) pic_flash_path = argv[++i];
     else if(!strcmp(argv[i], "--pic") && i + 1 < argc) {
       const char *d = argv[++i];

@@ -361,6 +361,10 @@ void rx_seek(uint16_t offset)
 uint8_t rx_byte(void)
 {
   uint8_t v;
+  /* a long frame read loses no tick (ears.c); here, first: called after v
+   * was read, the answer's frames after the first were lost (the emulator,
+   * 2026-12-20, v1-native-proof.sh; not understood further) */
+  timer_poll();
   if(rx_have_hi) { rx_have_hi = 0; v = rx_hi; }
   else {
     v = rd8(R_DATA0 + 2);                 /* the low byte: the word is loaded */
