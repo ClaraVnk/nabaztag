@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""A warren for the v1 Reborn's proof (v1-reborn-kx-proof.sh): what the
+Terrier does for a rabbit that adopts as a Karotz does, and what
+firmware-arm/v1-esp32/REBORN.md asks of it for a v1 behind its bridge.
+
+    python3 v1_reborn_warren.py HTTP_PORT PSK_PORT [--terrier CHECKOUT]
+
+As the Terrier does today (its protocol.py, kx.py, xmpp.py; read, not
+guessed):
+  GET /vl/kx.jsp?m=<mac>&p=<64 hex>&hw=<kind>&e=<2368 hex>
+      the hybrid exchange: the rabbit's X25519 key and its ML-KEM-768
+      encapsulation key in; ours and the ciphertext out, "<64 hex> <2176
+      hex>". The key is HKDF-SHA-256(salt "nabaztag adoption v2", X25519
+      secret || ML-KEM secret, info "nabkx2" || rabbit pub || warren pub ||
+      SHA-256(ek) || SHA-256(ct)), 36 bytes: the key, then 15 bits of
+      colours. Kept as pending. 409 while a pending or confirmed key is
+      held for that MAC (first come, first kept); a rejected one is
+      replaced. 400 for an unusable ML-KEM key, never a downgrade.
+  the PSK port
+      TLS 1.3 only, an external PSK found by its identity, the rabbit's
+      MAC: HKDF-SHA-256(salt "nabaztag tls v1", the key, info "nabtls
+      psk"). A pending or confirmed key opens it; any other identity gets
+      an empty PSK, which matches no binder. No tickets.
+As REBORN.md asks of the Terrier's core, and nothing there does yet:
+  inside the PSK port, for a rabbit marked v1reborn: its polls
+  (/vl/<lang>/p3.jsp), its sounds (/vl/v1/snd) and the key's state
+  (/vl/kx.jsp?m=&s=1), each for the MAC the handshake proved and no other;
+  a pending key is held (the poll interval and nothing else); every
+  answer ends with close_notify; on the plain port a MAC that has a key
+  is refused.
+
+Stricter than the Terrier in one thing: psk_ke is not allowed here (the
+Terrier allows it for Naboot 1.2.1.7 and older), so a handshake that
+succeeds used psk_dhe_ke.
+
+The proof's own, on the plain port: /_proof/confirm?m=, /_proof/reject?m=
+(the owner's answer on the rabbit's page), /_proof/mode?kx=on|tamper|off
+(tamper: one bit of the ciphertext changed on its way to the rabbit, as a
+party in the middle would; off: a server without kx.jsp), /_proof/state.
+
+X25519, ML-KEM-768 and HKDF are OpenSSL's, through `cryptography` -- not
+the bridge's TweetNaCl, mlkem-native and Mbed TLS -- so agreement means
+something. With --terrier they are the Terrier's own kx.py and mlkem.py,
+from a checkout of its repository.
+"""
+import argparse
+import hashlib
+import json
+import socket
+import ssl
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+NAMES = ["red", "green", "blue", "yellow", "cyan", "magenta", "white", "orange"]
+HW = "v1reborn"
+HELD = bytes([0x7F, 0x03, 0, 0, 1, 10, 0xFF, 0x0A])          # the poll interval, nothing else
+ANSWER = bytes([0x7F, 0x03, 0, 0, 1, 1, 0x11, 0, 0, 2, 3, 12, 0xFF, 0x0A])   # and the ears' places
+
+
+class OpenSSL:
+    """The exchange with OpenSSL's primitives."""
+    name = "OpenSSL (cryptography)"
+
+    def __init__(self):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import mlkem
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        self.h, self.ser, self.mlkem = hashes, serialization, mlkem
+        self.priv, self.pub, self.hkdf = X25519PrivateKey, X25519PublicKey, HKDF
+
+    def offer(self, rabbit_pub: bytes, ek: bytes):
+        """(warren pub, ciphertext, key, colours), or None for an unusable key."""
+        try:
+            pk = self.mlkem.MLKEM768PublicKey.from_public_bytes(ek)
+        except ValueError:
+            return None
+        w = self.priv.generate()
+        wpub = w.public_key().public_bytes(self.ser.Encoding.Raw, self.ser.PublicFormat.Raw)
+        shared = w.exchange(self.pub.from_public_bytes(rabbit_pub))
+        ss, ct = pk.encapsulate()
+        info = b"nabkx2" + rabbit_pub + wpub + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest()
+        okm = self.hkdf(self.h.SHA256(), 36, b"nabaztag adoption v2", info).derive(shared + ss)
+        bits = (okm[32] << 8) | okm[33]
+        return wpub, ct, okm[:32], [(bits >> (3 * (4 - i))) & 7 for i in range(5)]
+
+    def tls_psk(self, key: bytes) -> bytes:
+        return self.hkdf(self.h.SHA256(), 32, b"nabaztag tls v1", b"nabtls psk").derive(key)
+
+
+class Terrier:
+    """The exchange with the Terrier's own modules."""
+
+    def __init__(self, checkout: str):
+        sys.path.insert(0, checkout)
+        from terrier import kx, mlkem
+        self.kx, self.mlkem = kx, mlkem
+        self.name = "the Terrier's kx.py and mlkem.py"
+
+    def offer(self, rabbit_pub: bytes, ek: bytes):
+        if not self.mlkem.check_ek(ek):
+            return None
+        priv, wpub = self.kx.keypair()
+        secret, ct = self.mlkem.encaps(ek)
+        key, colors = self.kx.derive_hybrid(priv, rabbit_pub, rabbit_pub, wpub, secret, ek, ct)
+        return wpub, ct, key, colors
+
+    def tls_psk(self, key: bytes) -> bytes:
+        return self.kx.tls_psk(key)
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("http_port", type=int)
+    ap.add_argument("psk_port", type=int)
+    ap.add_argument("--terrier", help="a checkout of the Terrier: its kx.py and mlkem.py do the exchange")
+    a = ap.parse_args()
+    crypto = Terrier(a.terrier) if a.terrier else OpenSSL()
+    lock = threading.Lock()
+    keys = {}        # mac -> {"key", "colors", "state", "hw"}
+    mode = {"kx": "on"}
+    seen = {"kx": 0, "kx_409": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
+            "held": 0, "answered": 0, "sounds": 0}
+
+    def mac_of(q):
+        for k in ("m", "sn"):
+            v = (q.get(k) or [""])[0].lower()
+            if len(v) == 12 and all(c in "0123456789abcdef" for c in v):
+                return v
+        return None
+
+    def sound(n: int) -> bytes:
+        return bytes((i * 7 + (i >> 8)) & 0xFF for i in range(n))
+
+    class Plain(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, code, body, ctype="text/plain"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            mac = mac_of(q)
+            if u.path.startswith("/_proof/"):
+                return self.proof(u.path[8:], q, mac)
+            if u.path.endswith("/kx.jsp"):
+                return self.kx(q, mac)
+            if u.path.endswith("/p3.jsp"):
+                with lock:
+                    seen["plain_polls"] += 1
+                    has = mac in keys and keys[mac]["state"] in ("pending", "confirmed")
+                    if has:
+                        seen["plain_refused"] += 1
+                if has:
+                    say(f"plain: poll for {mac}, which has a key -- refused")
+                    return self.send(403, b"this rabbit has an adoption key: its TLS port only")
+                say(f"plain: poll for {mac} (no key), answered")
+                return self.send(200, ANSWER, "text/html;charset=ISO-8859-1")
+            self.send(404, b"no such endpoint")
+
+        def kx(self, q, mac):
+            if mode["kx"] == "off":
+                say("kx: asked, and this server has no kx.jsp: 404")
+                return self.send(404, b"no such endpoint")
+            p = (q.get("p") or [""])[0].lower()
+            e = (q.get("e") or [""])[0].lower()
+            hw = (q.get("hw") or [""])[0]
+            if mac is None or len(p) != 64 or any(c not in "0123456789abcdef" for c in p):
+                return self.send(400, b"kx.jsp wants m=<mac> and p=<64 hex digits>")
+            with lock:
+                seen["kx"] += 1
+                row = keys.get(mac)
+                if row is not None and row["state"] in ("confirmed", "pending"):
+                    seen["kx_409"] += 1
+                    say(f"kx: {mac} already has a {row['state']} key; refused (409)")
+                    return self.send(409, f"this rabbit already has a {row['state']} key".encode())
+            try:
+                ek = bytes.fromhex(e)
+            except ValueError:
+                ek = b""
+            out = crypto.offer(bytes.fromhex(p), ek) if len(ek) == 1184 else None
+            if out is None:
+                say(f"kx: {mac} sent an unusable ML-KEM key, refused")
+                return self.send(400, b"unusable ML-KEM-768 key")
+            wpub, ct, key, colors = out
+            with lock:
+                keys[mac] = {"key": key, "colors": colors, "state": "pending", "hw": hw}
+            say(f"kx: {mac} hw={hw} agreed a hybrid X25519+ML-KEM-768 key, colours "
+                + "".join(str(c) for c in colors) + " (" + " ".join(NAMES[c] for c in colors) + "), pending")
+            if mode["kx"] == "tamper":
+                ct = bytes([ct[0] ^ 1]) + ct[1:]
+                say("kx: one bit of the ciphertext changed on its way to the rabbit")
+            self.send(200, (wpub.hex() + " " + ct.hex()).encode())
+
+        def proof(self, what, q, mac):
+            with lock:
+                if what in ("confirm", "reject") and mac in keys:
+                    keys[mac]["state"] = "confirmed" if what == "confirm" else "rejected"
+                    say(f"owner: {mac} {keys[mac]['state']}")
+                elif what == "mode":
+                    mode["kx"] = (q.get("kx") or ["on"])[0]
+                    say(f"mode: kx {mode['kx']}")
+                elif what == "forget":
+                    keys.clear()
+                    say("every key forgotten")
+                body = {"seen": dict(seen), "backend": crypto.name, "keys": {
+                    m: {"colors": "".join(str(c) for c in r["colors"]), "state": r["state"], "hw": r["hw"],
+                        "fp": hashlib.sha256(b"proof" + r["key"]).hexdigest()[:16]} for m, r in keys.items()}}
+            self.send(200, json.dumps(body).encode(), "application/json")
+
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.num_tickets = 0
+    proved = threading.local()
+
+    def psk(identity):
+        mac = (identity or "").lower()
+        proved.mac = mac
+        with lock:
+            row = keys.get(mac)
+            if row is None or row["state"] not in ("confirmed", "pending"):
+                say(f"tls: PSK identity {identity!r} has no key, refused")
+                return b""
+            return crypto.tls_psk(row["key"])
+
+    ctx.set_psk_server_callback(psk)
+
+    def session(conn, addr):
+        proved.mac = None
+        conn.settimeout(15)
+        try:
+            tls = ctx.wrap_socket(conn, server_side=True)
+        except (ssl.SSLError, OSError) as e:
+            with lock:
+                seen["tls_refused"] += 1
+            say(f"tls: handshake failed: {e}")
+            conn.close()
+            return
+        mac = proved.mac
+        with lock:
+            seen["tls"] += 1
+            state = keys[mac]["state"]
+            hw = keys[mac]["hw"]
+        say(f"tls: {tls.version()} {tls.cipher()[0]}, PSK identity {mac}, key {state}")
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head and len(head) < 8192:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                head += chunk
+            line = head.split(b"\r\n", 1)[0].decode("latin-1")
+            parts = line.split(" ")
+            u = urlparse(parts[1] if len(parts) > 1 else "")
+            q = parse_qs(u.query)
+            code, body, cut = 404, b"not over TLS", False
+            if parts[0] != "GET" or hw != HW:
+                pass
+            elif mac_of(q) != mac:
+                code, body = 403, b"not the rabbit this session proved"
+                say(f"tls: {mac} asked for {mac_of(q)} -- refused")
+            elif u.path.endswith("/kx.jsp") and q.get("s") == ["1"]:
+                code, body = 200, state.encode()
+            elif u.path.endswith("/p3.jsp"):
+                code, body = 200, HELD if state == "pending" else ANSWER
+                with lock:
+                    seen["held" if state == "pending" else "answered"] += 1
+                say(f"tls: poll of {mac}: {line}")
+                say(f"tls: {'held (key not confirmed yet)' if state == 'pending' else 'answered'}, "
+                    f"{len(body)} B, sha256 {hashlib.sha256(body).hexdigest()[:16]}")
+            elif u.path.endswith("/v1/snd") and state == "confirmed":
+                body = sound(int((q.get("n") or ["12000"])[0]))
+                code, cut = 200, q.get("cut") == ["1"]
+                with lock:
+                    seen["sounds"] += 1
+                say(f"tls: sound for {mac}, {len(body)} B, sha256 {hashlib.sha256(body).hexdigest()[:16]}"
+                    + (", cut half way" if cut else ""))
+            elif u.path.endswith("/v1/snd"):
+                code, body = 403, b"held: the key is not confirmed"
+            out = (f"HTTP/1.0 {code} OK\r\nContent-Type: application/octet-stream\r\n"
+                   f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+            if cut:
+                # the connection cut with no close_notify, as somebody on the path would
+                tls.sendall(out[:len(out) // 2])
+                socket.close(tls.detach())
+                return
+            for i in range(0, len(out), 1024):          # the Terrier's TLS_RECORD_BYTES
+                tls.sendall(out[i:i + 1024])
+            try:
+                tls.unwrap()                            # close_notify: this is the end, not a cut
+            except (ssl.SSLError, OSError):
+                pass
+        except (ssl.SSLError, OSError) as e:
+            say(f"tls: session broke: {e}")
+        finally:
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+    def serve_tls():
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", a.psk_port))
+        s.listen(16)
+        while True:
+            conn, addr = s.accept()
+            threading.Thread(target=session, args=(conn, addr), daemon=True).start()
+
+    threading.Thread(target=serve_tls, daemon=True).start()
+    say(f"v1_reborn_warren: plain 127.0.0.1:{a.http_port}, TLS 1.3 PSK 127.0.0.1:{a.psk_port}, {crypto.name}")
+    ThreadingHTTPServer(("127.0.0.1", a.http_port), Plain).serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

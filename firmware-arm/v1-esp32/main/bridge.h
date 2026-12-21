@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include "link.h"
 
-#define BRIDGE_VERSION  "0.2.0"
+#define BRIDGE_VERSION  "0.3.0"
 
 /* The two wires to the rabbit's J3 (README.md): not the chip's own UART0
  * pins, where the ROM prints at every start. */
@@ -38,6 +38,16 @@ void conn_open(int tls, uint16_t port, const char *host);
 int  conn_write(const uint8_t *p, unsigned n);
 int  conn_read(uint8_t *p, unsigned max, unsigned *n);
 void conn_close(void);
+
+/* psk.c: a connection proved by the adoption key (kx.c), TLS 1.3 PSK */
+struct psk_conn;
+enum { PSK_REFUSED = 1, PSK_NETWORK };  /* why psk_open gave none: the key, or the network */
+#define PSK_AGAIN       (-2)
+#define PSK_PORT        5223            /* the Terrier's TLS port */
+struct psk_conn *psk_open(const char *host, uint16_t port, const char *identity, const uint8_t psk[32], int *why);
+int  psk_write(struct psk_conn *c, const uint8_t *p, unsigned n);
+int  psk_read(struct psk_conn *c, uint8_t *p, unsigned max);
+void psk_close(struct psk_conn *c);
 
 /* portal.c */
 void portal_start(void);

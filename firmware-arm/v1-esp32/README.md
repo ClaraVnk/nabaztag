@@ -152,6 +152,16 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   (`apollo/nabaztag/v1-bridge-keys`). A release: bump `BRIDGE_VERSION` in
   `main/bridge.h`, push the tag `v1-bridge-<version>`; the workflow
   `release-v1-bridge` builds, signs and leaves a draft release. A USB cable still writes anything: the owner's, by hand.
+- **The adoption key and the session** (0.3.0, not released; design in
+  REBORN.md): at the PIC's first connection the bridge agrees a key with
+  the Terrier (`/vl/kx.jsp`, X25519 + ML-KEM-768, `hw=v1reborn`; the
+  Karotz client's exchange, `main/kx.c`), keeps it in NVS, and from then on
+  makes every connection the PIC opens to its server inside TLS 1.3 on that
+  key (`main/psk.c`: psk_dhe_ke only, identity = the serial number, the
+  Terrier's port 5223), never in the clear again. A server that does not
+  know kx.jsp (404) is spoken to as before. **Not to be released before
+  the Terrier's core answers a v1 on that port** (REBORN.md, 4); the PIC
+  does not show the colours yet (REBORN.md, 2).
 - **The page** shows the Wi-Fi's state, the line's counters and the PIC's
   log.
 
@@ -176,6 +186,28 @@ on the other end with this machine's sockets to a warren:
 - the PIC's own update to v31 through the bridge, the loader's 9600 baud
   on the line in the middle;
 - the card build still polls through the emulated card.
+
+`../emulator/tools/v1-reborn-kx-proof.sh` (PASS on 2026-12-21): the
+bridge's real image in Espressif's QEMU for the C3, its network QEMU's
+Ethernet (`main/proof_net.c`) since that QEMU has no Wi-Fi, a script as the
+PIC on its UART, and a warren that answers kx.jsp and the TLS port with the
+Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
+<checkout>` the Terrier's own `kx.py`):
+
+- no key: the exchange, the same colours on both sides, the key in NVS,
+  the PIC's poll inside TLS 1.3 on it, held while the key is pending;
+- confirmed: the poll answered in full; a 12 kB sound read through the
+  line, its SHA-256 the warren's;
+- a sound cut with no close_notify reads as broken, not ended;
+- after a power cut the key is kept and nothing is asked again;
+- a rejected key: three refusals, then a new exchange and other colours;
+- a key the warren kept and the bridge lost (409), a ciphertext changed on
+  the way, and a warren that refuses: never a poll in the clear;
+- a server with no kx.jsp: polls as before.
+
+Measured there: 22.7 kB of stack for ML-KEM-768 (the exchange has a task
+of 32 kB). The real image (with the Wi-Fi) is 1,037,840 B. QEMU's times are not the
+chip's: none is given.
 
 ## On the bench, before the rabbit is opened
 

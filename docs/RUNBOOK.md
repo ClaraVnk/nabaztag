@@ -1376,6 +1376,27 @@ changed, either signature alone refused, the old image still running:
 cd firmware-arm/emulator && tools/v1-bridge-sign-proof.sh    # PASS v1-bridge-sign
 ```
 
+The adoption key and the TLS 1.3 PSK session of a "v1 Reborn"
+(`firmware-arm/v1-esp32/REBORN.md`; bridge 0.3.0, not released). Proof, in
+the same QEMU with its Ethernet as the network, a script as the PIC and a
+warren speaking the Terrier's kx.jsp and TLS port (image
+`python:3.13-alpine`, pulled; `cryptography` installed in it at each run):
+the hybrid exchange, the key kept over a power cut, polls and a sound
+inside TLS, a cut sound, a rejected key, 409, a tampered answer, and a
+server without kx.jsp. About four minutes after the first build.
+`--terrier` runs the warren on a Terrier checkout's own `kx.py`:
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-kx-proof.sh      # PASS v1-reborn-kx
+tools/v1-reborn-kx-proof.sh --terrier ~/Projects/terrier     # the same, the Terrier's code
+```
+
+That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the
+bridge about one run in two (a yield not taken at the end of a critical
+section, the link task twice on a list, seen under gdb on 2026-12-21); the
+proof runs it with `-icount 3` (`tools/v1_reborn_pic.py`). A bridge that
+"does not answer 'R'" there is that, first.
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the
