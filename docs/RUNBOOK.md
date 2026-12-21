@@ -2522,10 +2522,12 @@ cd firmware-arm/emulator && tools/v1-everyday-proof.sh   # dev VM, ~25 min, PASS
 #      (left 3, right 5), the gap 146 ticks (eh=02920D02920D from 3/3: each
 #      ear home, gap 0x92, 13 holes before it) | 8/6, 5/12, 4/2, 13/4; with
 #      no access point: upright (2/2) after 20 s
-#   2. a stalled ear driven once in 80 s | 7 times
-#   3. an ear that restarts the rabbit: 3 restarts, each said (4 st=00 with
-#      rc=), then left alone, the other ear home
-#   4. two power cuts under a turning ear: 2 strikes, home found | left alone
+#   2. a stalled ear: one move of pushes (at most 20 motor starts in
+#      1.9 s), then blocked, never driven again in 80 s | 7 times
+#   3. an ear that restarts the rabbit: 1 restart, said (2 st=00 with rc=),
+#      then left alone for that start, the other ear home
+#   4. two power cuts under a turning ear: left alone at the start after the
+#      first, home found at the start after the second | left alone
 #   5. ears to 9/12 and a sound in one answer: slots 14/11, the sound after
 #      the first ear | slots 0/12 for 15/12: two holes too far
 #   6. asleep in polls 2-5: the sound fetched after poll 6 | after poll 2
@@ -2547,6 +2549,8 @@ plain statics instead of `ear[e].field` (ears.c 4 522 -> 3 250 B), and
 four library routines no longer linked (16-bit multiply, divide, two
 modulos: 890 B; `* 4` on an int called the multiply). 40 432 B now,
 528 left; nothing more goes in without something going out.
+2026-12-21, with the pushes (#341), the sound fixes (#298) and the ESP32
+link (#300): 40 840 B, 120 left.
 
 For Lazare (one PICkit write; the key and the network stay on Clara's
 machine), then `eh=`, `sp=` and the starts in the Terrier's events:
@@ -2556,8 +2560,8 @@ sh firmware-arm/v1-native/build-rabbit.sh "<network>" terrier.cyberloutre.fr ~/.
 cd firmware-arm/v1-icsp
 ipecmd.sh -P18LF6525 -TPPK3 -E
 ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F/tmp/lazare-31.hex
-# v=31. The erase clears the ears' marks: Lazare restarts three times at
-# its first start (its right ear), then leaves that ear alone.
+# v=31. Lazare restarts once at its first start (its right ear), then
+# leaves that ear alone until the next start: gears put back, it turns again.
 ```
 
 Not decided by the emulator: the real wheels' gap (Newbaztag's scope says

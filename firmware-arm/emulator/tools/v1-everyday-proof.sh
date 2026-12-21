@@ -162,8 +162,8 @@ need "$OUT/sag.warren" '&eh=04' "the ear left alone is not reported (eh=04)"
 s4() {
 echo "== 4. the power cut while an ear turns, then once more"
 # A cut under a turning ear leaves that ear alone for the next start only
-# (2026-12-20: gears put back free an ear; three strikes, then for good,
-# until then): the start after a second cut, with the ear still, homes it.
+# (2026-12-20: gears put back free an ear; no strikes kept across starts):
+# the start after a second cut, with the ear still, homes it.
 start() { grep -a 'ear 0: motor forward' "$OUT/$1.log" | sed -n "$2p" | ms; }
 for f in new base; do
   run "cut0-$f" $f 20 "--ears 3 5"

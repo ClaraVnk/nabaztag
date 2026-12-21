@@ -676,6 +676,10 @@ void net_rx(uint16_t len)
 #ifdef LINK_ESP
 void net_init(void) { state = NET_DOWN; timer = ticks(); }
 uint8_t net_state(void) { return state; }
+/* the same two as the card's (sound.c, main.c): an ESP build that no longer
+ * linked, 2026-12-21 */
+uint8_t net_idle(void) { return t.st == T_CLOSED || t.st == T_FIN_WAIT; }
+void net_poll_now(void) { if(state == NET_READY) timer = ticks() - POLL_INTERVAL; }
 /* The card's and the stack's reports in the EEPROM have nothing to say
  * here: the bridge has a page for its own state, and for this log. */
 void net_report(void) {}
