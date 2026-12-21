@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Talks to the relay over its USB port, for relay.sh.
+"""Talks to the relay over its USB port, for c3.sh.
 
-    relayctl.py PORT wifi SSID [PASSWORD]   Improv Wi-Fi: spaces and any byte
+    c3ctl.py PORT wifi SSID [PASSWORD]   Improv Wi-Fi: spaces and any byte
                                             in the SSID or the password pass
-    relayctl.py PORT status|forget
-    relayctl.py PORT tx DBM | host NAME
+    c3ctl.py PORT status|forget
+    c3ctl.py PORT tx DBM | host NAME
 
 The Wi-Fi goes as an Improv RPC rather than the plain "wifi" line, whose
 sscanf stops at the first space: a house network called "Box de Clara"
@@ -71,7 +71,7 @@ def wifi(s: serial.Serial, ssid: str, password: str) -> int:
             elif kind == 0x02 and data and data[0]:
                 print(ERRORS.get(data[0], f"error {data[0]}"))
                 return 1
-    print("no answer from the relay in 40 s (is it the relay? sh relay.sh flash)")
+    print("no answer from the relay in 40 s (is it the relay? sh c3.sh flash)")
     return 1
 
 
@@ -89,7 +89,7 @@ def line(s: serial.Serial, text: str, wait: float = 3.0) -> int:
                 got = True
                 end = min(end, time.time() + 0.5)
     if not got:
-        print("no answer from the relay (is it the relay? sh relay.sh flash)")
+        print("no answer from the relay (is it the relay? sh c3.sh flash)")
         return 1
     return 0
 

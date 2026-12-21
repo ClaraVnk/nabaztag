@@ -1334,14 +1334,14 @@ rabbit a cell of its own, which reaches the Terrier and nothing else.
 
 Installing one (Mac, Linux or a Raspberry Pi, the C3 on USB):
 
-    sh firmware-arm/v1-relay/relay.sh setup                    # once
-    sh firmware-arm/v1-relay/relay.sh flash                    # writes the relay
-    sh firmware-arm/v1-relay/relay.sh wifi "SSID" "PASSWORD"   # the house's Wi-Fi
+    sh firmware-arm/v1-c3/c3.sh setup                  # once
+    sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay
+    sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
 
 Building and proving it:
 
     sh firmware-arm/v1-relay/test/run.sh       # the rules on the host, and their control
-    sh firmware-arm/v1-relay/test/relayctl.sh  # relay.sh's USB talk against the relay's parser
+    sh firmware-arm/v1-c3/test-usb.sh         # c3.sh's USB talk against the relay's parser
     sh firmware-arm/v1-relay/build.sh          # the image (dev VM), with the hook check
     sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU)
 
