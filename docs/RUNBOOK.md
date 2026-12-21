@@ -1461,6 +1461,11 @@ rabbit's system before the update.
     #   at the start, no daemon running", "init's line is gone", "no second try
     #   armed": 17 LIVE-PASS, no LIVE-FAIL. The control, the same run without
     #   OTA_STAGE: the install runs beside the client and the controller (LIVE-PS).
+    # 2026-12-21, from 1.0.2 to 1.0.3 (build fcbf7546e2eedf4a, client 0.1.31
+    #   built in): "client before 0.1.28, image's 0.1.31, now 0.1.31", the
+    #   image's newer client in place as S50terrier does it; 17 LIVE-PASS, no
+    #   LIVE-FAIL. The check said "kept" only and failed when the image's
+    #   client is newer; it now checks the newer of the two.
 
 The kernel goes without BFQ: Alpine 3.25's arm-none-eabi-gcc 16.2 dies on
 the BFQ scheduler (internal compiler error, 2026-12-20).
