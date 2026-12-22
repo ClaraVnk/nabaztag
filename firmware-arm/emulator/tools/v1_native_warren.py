@@ -13,7 +13,9 @@ on every answer offers the first one waiting (frame 13, its length) and
 each GET /vl/v1/snd takes one out. --asleep-polls FROM TO: frame 14 in the
 answers to those polls, as the Terrier says the night at each poll.
 --ears-from POLL LEFT RIGHT: frame 11 says these places from that poll on
-(an ear order in the same answer as a sound).
+(an ear order in the same answer as a sound). --queue-frames HEX...: with
+--queue, the frames that go before each sound's offer, the first's with the
+first sound's (a scene's moves, frame 19, as the Terrier sends them).
 """
 import argparse
 import socket
@@ -38,6 +40,8 @@ p.add_argument("--ears-from", type=int, nargs=3, metavar=("POLL", "LEFT", "RIGHT
                help="frame 11 with these places from poll POLL on")
 p.add_argument("--frames", nargs=3, action="append", default=[], metavar=("FROM", "TO", "HEX"),
                help="these frames, as hex, in the answers to polls FROM to TO (several times)")
+p.add_argument("--queue-frames", nargs="+", default=[], metavar="HEX",
+               help="with --queue: frames, as hex, before the offer of the sound of the same rank ('-' for none)")
 a = p.parse_args()
 
 BODY = bytes([0x7F, 0x03, 0, 0, 1, 1])
@@ -66,6 +70,8 @@ if a.config:
         tlv += bytes([t, len(v)]) + v.encode()
     THIRD += bytes([0x15]) + len(tlv).to_bytes(3, "big") + tlv
 QUEUE = [open(f, "rb").read() for f in a.queue]
+QFRAMES = [b"" if h == "-" else bytes.fromhex(h) for h in a.queue_frames]
+QFRAMES += [b""] * (len(QUEUE) - len(QFRAMES))
 polls = 0
 
 s = socket.socket()
@@ -91,6 +97,7 @@ while True:
         ctype = b"application/octet-stream"
     elif "/vl/v1/snd" in first and QUEUE:
         body, ctype = QUEUE.pop(0), b"application/octet-stream"
+        QFRAMES.pop(0)
         print("SOUND taken,", len(QUEUE), "left", flush=True)
     elif "/vl/v1/snd" in first and SOUND:
         body, ctype = SOUND, b"application/octet-stream"
@@ -112,6 +119,7 @@ while True:
                 if int(lo) <= polls <= int(hi):
                     more += bytes.fromhex(hx)
             if QUEUE and polls >= 2:
+                more += QFRAMES[0]
                 more += bytes([0x13, 0, 0, 4, 1]) + len(QUEUE[0]).to_bytes(3, "big")
             if a.ears_from and polls >= a.ears_from[0]:
                 more += bytes([0x11, 0, 0, 2, a.ears_from[1], a.ears_from[2]])

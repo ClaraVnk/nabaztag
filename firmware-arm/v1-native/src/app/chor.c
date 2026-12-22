@@ -9,11 +9,13 @@
  * sends the steps once and the PIC keeps the time.
  *
  * The frame: a byte of flags (bit 0: start with the sound of this answer,
- * not at once), then two bytes a step: the tenths of a second since the
- * step before, then what in the three high bits and its value in the five
- * low ones:
+ * not at once; bit 1: under that sound, play the steps again from the
+ * first until it ends), then two bytes a step: the tenths of a second
+ * since the step before, then what in the three high bits and its value in
+ * the five low ones:
  *   0-4  a LED (top, right, middle, left, bottom, as frame 12), bits R1 G2 B4
- *   5    the left ear to a place, 0-16 holes from the top
+ *   5    the left ear to a place, 0-16 holes from the top; 17-31: forward
+ *        by 1-15 holes from where it is
  *   6    the right ear
  *   7    nothing (a wait longer than 25.5 s is two steps)
  * CHOR_MAX steps at most; what is over is dropped. The LEDs come back to
@@ -21,6 +23,16 @@
  * the Terrier keeps at the next poll (frame 11, not taken while this
  * plays). An ear still goes forward only, one after the other, 0.43 s a
  * hole (ears.c): the Terrier asks no more than they can do.
+ *
+ * Again and again, and holes forward (2026-12-22, cp= bit 10): the Advent
+ * door on Lazare played its tune with no light. Its dance is 9 changes a
+ * second for as long as the tune, 15 s to four minutes: 120 steps are its
+ * first 12 s. The Terrier sends one turn of the garland (8 s) and bit 1;
+ * the last step's wait closes the turn. And a dance's ears swing back and
+ * forth, which an ear that only goes forward does in 15 holes: a twitch
+ * is a hole or two forward from where it is. A frame that comes while one
+ * plays takes its place (it was dropped: the door's, when the tune's dance
+ * outlasted the tune).
  *
  * Under a sound oki_play() holds the main loop: it calls chor_poll() where
  * it calls ears_poll(), and ears.c lets an ear start under a sound while a
@@ -54,9 +66,16 @@ static void chor_start(void)
   log_s("chor: start, "); log_dec(n); log_line(" steps");
 }
 
+static void chor_end(void)
+{
+  leds_order(five, 1);
+  state = C_NONE; chor_on = 0;
+  log_line("chor: end");
+}
+
 void chor_begin(void)
 {
-  if(state == C_PLAYING) return;                /* one at a time: the one playing ends first */
+  if(state == C_PLAYING) chor_end();            /* the new one takes its place */
   state = C_FILLING; n = 0; got_flags = 0;
 }
 
@@ -88,6 +107,9 @@ void chor_poll(void)
     return;
   }
   if(state != C_PLAYING) return;
+  /* again and again under its sound: over when the sound is (the main
+   * loop's call, oki_play() back) */
+  if((flags & 2) && !sound_ready()) { chor_end(); return; }
   /* a tenth of a second is 9.16 ticks of 10.92 ms: nine, and one more
    * every sixth */
   for(;;) {
@@ -99,9 +121,8 @@ void chor_poll(void)
   }
   while(!wait) {
     if(at == n) {
-      leds_order(five, 1);
-      state = C_NONE; chor_on = 0;
-      log_line("chor: end");
+      if((flags & 3) == 3) { at = 0; wait = steps[0]; log_line("chor: again"); }
+      else chor_end();
       return;
     }
     b = steps[(uint8_t)(at << 1) + 1]; v = b & 0x1F; b >>= 5;
