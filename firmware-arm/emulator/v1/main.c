@@ -12,7 +12,7 @@
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
  *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS] [--esp-tty PATH]
  *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s] [--esp-s3] [--esp-server-down AT SECONDS]
- *         [--esp-server NAME]
+ *         [--esp-server NAME] [--esp-server-at SECONDS NAME] [--esp-restart-at SECONDS]
  *         [--ears-at SLOT0 SLOT1]
  *         [--ear-sag EAR] [--power-cut AT_SECONDS]...
  *
@@ -223,6 +223,8 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--esp-old-s")) esp_set("old-s", 9);
     else if(!strcmp(argv[i], "--esp-s3")) esp_set("old-s", 12);
     else if(!strcmp(argv[i], "--esp-server") && i + 1 < argc) esp_server(argv[++i]);
+    else if(!strcmp(argv[i], "--esp-restart-at") && i + 1 < argc) esp_set("restart-at", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-server-at") && i + 2 < argc) { esp_server_at(atof(argv[i + 1]), argv[i + 2]); i += 2; }
     else if(!strcmp(argv[i], "--esp-lose") && i + 1 < argc) esp_set("lose", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));

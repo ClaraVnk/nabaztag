@@ -582,7 +582,9 @@ static void http_byte(uint8_t c)
           leds_order(dark, mins ? (mins > 4 ? 240 : (uint8_t)((c << 6) - (c << 2))) : 1);
         }
       }
-      if(t.ftype == 0x15) config_frame_byte(c, t.flen == 1);   /* ours: settings, TLV */
+#ifndef LINK_ESP
+      if(t.ftype == 0x15) config_frame_byte(c, t.flen == 1);   /* ours: settings, TLV; not behind the bridge (main.c) */
+#endif
       if(t.ftype == 0x16 && t.flen == 1) leds_rest(c);         /* ours: the base's breathing colour */
 #ifdef LINK_ESP
       if(t.ftype == 0x17 && t.flen == 1) nose_mode = c;        /* ours: the nose, 0 off, 1 blinking, 2 twice */
@@ -742,6 +744,8 @@ static void key_seen(void)
 
 /* The set-up access point, asked of the bridge: the button held at the
  * start, or three presses. */
+static uint16_t up_min;                 /* the bridge's minutes up, as last told */
+
 static uint8_t setup_asked(void)
 {
   if(!esp_setup_wanted) return 0;
@@ -790,7 +794,19 @@ void net_poll(void)
      * rarer, as anything new rings (Clara, 2026-12-21). */
     if((uint16_t)(ticks() - ring_at) >= (live ? MS_TO_TICKS(250) : MS_TO_TICKS(5000))) {
       ring_at = ticks();
-      if(!esp_cmd('S', 0) && esp_len > 8) {
+      /* The bridge restarted (its page saved, its update) or lost its
+       * Wi-Fi: back to waiting for it, and its page's server asked again
+       * when it is up. Before, a server changed on the page waited for
+       * the rabbit to be unplugged (2026-12-22). */
+      if(esp_cmd('S', 0) || esp_status) { log_line("esp: away"); live = 0; up_min = 0; state = NET_DOWN; return; }
+      /* or it restarted and joined again between two of these: its
+       * minutes up (the 'S' answer's telemetry, link.h) went back */
+      if(esp_len >= 20) {
+        uint16_t m = ((uint16_t)tx[18] << 8) | tx[19];
+        if(m < up_min) { log_line("esp: restarted"); live = 0; up_min = 0; state = NET_DOWN; return; }
+        up_min = m;
+      }
+      if(esp_len > 8) {
         live = tx[8] & 2;
         if(tx[8] & 1) { log_line("esp: rung"); age = POLL_INTERVAL * 3; }
         key_seen();

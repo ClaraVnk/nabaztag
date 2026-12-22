@@ -543,7 +543,7 @@ meaning; ours start at 0x10:
 | 12 leds | 5 LEDs x 1 byte (bits: R, G, B), a duration (1) | sets the TLC5922; the diagnostic LEDs (section 3) resume after the duration |
 | 13 sound | index (1), length (3) | `GET /vl/v1/snd?sn=&i=` into the sound region (page 1000 on), then plays it through the OKI. Since 2026-12-16: played from the main loop once the ears are still and no connection is open (the play holds the loop: an ear started before it turned on, uncounted); not fetched when the same answer carries frame 14 (asleep: the Terrier keeps it and offers it again); and the poll after a played sound goes at once, so the Terrier's queue comes out one sound after the other |
 | 14 sleep | until (2: minutes) | the LEDs off for that long (4 minutes at most; the Terrier says it again at each poll of the night), and the sound offered in the same answer left with the Terrier. The polls go on |
-| 15 config | server name, SSID, key, language, flags (TLV) | written to the configuration page (both copies); takes effect at the next boot |
+| 15 config | server name, SSID, key, language, flags (TLV) | the card's build only: written to the configuration page (both copies); takes effect at the next boot. Not taken behind the bridge (2026-12-22): the server is the bridge's page's, with the head button, and the network is the bridge's |
 | 16 confirm | none | the Terrier saw this version: the application confirms the loader's state now instead of at the first answered poll (optional; the first poll already does it) |
 | 17 nose | mode (1): 0 off, 1 a flash every two seconds, 2 two | the bridge's build only (`cp=` bit 02): the top LED in violet over the breath, as a tag's nose says something waits; not over ordered LEDs, the key's colours, "no server", nor asleep. Kept until told otherwise; the Terrier says it with every answer |
 | 18 volume | the OKI's attenuation for the sounds (1): 03 to 0F, FF the switch's own | the bridge's build only (`cp=` bit 04): register 63 at each sound, where a v1 had its three-position switch only; the switch on silent still silences. Kept in RAM; the Terrier says it with every answer |
@@ -707,3 +707,15 @@ was held back since 2026-12-16 (a motor started before `oki_play()` was
 not counted); `oki_play()` polls the ears since, and lets one start while
 a choreography plays. Not heard on a rabbit: what a motor does to the
 sound. Proof: `../emulator/tools/v1-reborn-chor-proof.sh`.
+
+The server behind the bridge (2026-12-22): one place, the bridge's page
+(`N`). Frame 15 is not taken there: it moved the rabbit to another server
+on the word of whoever answered a poll, where Naboot asks the head button
+since its review of 2026-12-20; the Terrier never sent it. And the PIC
+asks `N` again whenever the bridge comes back: it sees it away in its
+quarter-second `S` (no answer, or no Wi-Fi), or restarted by its minutes
+up going back, so a server saved on the page is the rabbit's a few seconds
+later, not at the next unplugging. A server emptied on the page: the
+configuration's again at the rabbit's next start only. 28,148 to 27,630 B
+(-518, frame 15 gone from this build). Proof:
+`../emulator/tools/v1-reborn-server-proof.sh`.
