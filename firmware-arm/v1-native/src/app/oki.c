@@ -332,6 +332,8 @@ static void ring_feed(uint8_t n)
   oki_wr(0x29, 0x01);
 }
 
+uint8_t oki_silent(void) { return oki_level == 0; }
+
 uint8_t oki_stream_begin(uint16_t page)
 {
   uint8_t rate;
@@ -361,8 +363,13 @@ void oki_pump(uint8_t where)
     else if(r_n <= RING - STEP && s_left && flash_idle()) ring_fill(STEP);
     return;
   }
+  /* timer_poll() at each turn: an answer's bytes, the ring filled, the
+   * chip fed and a page written are more than a tick (10.92 ms) between
+   * two of the main loop's, and a tick not seen is lost: a dance under
+   * its tune ran 21 ms late after 8 s (v1-reborn-scenes-proof.sh). */
   for(;;) {
-    if(where == 0) while(r_n < RING && s_left && flash_idle()) ring_fill(RING - r_n < 64 ? (uint8_t)(RING - r_n) : 64);
+    timer_poll();
+    if(where == 0) while(r_n < RING && s_left && flash_idle()) { ring_fill(RING - r_n < 64 ? (uint8_t)(RING - r_n) : 64); timer_poll(); }
     if(!r_n || !PORTBbits.RB2) break;
     ring_feed(r_n < 64 ? (uint8_t)r_n : 64);
   }

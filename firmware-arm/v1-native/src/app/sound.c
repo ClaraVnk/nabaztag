@@ -77,8 +77,13 @@ static void sound_page(uint16_t n)
     return;
   }
   if(no_stream || got == length || ears_busy() || !lead_ok()) return;
-  if(!oki_stream_begin(PG_SND_DL)) { no_stream = 1; return; }     /* the switch on silent: sound_poll says so */
-  chor_sound(1);                /* the choreography that came with it starts with it */
+  if(oki_silent()) { no_stream = 1; return; }     /* the switch on silent: sound_poll says so */
+  /* The choreography that came with it starts with it, and before the
+   * chip as in sound_poll: started after, a dance played again and again
+   * under a tune of 18 s lost its step of the 18th second, the sound over
+   * 10 ms before it (v1-reborn-scenes-proof.sh, 2026-12-22). */
+  chor_sound(1);
+  oki_stream_begin(PG_SND_DL);
   oki_first = ticks() - t_begin;
   oki_lead = (uint16_t)(got >> 8);
   oki_stream_more(got - 16);
@@ -190,6 +195,7 @@ void sound_bytes(__data const uint8_t *p, uint8_t n)
       lo = x ^ (uint8_t)(x << 5);
     } while(--k);
     snd_crc_net = ((uint16_t)hi << 8) | lo;
+    timer_poll();
     oki_pump(0);
   }
 }

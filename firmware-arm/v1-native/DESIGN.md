@@ -714,8 +714,12 @@ heard. A connection lost under a sound: what came is played, `sp=03`.
 The ears still hold a sound back while they turn, and the switch on
 silent still fetches whole and says so. `sp=`'s wait count reads low for
 a sound played this way: the chip is offered bytes when it has room and
-is never waited for. +5,244 B (27,630 to 32,874 B of the 40,960), 307 B of RAM; the
-card's build has none of it. Proof:
+is never waited for. A choreography that came with the sound starts with
+the chip and keeps its tenths from the main loop while the rest arrives
+(a step up to 29 ms late, an answer of the line being 21 ms long; no
+step of it runs inside a read of the line: tried, three bytes lost).
++5,282 B (27,818 to 33,100 B of the 40,960), 307 B of RAM; the card's
+build has none of it. Proof:
 `../emulator/tools/v1-reborn-stream-proof.sh`.
 
 The nose and the volume (2026-12-22), for the Terrier's API and the apps:

@@ -352,6 +352,7 @@ void    flash_read_open(uint16_t page, uint16_t offset);
 extern uint8_t  oki_streaming, oki_held;
 extern uint16_t oki_first, oki_dry, oki_lead;      /* sf= on the next poll */
 extern uint32_t oki_fed;                   /* data bytes taken from the flash for the chip so far */
+uint8_t oki_silent(void);                  /* the sound switch at the last start */
 uint8_t oki_stream_begin(uint16_t page);   /* the chip started, nothing fed yet; 0: the switch on silent */
 void    oki_stream_more(uint32_t n);       /* n more data bytes are in the flash */
 void    oki_pump(uint8_t where);           /* 0 the line is silent, 1 inside a read of the line, 2 the flash is busy */
