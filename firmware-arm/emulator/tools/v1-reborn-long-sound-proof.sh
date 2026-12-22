@@ -1,9 +1,11 @@
 #!/bin/sh
 # A long sound on a v1 Reborn (v1-native/src/app/sound.c, LINK=esp): what is
 # said to a rabbit was cut at 7.5 s (60,000 B, the card's limit and
-# Violet's). Behind the bridge the PIC takes up to a minute (480,000 B),
-# fetched whole into the serial flash and then played, and says so in its
-# poll (cp=01) so the Terrier cuts for the others only.
+# Violet's). Behind the bridge the PIC takes up to a minute (480,000 B)
+# into the serial flash, and says so in its poll (cp=01) so the Terrier
+# cuts for the others only. Since the same day the sound plays while it
+# arrives (v1-reborn-stream-proof.sh): here, what a long sound must still
+# be when it does.
 # In the emulator: the native firmware built LINK=esp, the bridge's model
 # (v1/esp.c: the line at 115,200 baud), the OKI's model (its FIFO, the
 # bytes it was fed, the time it played).

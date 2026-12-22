@@ -85,8 +85,8 @@ Read in the process, against what the sources said:
 | `--mssp-strict` | only a read of SSPBUF clears BF, as the datasheet says (DS39612 15.3); by default BF also falls when a byte starts. Violet's 1.4b writes without reading (0x1D40) and under the strict rule never reaches its card here, which it does on the rabbit; the native firmware reads after every byte and runs the same under both. At exit, with this or `--trace-clocks`: the bytes sent, and how many were started with the last one unread |
 | `--realtime` | never faster than the wall clock: for a server that times what it sends (the Terrier holds a v1 while a sound plays). The emulator runs several times faster otherwise, and a hold of 30 s lasted a dozen polls |
 | `--slider-live` | AN0 reads the sound switch whatever the OKI's register 31 says. Violet's programs read it at rest (`BUT3`, an interrupt on its change) for their master volume; with the divider dead at rest, as modelled from Lazare, every Violet program plays at volume 0 here (63 <- 0F, 45 <- 00) |
-| `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
-| `--flash-busy MS` | the serial flash busy (status bit 7 low) for MS ms after each page program or erase, as the AT45DB's tEP (up to 20 ms); without it the chip is always ready |
+| `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone. Since 2026-12-22 it also logs when the first byte came (`oki: first sample`) and, at the stop, the CRC-16 of all it was fed (`oki: fed crc`), to hold against the file's |
+| `--flash-busy MS` | the serial flash busy (status bit 7 low) for MS ms after each page program or erase, as the AT45DB's tEP (up to 20 ms); without it the chip is always ready; a read of the main memory meanwhile gives zeros and is counted (`oki: fed crc ..., N read(s) of the serial flash while it programmed`, 2026-12-22) |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
 | `--air LISTEN PEER` | the card's ad hoc setup cell (`--press 0 1`: the head held at power-on, port type 0, `nabaztagXX`, channel 11) as 802.11 frames on UDP 127.0.0.1 (`air.c`): beacons, probe responses, the host's frames as IBSS data frames; what comes in is taken as the card would (plain data, its channel, its BSSID) and dropped with its reason otherwise. One datagram a frame, the channel in its first byte. For `../tools/v1-relay-setup-proof.sh`; implies `--realtime` |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
@@ -152,6 +152,17 @@ colours of 0-7), and `--esp-old-s` answers `S` as a bridge of before did,
 in nine bytes (`../tools/v1-reborn-colours-proof.sh`). With `--esp`, UART1 has
 its timing (ten bit times a byte each way) and the part's two-byte receiver
 with its overrun.
+
+`../tools/v1-reborn-stream-proof.sh`: a sound played while it arrives
+(2026-12-22, `LINK=esp`): against the same build made with `-DSOUND_WHOLE`
+(fetched whole first, as before), the wait before the first sample, the
+FIFO never empty, the CRC of what the OKI was fed, no byte of the line
+lost, no read of the flash while it programs (`--flash-busy 20`); on a
+FIFO of 128 with a bad line, on a slow line (`--esp-latency 12`), with the
+server stalling under the sound (`--esp-stall BYTES SECONDS`: nothing more
+from the server for that long, that many bytes down, in the emulator's
+seconds) and with the connection lost (the warren's `--sound-cut BYTES`;
+`--sound-at POLL` offers the sound once the ears are home).
 
 `../tools/v1-sound-crc-proof.sh`: a sound's bytes from the server to the
 OKI (2026-11-30, Lazare still playing noise with the pace, the bus and the

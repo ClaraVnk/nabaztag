@@ -16,7 +16,8 @@
  * (--esp-corrupt N), a command's byte flipped on its way (--esp-garble N),
  * the Wi-Fi gone for a while (--esp-wifi-down AT SECONDS), the bridge slow
  * to answer (--esp-latency MS), the server not answering while the Wi-Fi
- * is up (--esp-server-down AT SECONDS; 0 seconds: for good).
+ * is up (--esp-server-down AT SECONDS; 0 seconds: for good), the server's
+ * bytes stopping for a while under a download (--esp-stall BYTES SECONDS).
  *
  * The bridge's adoption key (../../v1-esp32/main/kx.c) is a schedule here:
  * --esp-kx-at SECONDS STATE COLOURS (up to eight) says what 'S' answers
@@ -63,6 +64,7 @@ static struct {
   double   restart_at;                  /* --esp-restart-at: its minutes up start again then */
   char     server2[48]; double server2_at;   /* --esp-server-at: from then on */
   unsigned lose, corrupt, garble;       /* the Nth answer, the Nth command */
+  unsigned stall_at; double stall_for, stall_until;   /* --esp-stall: nothing more from the server for a while, that many bytes down */
   unsigned answers, frames_in;
   int      fd, state;                   /* LINK_* of the connection */
   int      setup;
@@ -148,6 +150,15 @@ static int h_read(uint8_t *p, unsigned max, unsigned *n)
   ssize_t r;
   *n = 0;
   if(E.fd < 0) return E.state;
+  /* --esp-stall BYTES SECONDS: the server's bytes stop there for a while
+   * (the emulator's seconds, not the warren's: a run goes five times
+   * faster than the clock). A sound played while it arrives runs dry. */
+  if(E.stall_at && E.bytes_down >= E.stall_at) {
+    if(E.stall_until == 0) { E.stall_until = now_s() + E.stall_for; board_log("esp: the server stalls for %.1f s, %u bytes down", E.stall_for, E.bytes_down); }
+    if(now_s() < E.stall_until) return LINK_OPEN;
+    E.stall_at = 0;
+  }
+  if(E.stall_at && E.bytes_down + max > E.stall_at) max = E.stall_at - E.bytes_down;
   r = recv(E.fd, p, max, 0);
   if(r > 0) { *n = (unsigned)r; E.bytes_down += (unsigned)r; return LINK_OPEN; }
   if(r == 0) { close(E.fd); E.fd = -1; E.state = LINK_RESET; return LINK_EOF; }
@@ -273,6 +284,8 @@ void esp_set(const char *what, double v)
   else if(!strcmp(what, "lose")) E.lose = (unsigned)v;
   else if(!strcmp(what, "corrupt")) E.corrupt = (unsigned)v;
   else if(!strcmp(what, "garble")) E.garble = (unsigned)v;
+  else if(!strcmp(what, "stall-at")) E.stall_at = (unsigned)v;
+  else if(!strcmp(what, "stall-for")) E.stall_for = v;
   else if(!strcmp(what, "down-at")) E.down_at = v;
   else if(!strcmp(what, "down-for")) E.down_for = v;
   else if(!strcmp(what, "ring-at")) E.ring_at = v;
