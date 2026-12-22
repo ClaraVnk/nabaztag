@@ -45,7 +45,8 @@ project brings them back:
   (`install-tagtagtag.sh`, in its `tagtagtag-*` release). The test bench:
   Pynab's own `nabd` with its virtual I/O (`firmware-arm/emulator/tagtagtag/`).
   Guide: <https://terrier.cyberloutre.fr/tagtagtag>.
-- **Nabaztag v1 (2005)** — beta, on Le Terrier, two ways:
+- **Nabaztag v1 (2005)** — beta, on Le Terrier, three ways
+  ([the guide](https://terrier.cyberloutre.fr/v1) compares them):
   - **Violet's own firmware**, untouched: point it at the Terrier in its setup
     page, ask for its code by e-mail on the adoption page and hold its head
     down. That page lives on an ad hoc Wi-Fi cell phones and Macs cannot
@@ -54,12 +55,23 @@ project brings them back:
     [the tool](firmware-arm/v1-setup/README.md)). Its Wi-Fi knows only WEP or
     open networks: the first real one, adopted on 17 November 2026, joined
     through a phone's hotspot.
-  - **Our own firmware** (`firmware-arm/v1-native/`, in C for its PIC18):
-    written once with a PICkit over ICSP, the rabbit opened
-    (`firmware-arm/v1-icsp/`). Since 25 November 2026 a real v1 (Lazare)
-    polls the Terrier on it. The ears, the LEDs, the Terrier's sounds, sleep,
-    the head button, ears turned by hand, and its Wi-Fi network and server
-    set from the Terrier are proven in the emulator, on Lazare next.
+  - **Violet's firmware with an ESP32-C3 relay** beside it
+    ([v1-relay-0.2.0](https://github.com/ClaraVnk/nabaztag/releases/tag/v1-relay-0.2.0),
+    `firmware-arm/v1-relay/`, written by `firmware-arm/v1-c3/c3.sh flash violet`): the C3 joins your WPA2/WPA3
+    Wi-Fi, opens an 802.11b cell for the rabbit alone, fills the rabbit's
+    setup page itself and lets it reach the Terrier only. Nothing to open,
+    nothing to flash in the rabbit; set up from a phone. Proven on Lazare on
+    22 December 2026. A box to print in 3D is in `firmware-arm/v1-relay/box/`.
+  - **Reborn: our own firmware** (`firmware-arm/v1-native/`, in C for its
+    PIC18), written once with a PICkit over ICSP, and the ESP32-C3 *inside*
+    the rabbit on its J3 serial header, in place of the Wi-Fi card
+    (`firmware-arm/v1-esp32/`). The rabbit gets what a v2 on
+    Naboot has: its own Wi-Fi as it is, adoption by its belly's colours on a
+    hybrid key (X25519 + ML-KEM-768), TLS 1.3 to the Terrier, commands at
+    once over MQTT, signed updates (Ed25519 + ML-DSA-65) on the owner's
+    click, a setup page like Naboot's. **On 22 December 2026 Lazare was
+    reborn**: flashed, adopted by its colours, and it moved its ears at
+    the Terrier's word, the first v1 driven live.
 
   It has no microphone and no RFID reader.
 - **Karotz (v3, 2011)** — works, on Le Terrier, two ways:
