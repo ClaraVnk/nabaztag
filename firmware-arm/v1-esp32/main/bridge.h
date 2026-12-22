@@ -12,6 +12,13 @@
 
 /* The two wires to the rabbit's J3 (README.md): not the chip's own UART0
  * pins, where the ROM prints at every start. */
+/* The server when the owner names none: the Terrier. The proofs' builds
+ * keep the PIC's own (its build names the warren). */
+#ifdef KX_PROOF
+#define DEFAULT_SERVER  ""
+#else
+#define DEFAULT_SERVER  "terrier.cyberloutre.fr"
+#endif
 #define PIN_TO_PIC      6               /* our TX, J3 pin 3 (the PIC's RC7/RX1) */
 #define PIN_FROM_PIC    7               /* our RX, J3 pin 4 (the PIC's RC6/TX1) */
 #define LINK_BAUD       115200
@@ -20,7 +27,7 @@ struct settings {
   char    ssid[33], pass[65];
   uint8_t sn[6];                        /* the rabbit's serial number: ours, or the old card's */
   bool    tls;                          /* every connection in TLS, port 80 becoming 443 */
-  char    server[48];                   /* the rabbit's server, told to the PIC ('N'); empty: the PIC's own */
+  char    server[48];                   /* the rabbit's server, told to the PIC ('N'); DEFAULT_SERVER unless set */
   char    ip[16], mask[16], gw[16], dns[16];    /* a fixed address; ip empty: DHCP */
   char    proxy[48];                    /* an HTTP proxy for what is not the Terrier's (conn.c); empty: none */
   uint16_t proxy_port;
