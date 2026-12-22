@@ -44,6 +44,48 @@ uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
 /* The fetched sound's data read again from the serial flash with one read
  * opcode, into the CRC of sc=. After the sound, never under it: the CRC
  * in the burst loop (05fe4ae) took its time between two refills. */
+#ifdef LINK_ESP
+/* Played as it arrives (oki.c, 2026-12-22). The chip is started once what
+ * is still to come will be in before the chip wants it: at the pace
+ * measured since the fetch began (got bytes in e ticks), the rest of the
+ * download must take no longer than the rest of the sound lasts (the chip
+ * plays 8,000 B a second, 87.36 a tick), with a tenth more for what
+ * feeding the chip takes from the line (3 % in the emulator):
+ *     (length - got) * e / got * 1.1  <=  (length - fed) / 87.36
+ * in units of 256 B and of 8 ticks: (n - g) * e * 3 <= (n - f) * g. And never before
+ * LEAD_MIN is ahead: a second, what one answer lost on the line (300 ms,
+ * esp.c) and the pages not yet readable cost. SOUND_WHOLE is a proof's
+ * build: every sound fetched whole first, as before. */
+#define LEAD_MIN    8192UL
+static uint16_t t_begin;        /* the fetch's start */
+static uint8_t  cut, no_stream;
+
+static uint8_t lead_ok(void)
+{
+  uint16_t e = ((uint16_t)(ticks() - t_begin) >> 3) + 1;
+  uint16_t n = (uint16_t)(length >> 8), g = (uint16_t)(got >> 8), f = (uint16_t)(oki_fed >> 8);
+  if(got < LEAD_MIN + 16 + oki_fed) return 0;
+  return (uint32_t)(n - g) * e * 3UL <= (uint32_t)(n - f) * g;
+}
+
+/* A page of the sound is in the flash (still programming): n bytes of it. */
+static void sound_page(uint16_t n)
+{
+  if(oki_streaming) {
+    oki_stream_more(n);
+    if(oki_held && lead_ok()) { oki_held = 0; log_line("oki: goes on"); }
+    return;
+  }
+  if(no_stream || got == length || ears_busy() || !lead_ok()) return;
+  if(!oki_stream_begin(PG_SND_DL)) { no_stream = 1; return; }     /* the switch on silent: sound_poll says so */
+  chor_sound(1);                /* the choreography that came with it starts with it */
+  oki_first = ticks() - t_begin;
+  oki_lead = (uint16_t)(got >> 8);
+  oki_stream_more(got - 16);
+  log_s("sound: playing, "); log_dec(oki_lead); log_line(" x256 B in");
+}
+#endif
+
 static uint16_t sound_crc(uint8_t op)
 {
   uint16_t p = PG_SND_DL, off = 16, k, n;
@@ -71,7 +113,11 @@ void sound_offer(uint8_t index, uint32_t len)
 }
 
 uint8_t sound_wanted(void) { return want != 0xFF && !fetching && !ready; }
+#ifdef LINK_ESP
+uint8_t sound_ready(void) { return ready || oki_streaming; }
+#else
 uint8_t sound_ready(void) { return ready; }
+#endif
 
 void sound_hold(void)
 {
@@ -85,6 +131,14 @@ void sound_begin(void)
 {
   fetching = 1; got = 0; fill = 0; pg = PG_SND_DL;
   snd_crc_net = 0xFFFF; snd_crc_52 = 0; snd_crc_oki = 0;
+#ifdef LINK_ESP
+  t_begin = ticks(); cut = 0;
+#ifdef SOUND_WHOLE
+  no_stream = 1;
+#else
+  no_stream = 0;
+#endif
+#endif
 }
 
 void sound_byte(uint8_t c)
@@ -92,13 +146,69 @@ void sound_byte(uint8_t c)
   if(got >= length) return;
   if(got >= 16) { crc_v = snd_crc_net; crc_add(c); snd_crc_net = crc_v; }   /* the data, as it came */
   xfer_page[fill++] = c; got++;
-  if(fill == flash_page_size || got == length) { flash_write(pg++, xfer_page, fill); fill = 0; }
+  if(fill == flash_page_size || got == length) {
+#ifdef LINK_ESP
+    /* The page programs by itself while the line goes on (flash.c); the
+     * chip full and the ring too before the flash cannot be read, and for
+     * that the page before must be done: two pages written one after the
+     * other at the end of a sound left the chip dry for 31 ms. */
+    while(!flash_idle()) { oki_pump(2); clrwdt(); timer_poll(); }
+    oki_pump(0);
+    flash_no_wait = 1;
+    flash_write(pg++, xfer_page, fill);
+    flash_no_wait = 0;
+    sound_page(pg == PG_SND_DL + 1 ? fill - 16 : fill);
+#else
+    flash_write(pg++, xfer_page, fill);
+#endif
+    fill = 0;
+  }
 }
+
+#ifdef LINK_ESP
+/* An answer's worth of the body at once (net.c): the bytes that neither
+ * end a page nor the sound, nor are its header, in one loop with the CRC
+ * on two bytes of RAM; the others one by one as before. A byte through
+ * http_byte() and sound_byte() took 62 microseconds (2026-12-22). */
+void sound_bytes(__data const uint8_t *p, uint8_t n)
+{
+  uint8_t k, c, x, hi, lo;
+  uint16_t room;
+  __data uint8_t *q;
+  while(n) {
+    room = flash_page_size - fill;
+    if(got < 16 || length - got <= n || room < 2) { sound_byte(*p++); n--; continue; }
+    k = n;
+    if(room - 1 < k) k = (uint8_t)(room - 1);
+    q = xfer_page + fill;
+    fill += k; got += k; n -= k;
+    hi = (uint8_t)(snd_crc_net >> 8); lo = (uint8_t)snd_crc_net;
+    do {
+      c = *p++; *q++ = c;
+      x = hi ^ c; x ^= x >> 4;
+      hi = lo ^ (uint8_t)(x << 4) ^ (uint8_t)(x >> 3);
+      lo = x ^ (uint8_t)(x << 5);
+    } while(--k);
+    snd_crc_net = ((uint16_t)hi << 8) | lo;
+    oki_pump(0);
+  }
+}
+#endif
 
 void sound_end(uint8_t complete)
 {
   fetching = 0;
   want = 0xFF;
+#ifdef LINK_ESP
+  if(oki_streaming) {
+    /* Already playing: what is in is played out, whatever the end (a
+     * page not filled when the connection broke is dropped). */
+    cut = !complete || got != length;
+    ready = 1;
+    log_line(cut ? "sound: cut short, playing" : "sound: in");
+    return;
+  }
+#endif
   if(!complete || got != length) {
     log_s("sound: incomplete at "); log_dec((uint16_t)got); log_nl();
     oki_last = 3; oki_bursts = (uint16_t)(got >> 8); oki_stalls = 0;
@@ -113,6 +223,18 @@ void sound_end(uint8_t complete)
 
 uint8_t sound_poll(void)
 {
+#ifdef LINK_ESP
+  if(oki_streaming) {
+    if(!ready) { oki_pump(0); return 0; }       /* still arriving: fed from here too */
+    oki_stream_end();                           /* all in: the rest, without a pause */
+    ready = 0;
+    if(cut) {
+      oki_last = 3; oki_bursts = (uint16_t)(got >> 8); oki_stalls = 0;
+      return 1;
+    }
+  } else
+#endif
+  {
   if(!ready || ears_busy() || !net_idle()) return 0;
   log_line("sound: playing");
   /* ready stays set while it plays: oki_play() calls ears_poll() between
@@ -120,9 +242,11 @@ uint8_t sound_poll(void)
    * (an ear started under the sound, v1-everyday-proof s5, 2026-12-21). */
 #ifdef LINK_ESP
   chor_sound(1);                /* the choreography that came with it starts with it */
+  oki_first = ticks() - t_begin; oki_lead = 0; oki_dry = 0;
 #endif
   oki_play(PG_SND_DL, length - 16);
   ready = 0;
+  }
   /* The same pages once more with E8, the opcode they were played with,
    * and with the loader's 52 (which misread on Lazare, 2026-11-30:
    * sc=B8BFB8BF0A69 for a file of B8BF). */

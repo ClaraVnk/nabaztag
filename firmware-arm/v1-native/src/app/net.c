@@ -433,6 +433,16 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       t.eh = ears_home_report(t.line);
       if(t.eh) { puts_code("&eh="); for(i = 0; i < 6; i++) put_hex_upper(t.line[i]); }
       if(oki_last) {
+#ifdef LINK_ESP
+        /* the wait before its first sample in ticks, the times the chip
+         * ran dry under it, and how much was in when it started, in
+         * units of 256 B (0: fetched whole first), 10 hex digits; before
+         * sp=, whose sc= ends the line for the proofs that read it */
+        puts_code("&sf=");
+        put_hex_upper((uint8_t)(oki_first >> 8)); put_hex_upper((uint8_t)oki_first);
+        put_hex_upper((uint8_t)oki_dry);
+        put_hex_upper((uint8_t)(oki_lead >> 8)); put_hex_upper((uint8_t)oki_lead);
+#endif
         puts_code("&sp="); put_hex_upper(oki_last);
         put_hex_upper((uint8_t)(oki_bursts >> 8)); put_hex_upper((uint8_t)oki_bursts);
         put_hex_upper((uint8_t)(oki_stalls >> 8)); put_hex_upper((uint8_t)oki_stalls);
@@ -820,7 +830,12 @@ void net_poll(void)
   }
   if(esp_cmd('R', 0)) { tcp_close("timeout"); state = NET_DOWN; return; }   /* the bridge is silent */
   n = esp_len;
-  for(i = 0; i < n; i++) http_byte(tx[i]);
+  for(i = 0; i < n; i++) {
+    if(!(i & 31)) oki_pump(0);  /* the line is silent: a sound playing as it arrives is fed (oki.c) */
+    /* a sound's body: all that is left of this answer at once (sound.c) */
+    if(t.http == 2 && t.kind == REQ_SOUND && t.ok) { t.body += (uint8_t)(n - i); sound_bytes(tx + i, (uint8_t)(n - i)); break; }
+    http_byte(tx[i]);
+  }
   if(n) timer = ticks();
   if(esp_status == ESP_EOF) {
     t.st = T_CLOSED;

@@ -49,6 +49,12 @@ static uint8_t flash_status(void)
  * (10.92 ms, counted on TMR1's overflow flag) is kept on meanwhile, and the
  * ears watched, or a push (app/ears.c) runs on through a sound's download,
  * a page written at a time (the emulator's --flash-busy, 2026-12-20). */
+#if defined(LINK_ESP) && !defined(LOADER)
+/* A page left to program by itself (flash_write_start): nothing may be read
+ * from the chip until it is done. */
+static uint8_t flash_pending;
+#endif
+
 static void flash_wait(void)
 {
   while(!(flash_status() & 0x80)) {
@@ -56,8 +62,14 @@ static void flash_wait(void)
 #ifndef LOADER
     timer_poll();
     ears_poll();
+#ifdef LINK_ESP
+    oki_pump(2);                /* a sound playing as it arrives: fed from RAM meanwhile (app/oki.c) */
+#endif
 #endif
   }
+#if defined(LINK_ESP) && !defined(LOADER)
+  flash_pending = 0;
+#endif
 }
 
 /* The 24 address bits: page on the top bits, byte on the low 9 or 10. */
@@ -103,8 +115,29 @@ uint8_t flash_read_op = 0xE8;
 #define READ_OP 0xE8
 #endif
 
+#if defined(LINK_ESP) && !defined(LOADER)
+uint8_t flash_idle(void)
+{
+  if(flash_pending && (flash_status() & 0x80)) flash_pending = 0;
+  return !flash_pending;
+}
+
+/* A read left open for the caller to clock its bytes out (spi_xfer) and
+ * close (FLASH_CS = 1): the OKI's ring takes a few at a time (app/oki.c). */
+void flash_read_open(uint16_t page, uint16_t offset)
+{
+  FLASH_CS = 0;
+  spi_xfer(READ_OP);
+  flash_addr(page, offset);
+  spi_xfer(0); spi_xfer(0); spi_xfer(0); spi_xfer(0);
+}
+#endif
+
 void flash_read(uint16_t page, uint16_t offset, __data uint8_t *buf, uint16_t n)
 {
+#if defined(LINK_ESP) && !defined(LOADER)
+  if(flash_pending) flash_wait();
+#endif
   FLASH_CS = 0;
   spi_xfer(READ_OP);
   flash_addr(page, offset);
@@ -112,6 +145,10 @@ void flash_read(uint16_t page, uint16_t offset, __data uint8_t *buf, uint16_t n)
   while(n--) *buf++ = spi_xfer(0xFF);
   FLASH_CS = 1;
 }
+
+#if defined(LINK_ESP) && !defined(LOADER)
+uint8_t flash_no_wait;          /* set around a fetched sound's writes (app/sound.c) */
+#endif
 
 void flash_write(uint16_t page, __data const uint8_t *buf, uint16_t n)
 {
@@ -127,6 +164,14 @@ void flash_write(uint16_t page, __data const uint8_t *buf, uint16_t n)
   spi_xfer(0x83);               /* buffer 1 to main memory, with erase */
   flash_addr(page, 0);
   FLASH_CS = 1;
+#if defined(LINK_ESP) && !defined(LOADER)
+  /* A fetched sound's page programs by itself (up to 20 ms, tEP) while the
+   * next bytes come over the bridge's line: waited for, each page cost the
+   * download its 20 ms and a sound of 30 s came in at 4.3 kB a second
+   * where the chip plays 8 (the emulator's --flash-busy 20, 2026-12-22).
+   * The data is in the chip's own buffer: the caller's page is free. */
+  if(flash_no_wait) { flash_pending = 1; return; }
+#endif
   flash_wait();
 }
 
