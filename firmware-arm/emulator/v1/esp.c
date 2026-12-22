@@ -15,7 +15,8 @@
  * make are options: an answer lost (--esp-lose N), a bit of one flipped
  * (--esp-corrupt N), a command's byte flipped on its way (--esp-garble N),
  * the Wi-Fi gone for a while (--esp-wifi-down AT SECONDS), the bridge slow
- * to answer (--esp-latency MS).
+ * to answer (--esp-latency MS), the server not answering while the Wi-Fi
+ * is up (--esp-server-down AT SECONDS; 0 seconds: for good).
  *
  * The bridge's adoption key (../../v1-esp32/main/kx.c) is a schedule here:
  * --esp-kx-at SECONDS STATE COLOURS (up to eight) says what 'S' answers
@@ -52,6 +53,7 @@ static struct {
   uint16_t port80;
   uint8_t  sn[6];
   double   wifi_at, latency_ms, down_at, down_for;
+  double   srv_down_at, srv_down_for;   /* --esp-server-down: no connection can be made then */
   double   ring_at;                     /* --esp-ring-at: the Terrier rings once then; <0 never */
   int      live, rung;                  /* the session up (with --esp-ring-at), rings served */
   struct { double at; int state; uint8_t colors[5]; } kx[8];   /* --esp-kx-at */
@@ -61,7 +63,7 @@ static struct {
   int      fd, state;                   /* LINK_* of the connection */
   int      setup;
   unsigned opens, bytes_up, bytes_down, lost, corrupted, garbled;
-} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1, .ring_at = -1,
+} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1, .srv_down_at = -1, .ring_at = -1,
         .sn = { 0x00, 0x19, 0xdb, 0x00, 0xbe, 0xef } };
 
 static int tty = -1;                    /* --esp-tty: a real bridge */
@@ -111,6 +113,11 @@ static void h_open(int tls, uint16_t port, const char *host)
   snprintf(p, sizeof(p), "%u", port == 80 && E.port80 ? E.port80 : port);
   board_log("esp: open %s:%u%s -> %s:%s", host, port, tls ? " (TLS asked: not modelled, plain)" : "", E.warren, p);
   if(h_wifi() != WIFI_UP) { E.state = LINK_NO_WIFI; return; }
+  if(E.srv_down_at >= 0 && now_s() >= E.srv_down_at && (E.srv_down_for == 0 || now_s() < E.srv_down_at + E.srv_down_for)) {
+    board_log("esp: the server does not answer (--esp-server-down)");
+    E.state = LINK_FAILED;
+    return;
+  }
   if(getaddrinfo(E.warren, p, &hints, &ai) || !ai) { E.state = LINK_FAILED; return; }
   E.fd = socket(AF_INET, SOCK_STREAM, 0);
   if(E.fd < 0 || connect(E.fd, ai->ai_addr, ai->ai_addrlen)) {
@@ -251,6 +258,8 @@ void esp_set(const char *what, double v)
   else if(!strcmp(what, "down-at")) E.down_at = v;
   else if(!strcmp(what, "down-for")) E.down_for = v;
   else if(!strcmp(what, "ring-at")) E.ring_at = v;
+  else if(!strcmp(what, "srv-down-at")) E.srv_down_at = v;
+  else if(!strcmp(what, "srv-down-for")) E.srv_down_for = v;
   else if(!strcmp(what, "old-s")) E.old_s = (int)v;
 }
 

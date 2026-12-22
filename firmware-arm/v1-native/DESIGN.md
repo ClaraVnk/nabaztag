@@ -647,3 +647,13 @@ poll that carried it is answered (it went with every poll), a sound offered
 while asleep left with the Terrier (it was fetched and played in the
 night), the count of polls never back at 0. +296 B (25,814 to 26,110 B),
 14 B of RAM. Proof: `../emulator/tools/v1-reborn-diag-proof.sh`.
+
+No server (2026-12-22): as a Naboot rabbit's `boot_noserver`, in Clara's
+words of what Nabazprout showed (2026-11-19): "ventre + nez clignotent
+violet et la respiration est verte". The bridge says the Wi-Fi is up and
+no poll was answered for two minutes (from the Wi-Fi coming up, or from
+the last answer): the nose and the belly's three LEDs blink violet, half a
+second lit and half dark, and the base breathes green, until a poll is
+answered. A Wi-Fi that is down keeps the base in blue, and a rabbit asleep
+stays dark. +240 B (26,110 to 26,350 B), 7 B of RAM. Proof:
+`../emulator/tools/v1-reborn-noserver-proof.sh`.

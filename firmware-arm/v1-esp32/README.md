@@ -314,6 +314,14 @@ blue LED and GPIO9 their BOOT button, both left alone here. Their antenna
 is a small ceramic one: the signal shows on the page, worth reading once
 the board is in the rabbit's head.
 
+## What the rabbit shows of its network
+
+| The LEDs | What it means |
+|---|---|
+| the base blue | no Wi-Fi: the bridge is not on the network (wrong password, out of range, or its access point is open) |
+| the nose and the belly blinking violet, the base breathing green | the Wi-Fi is up and the Terrier has not answered for two minutes (as a Naboot rabbit) |
+| the base breathing in its colour | all is well |
+
 ## To measure on the rabbit, before anything is soldered
 
 1. **Which end of J3 is pin 1.** On 2026-11-22, with Violet's 1.4b
