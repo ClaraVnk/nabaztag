@@ -1462,6 +1462,7 @@ from `firmware-arm/emulator`:
 
 ```sh
 tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
+tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1471,6 +1472,14 @@ tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
   with the Terrier; a request longer than one payload in two writes. The
   bridge's side of it (the twelve bytes in `S`) is the case `tel` of
   `firmware-arm/emulator/tools/v1-reborn-kx-proof.sh`, in QEMU.
+
+- `v1-reborn-noserver-proof.sh`: no server as a Naboot rabbit says it.
+  Two minutes after the last answered poll with the Wi-Fi up, the nose and
+  the belly blink violet and the base breathes green (read off the LED
+  driver's outputs and its dot correction), gone at the first answered
+  poll; never with the Wi-Fi down, never asleep. The emulator's
+  `--esp-server-down AT SECONDS` takes the server away (0 seconds: for
+  good). About fifteen minutes.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 

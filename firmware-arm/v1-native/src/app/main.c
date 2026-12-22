@@ -83,6 +83,23 @@ static uint16_t key_bits = LEDS_NO_KEY; /* the adoption key's colours, while the
 #else
 #define KEYED 0
 #endif
+#ifdef LINK_ESP
+/* No server (2026-12-22; a Naboot rabbit's boot_noserver, in Clara's words
+ * of what Nabazprout showed, 2026-11-19: "ventre + nez clignotent violet et
+ * la respiration est verte"): the bridge says the Wi-Fi is up and no poll
+ * was answered for two minutes. The nose and the belly's three LEDs blink
+ * violet, the base breathes green, until a poll is answered. A Wi-Fi that
+ * is down keeps the look it had (the base blue): a Wi-Fi problem still
+ * looks like one. Not while asleep: the rabbit that lost its server in
+ * the night stays as it was. */
+#define NOSERVER_TICKS  (120 * TICKS_PER_S)
+#define NOSERVER_ON     (LED_TOP_R | LED_TOP_B | LED_MR_R | LED_MR_B | LED_MID_R | LED_MID_B | LED_ML_R | LED_ML_B)
+static uint8_t  noserver;               /* 1 lit, 2 dark: the blink's half */
+static uint16_t served_at, blink_at;
+#define NOSERVER noserver
+#else
+#define NOSERVER 0
+#endif
 static void show(uint16_t on)
 {
   net_leds = on;                        /* the network's LEDs, back after an order */
@@ -292,8 +309,19 @@ void main(void)
     /* At rest on the Terrier: everything dark but the bottom LED, violet,
      * breathing, as a v2's base (Clara, 2026-11-25: the network's green
      * progress stayed lit, all but one LED). An order lights at full. */
+#ifdef LINK_ESP
+    if(r == NET_READY && !noserver && !net_slept && (uint16_t)(ticks() - served_at) > NOSERVER_TICKS) {
+      noserver = 2;
+      log_line("leds: no server");
+    }
+    if(noserver && (uint16_t)(ticks() - blink_at) > MS_TO_TICKS(500)) {
+      blink_at = ticks();
+      noserver ^= 3;
+      show(noserver == 1 ? NOSERVER_ON | LED_BOT_G : LED_BOT_G);
+    }
+#endif
     if(KEYED) ;
-    else if(net_leds == LED_REST && LED_REST && !ordered) {
+    else if(((net_leds == LED_REST && LED_REST) || NOSERVER) && !ordered) {
       if((uint16_t)(ticks() - breath_at) > MS_TO_TICKS(40)) {
         breath_at = ticks();
         /* Plain steps: SDCC kept breath at 0x7F with the assignment inside
@@ -309,6 +337,9 @@ void main(void)
     r = net_state();
     if(r != last_net) {
       last_net = r;
+#ifdef LINK_ESP
+      noserver = 0; served_at = ticks();    /* two minutes from the Wi-Fi coming up */
+#endif
       show(r == NET_DOWN ? (prism_link() ? LED_BOT_G : LED_BOT_B)
          : r == NET_DHCP ? LED_BOT_G
          : r == NET_DNS  ? (LED_BOT_G | LED_MID_G)
@@ -316,6 +347,9 @@ void main(void)
     }
     if(polls_answered != last_polls) {
       last_polls = polls_answered;
+#ifdef LINK_ESP
+      noserver = 0; served_at = ticks();
+#endif
       show(LED_REST);
       update_confirm();
       ears_go();

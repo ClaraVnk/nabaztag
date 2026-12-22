@@ -11,7 +11,7 @@
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
  *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS] [--esp-tty PATH]
- *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s] [--esp-s3]
+ *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s] [--esp-s3] [--esp-server-down AT SECONDS]
  *         [--ears-at SLOT0 SLOT1]
  *         [--ear-sag EAR] [--power-cut AT_SECONDS]...
  *
@@ -225,6 +225,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-wifi-down") && i + 2 < argc) { esp_set("down-at", atof(argv[i + 1])); esp_set("down-for", atof(argv[i + 2])); i += 2; }
+    else if(!strcmp(argv[i], "--esp-server-down") && i + 2 < argc) { esp_set("srv-down-at", atof(argv[i + 1])); esp_set("srv-down-for", atof(argv[i + 2])); i += 2; }
     else if(!strcmp(argv[i], "--bcast-deaf")) gw_set_bcast_deaf(1);
     else if(!strcmp(argv[i], "--press") && i + 2 < argc && presses < 8) {
       press[presses].at_ms = (uint64_t)(atof(argv[i+1]) * 1000);

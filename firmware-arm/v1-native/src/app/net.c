@@ -693,6 +693,7 @@ void net_rx(uint16_t len)
 #ifdef LINK_ESP
 static uint16_t ring_at;
 static uint8_t live;
+uint8_t net_slept;
 void net_init(void) { state = NET_DOWN; timer = ticks(); }
 uint8_t net_state(void) { return state; }
 /* the same two as the card's (sound.c, main.c): an ESP build that no longer
@@ -779,6 +780,7 @@ void net_poll(void)
       if(t.sd) input_sent(t.sd);
       if(t.eh) ears_home_sent();
       if(t.asleep) sound_hold();
+      net_slept = t.asleep;
       log_s("poll "); log_dec(polls_answered); log_s(" done, "); log_dec(t.body); log_line(" B");
     }
   } else if(esp_status > ESP_EOF) {
