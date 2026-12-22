@@ -27,6 +27,8 @@ extern struct settings settings;
 void wifi_start(void);
 int  wifi_state(void);                  /* WIFI_* */
 int  wifi_rssi(void);
+int  wifi_channel(void);                /* 0 unknown */
+unsigned wifi_drops(void);              /* the times the network was lost since the start */
 bool wifi_setup_open(void);
 void wifi_setup(void);                  /* open the set-up access point */
 void wifi_save(void);                   /* the settings to NVS, then a restart */
@@ -38,6 +40,7 @@ void conn_open(int tls, uint16_t port, const char *host);
 int  conn_write(const uint8_t *p, unsigned n);
 int  conn_read(uint8_t *p, unsigned max, unsigned *n);
 void conn_close(void);
+unsigned conn_failures(void);           /* connections that could not be made, since the start */
 
 /* psk.c: a connection proved by the adoption key (kx.c), TLS 1.3 PSK */
 struct psk_conn;

@@ -22,6 +22,7 @@
 
 struct settings settings;
 static volatile bool up, ap_open, ap_wanted;
+static volatile unsigned drops;
 static int ap_seconds;
 static const char *TAG = "wifi";
 
@@ -59,7 +60,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
   (void)arg; (void)data;
   if(base == WIFI_EVENT && id == WIFI_EVENT_STA_START) esp_wifi_connect();
-  else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { up = false; esp_wifi_connect(); }
+  else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { if(up) drops++; up = false; esp_wifi_connect(); }
   else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) { up = true; ESP_LOGI(TAG, "up"); }
 }
 
@@ -113,6 +114,14 @@ int wifi_rssi(void)
   wifi_ap_record_t r;
   return up && esp_wifi_sta_get_ap_info(&r) == ESP_OK ? r.rssi : 0;
 }
+
+int wifi_channel(void)
+{
+  wifi_ap_record_t r;
+  return up && esp_wifi_sta_get_ap_info(&r) == ESP_OK ? r.primary : 0;
+}
+
+unsigned wifi_drops(void) { return drops; }
 
 /* From the serial task: only a flag, the Wi-Fi is restarted by wifi_tick. */
 void wifi_setup(void) { ap_wanted = true; }

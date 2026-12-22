@@ -11,7 +11,7 @@
  *         [--dns-mute UNTIL_SECONDS] [--pic 6525|6627] [--pic-flash FILE] [--trace-flash]
  *         [--trace-oki] [--trace-oki-time] [--trace-clocks] [--oki-fifo BYTES]
  *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS] [--esp-tty PATH]
- *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s]
+ *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s] [--esp-s3]
  *         [--ears-at SLOT0 SLOT1]
  *         [--ear-sag EAR] [--power-cut AT_SECONDS]...
  *
@@ -219,7 +219,8 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--esp-latency") && i + 1 < argc) esp_set("latency", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-ring-at") && i + 1 < argc) esp_set("ring-at", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-kx-at") && i + 3 < argc) { esp_kx_at(atof(argv[i + 1]), atoi(argv[i + 2]), argv[i + 3]); i += 3; }
-    else if(!strcmp(argv[i], "--esp-old-s")) esp_set("old-s", 1);
+    else if(!strcmp(argv[i], "--esp-old-s")) esp_set("old-s", 9);
+    else if(!strcmp(argv[i], "--esp-s3")) esp_set("old-s", 12);
     else if(!strcmp(argv[i], "--esp-lose") && i + 1 < argc) esp_set("lose", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));

@@ -559,6 +559,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 | `sp=` | 18 (10 before 2026-11-30) | outcome (2: 01 played, 02 silent switch, 03 download cut short, 04 refused), bursts (4), time-outs (4), bursts that waited for the IRQ line (4), the play's length in ticks of 10.92 ms (4) |
 | `va=` | 2 | the sound switch's raw reading |
 | `eh=` | 12 (since 2026-12-16) | the ears' homes, once both have looked for theirs and until a poll that carried it is answered: for ear 0 then ear 1, the state (2: 00 unknown, 02 home found, 03 no hole in 3 s, left alone, 04 it restarted the rabbit, never driven), the ticks of 10.92 ms from the last hole to the one after the gap (2; about 0x92 for Newbaztag's 1.59 s, FF for 2.8 s or more), the holes counted before the gap (2). What Lazare's wheels really are was never measured: this says it |
+| `bt=` | 26 (the bridge's build, since 2026-12-22) | with every poll, what the bridge said in its last `S` (its version 4): the signal in dBm (2, signed), then its twelve bytes as they are (`../v1-esp32/main/link.h`, `LINK_TEL`): format 01, the bridge's version (6), the Wi-Fi channel (2), the times the Wi-Fi was lost since its start (2), the minutes since its start (4), why it started (2, `esp_reset_reason`), the line's frames with a wrong CRC (2), its repeated commands (2), the connections that failed (2). Not sent behind a bridge that says none |
 | `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
 
 ## 9. Risks, and what the emulator could not establish
@@ -635,3 +636,14 @@ LEDs. Orange is red with its green at 0x40 of 0x7F by dot correction:
 `leds_dc` takes, in this build, the outputs to dim. +796 B (25,018 to
 25,814 B, both PICs) and 2 B of RAM; the card's build has no room and is
 unchanged, byte for byte. Proof: `../emulator/tools/v1-reborn-colours-proof.sh`.
+
+The bridge's own state (2026-12-22): the twelve bytes that follow the key
+in `S` since the bridge's version 4 are kept with the signal and sent in
+every poll as `bt=` (section 8); the PIC reads none of them. A request
+longer than one payload (240 B: the poll after a sound, with every report
+and a long server name) goes in two writes. And three things the card's
+build did at the end of a poll and this one did not: `eh=` stopped once a
+poll that carried it is answered (it went with every poll), a sound offered
+while asleep left with the Terrier (it was fetched and played in the
+night), the count of polls never back at 0. +296 B (25,814 to 26,110 B),
+14 B of RAM. Proof: `../emulator/tools/v1-reborn-diag-proof.sh`.

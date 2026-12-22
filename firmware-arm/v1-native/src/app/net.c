@@ -71,6 +71,12 @@ static uint8_t  last_head[8];
  * buffer is shared with esp.c, a command's payload out, its answer's in. */
 uint8_t net_tx[TX_SIZE];
 #define tx net_tx
+/* ESP_W_MAX: a proof's build, to cut every request in two (v1-reborn-diag-proof.sh). */
+#ifndef ESP_W_MAX
+#define ESP_W_MAX       ESP_MAX
+#endif
+#define BT_LEN          13               /* bt=: the signal, then the bridge's twelve bytes */
+static uint8_t bt[BT_LEN], bt_have;
 #else
 static uint8_t  tx[TX_SIZE];
 #endif
@@ -414,6 +420,10 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       /* Telemetry (2026-11-26): why the last start (RCON: 1x TO clear =
        * watchdog, POR/BOR clear = power), and what the last sound did. */
       if(!polls_answered) { puts_code("&rc="); put_hex_upper(boot_rcon); }
+#ifdef LINK_ESP
+      /* the bridge's Wi-Fi, as its last 'S' said it (key_seen) */
+      if(bt_have) { puts_code("&bt="); for(i = 0; i < BT_LEN; i++) put_hex_upper(bt[i]); }
+#endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */
       t.eh = ears_home_report(t.line);
@@ -476,13 +486,20 @@ static void http_open(uint8_t kind)
     __data const char *h = net_server;
     tx[0] = 0; tx[1] = 0; tx[2] = 80;
     while(*h) tx[n++] = (uint8_t)*h++;
-    t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0;
+    t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0; t.asleep = 0;
     t.st = T_OPEN;
     timer = ticks();
     if(esp_cmd('O', n)) return;
     tcp_send(0, 1);
-    if(txp <= ESP_MAX) esp_cmd('W', (uint8_t)txp);
-    else log_line("net: request too long");
+    /* A request longer than one payload (the first poll after a sound,
+     * with every report: 258 B with bt=) goes in two writes; the bridge
+     * keeps them until the connection is up. */
+    if(txp > ESP_W_MAX) {
+      if(esp_cmd('W', ESP_W_MAX)) return;
+      txp -= ESP_W_MAX;
+      for(n = 0; n < (uint8_t)txp; n++) tx[n] = tx[n + ESP_W_MAX];
+    }
+    esp_cmd('W', (uint8_t)txp);
   }
 #else
   t.lport = 0x1000 | (ticks() & 0x0FFF);
@@ -691,6 +708,16 @@ void net_report(void) {}
 static void key_seen(void)
 {
   if(esp_len > 11) leds_key(tx[9] == 1 ? ((uint16_t)tx[10] << 8 | tx[11]) & 0x7FFF : LEDS_NO_KEY);
+  /* The bridge's own state (its version 4, ../../v1-esp32/README.md, "What
+   * the bridge says of itself"): the signal and twelve bytes the PIC does
+   * not read, kept for the next poll's bt=. The rabbit never had a way to
+   * say how its Wi-Fi was doing. */
+  if(esp_len >= 12 + BT_LEN - 1) {
+    uint8_t i;
+    bt[0] = tx[7];
+    for(i = 1; i < BT_LEN; i++) bt[i] = tx[11 + i];
+    bt_have = 1;
+  }
 }
 
 /* The bridge is asked, never heard unasked: its state once a second until
@@ -744,8 +771,14 @@ void net_poll(void)
     if(t.kind == REQ_IMAGE) update_end(1);
     else if(t.kind == REQ_SOUND) sound_end(1);
     else {
-      polls_answered++;
+      /* As the card's build ends a poll (above): the count never 0 again,
+       * eh= sent once, a sound offered while asleep left with the Terrier.
+       * The bridge's build had none of the three until 2026-12-22: eh= at
+       * every poll, a sound fetched and played in the night. */
+      if(++polls_answered == 0) polls_answered = 1;
       if(t.sd) input_sent(t.sd);
+      if(t.eh) ears_home_sent();
+      if(t.asleep) sound_hold();
       log_s("poll "); log_dec(polls_answered); log_s(" done, "); log_dec(t.body); log_line(" B");
     }
   } else if(esp_status > ESP_EOF) {

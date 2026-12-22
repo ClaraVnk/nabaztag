@@ -51,7 +51,11 @@ void wifi_start(void)
 }
 
 int  wifi_state(void) { return up ? WIFI_UP : WIFI_JOINING; }
-int  wifi_rssi(void) { return 0; }
+/* What a real bridge reads off its radio, fixed here so that the proof can
+ * look for it in 'S' (v1-reborn-kx-proof.sh, case tel). */
+int  wifi_rssi(void) { return -61; }
+int  wifi_channel(void) { return 6; }
+unsigned wifi_drops(void) { return 2; }
 bool wifi_setup_open(void) { return false; }
 void wifi_setup(void) {}
 void wifi_save(void) {}
