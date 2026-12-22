@@ -547,6 +547,7 @@ meaning; ours start at 0x10:
 | 16 confirm | none | the Terrier saw this version: the application confirms the loader's state now instead of at the first answered poll (optional; the first poll already does it) |
 | 17 nose | mode (1): 0 off, 1 a flash every two seconds, 2 two | the bridge's build only (`cp=` bit 02): the top LED in violet over the breath, as a tag's nose says something waits; not over ordered LEDs, the key's colours, "no server", nor asleep. Kept until told otherwise; the Terrier says it with every answer |
 | 18 volume | the OKI's attenuation for the sounds (1): 03 to 0F, FF the switch's own | the bridge's build only (`cp=` bit 04): register 63 at each sound, where a v1 had its three-position switch only; the switch on silent still silences. Kept in RAM; the Terrier says it with every answer |
+| 19 choreography | flags (1: bit 0, start with this answer's sound), then steps of 2 bytes: tenths of a second since the step before, then what (3 bits: 0-4 a LED as frame 12, 5 the left ear, 6 the right, 7 nothing) and its value (5 bits: R1 G2 B4, or a place 0-16) | the bridge's build only (`cp=` bit 08): `chor.c` keeps the time, 120 steps at most; with a sound it starts when the sound does and plays under it, the ears too. The LEDs come back a second after the last step; the places of frame 11 are not taken while it plays and are at the next poll |
 
 The request keeps Violet's shape (`sn`, `v`, `st`, `tc`, `sd`) so that the
 Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
@@ -699,3 +700,10 @@ The server set on the bridge's page (2026-12-22): asked once when the
 bridge comes up (`N`), kept in RAM in place of the configuration's until
 the next start. +182 B (26,870 to 27,052 B). Step 5 of
 `../emulator/tools/v1-reborn-presses-proof.sh`.
+
+The choreography (2026-12-22): frame 19 above, +1,096 B (27,052 to
+28,148 B) and 255 B of RAM, 240 of them its steps. An ear under a sound
+was held back since 2026-12-16 (a motor started before `oki_play()` was
+not counted); `oki_play()` polls the ears since, and lets one start while
+a choreography plays. Not heard on a rabbit: what a motor does to the
+sound. Proof: `../emulator/tools/v1-reborn-chor-proof.sh`.

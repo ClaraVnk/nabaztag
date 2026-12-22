@@ -204,6 +204,7 @@ void    leds_set(uint16_t onoff);        /* bit 15 top R, 14 top B, 13 top G ...
 /* --- app/ears.c */
 void    ears_init(void);
 void    ears_poll(void);
+void    ears_ask(uint8_t ear, uint8_t place);      /* one ear to a place (chor.c) */
 void    ears_goto(uint8_t left, uint8_t right);  /* frame 11: each ear to a place, 0-16 holes */
 uint8_t ears_home_report(__data uint8_t *six);   /* 1 once the ears looked for their homes: eh= */
 void    ears_go(void);                           /* the motors may run: a poll was answered, or 20 s */
@@ -278,6 +279,11 @@ uint8_t ears_busy(void);
 extern uint8_t net_tx[340];
 extern uint8_t esp_status, esp_len, esp_setup_wanted;
 extern uint8_t nose_mode;               /* main.c: frame 17 */
+extern uint8_t chor_on;                 /* chor.c: a choreography plays */
+void    chor_begin(void);               /* frame 19 opens */
+void    chor_byte(uint8_t c, uint8_t last);
+void    chor_sound(uint8_t plays);      /* the sound it waited for starts, or will not */
+void    chor_poll(void);
 extern uint8_t oki_att;                 /* oki.c: frame 18 */
 extern uint8_t net_slept;               /* net.c: the last answered poll said asleep */
 uint8_t esp_cmd(uint8_t cmd, uint8_t len);

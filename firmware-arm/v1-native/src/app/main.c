@@ -305,6 +305,9 @@ void main(void)
     prism_poll();
     net_poll();
     ears_poll();
+#ifdef LINK_ESP
+    chor_poll();
+#endif
     /* A fetched sound, once the ears are still; then the next poll at
      * once: it says what the sound did and brings the next one. */
     if(sound_poll()) net_poll_now();

@@ -44,6 +44,12 @@
  */
 #include "board.h"
 
+#ifdef LINK_ESP
+#define CHOR_POLL() chor_poll()
+#else
+#define CHOR_POLL()
+#endif
+
 static const __code uint8_t boot_regs[][2] = {
   { 0x11, 0x21 }, { 0x13, 0x00 }, { 0x15, 0x01 }, { 0x19, 0x1D }, { 0x17, 0x00 }, { 0x17, 0x08 },
   { 0x57, 0x00 }, { 0x55, 0xFF }, { 0x41, 0x00 }, { 0x43, 0xFF }, { 0x45, 0x00 },
@@ -223,8 +229,8 @@ void oki_play(uint16_t page, uint32_t length)
     /* ears_poll() between bursts: an ear pushed or turning while a sound
      * plays is still stopped on time (a blocked one restarts a 1.4b in
      * ~200 ms; the sound plays from inside the network's receive). */
-    ears_poll();
-    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); if(!(k & 63)) ears_poll(); }
+    ears_poll(); CHOR_POLL();
+    { uint16_t k; for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); if(!(k & 63)) { ears_poll(); CHOR_POLL(); } }
       if(k) oki_waits++;
       if(k == 50000) oki_stalls++; }
     timer_poll();
@@ -245,7 +251,7 @@ void oki_play(uint16_t page, uint32_t length)
   }
   /* The tail still in the FIFO plays out: stop when register 0x06 bit 0
    * says the chip is done, as Violet does, not on the last byte sent. */
-  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); if(!(k & 63)) ears_poll(); } }
+  { uint16_t k; for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); if(!(k & 63)) { ears_poll(); CHOR_POLL(); } } }
   oki_ticks = ticks() - oki_ticks;
   oki_wr(0x45, 0x00); oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);    /* Violet's stop, 0x21CA */
   oki_last = 1;

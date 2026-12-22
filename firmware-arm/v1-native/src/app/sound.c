@@ -102,6 +102,9 @@ void sound_end(uint8_t complete)
   if(!complete || got != length) {
     log_s("sound: incomplete at "); log_dec((uint16_t)got); log_nl();
     oki_last = 3; oki_bursts = (uint16_t)(got >> 8); oki_stalls = 0;
+#ifdef LINK_ESP
+    chor_sound(0);
+#endif
     return;
   }
   ready = 1;
@@ -115,6 +118,9 @@ uint8_t sound_poll(void)
   /* ready stays set while it plays: oki_play() calls ears_poll() between
    * bursts, and next_move() keeps the ears still only while sound_ready()
    * (an ear started under the sound, v1-everyday-proof s5, 2026-12-21). */
+#ifdef LINK_ESP
+  chor_sound(1);                /* the choreography that came with it starts with it */
+#endif
   oki_play(PG_SND_DL, length - 16);
   ready = 0;
   /* The same pages once more with E8, the opcode they were played with,

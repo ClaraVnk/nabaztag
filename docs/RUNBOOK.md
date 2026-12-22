@@ -1466,6 +1466,7 @@ tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
 tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
 tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
+tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1504,6 +1505,14 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
   switch still silent. The five LEDs for 20 s, with the frame the
   Terrier's `/leds` makes (the Terrier's own tests hold the same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
   polls FROM to TO. About six minutes.
+
+- `v1-reborn-chor-proof.sh`: a choreography (frame 19). By itself: each
+  LED step at its tenth of a second, each ear asked at its own, the LEDs
+  back a second after the last, the ear places of a poll answered
+  meanwhile not taken. With a sound: it waits for it, starts with it, an
+  ear turns and stops at its place under it, and the OKI's FIFO is never
+  empty before the sound's end. With a sound that never comes: nothing
+  plays. About five minutes.
 
 The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
 Naboot's for a v1: its style sheets taken from `firmware-arm/pages` at
