@@ -1535,6 +1535,20 @@ cd firmware-arm/emulator && tools/v1-bridge-portal-proof.sh /tmp/portal   # PASS
 tools/v1-bridge-portal-shots.sh /tmp/portal /tmp/portal-shots             # each page beside Naboot's, phone and desktop
 ```
 
+mDNS on the same image (`firmware-arm/v1-esp32/main/mdns.c`):
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-mdns-proof.sh /tmp/mdns   # PASS v1-bridge-mdns
+```
+
+The bridge's own name ("nabaztag-xxxx.local") said unasked and in answer to
+a question; a server named in `.local` asked of the house's responder
+(`firmware-arm/emulator/tools/v1_mdns_house.py`), then adopted and polled
+on its key; a `.local` name nobody has failing to the PIC; a name that is
+not `.local` never asked there. QEMU's user network carries no multicast:
+in the proof's build the group is the machine QEMU runs on. Not proven
+there: the multicast itself on a real Wi-Fi.
+
 Every field saved and read back after a cold start (network typed or
 picked, passphrase, serial number, HTTPS, fixed address, server, proxy);
 nothing taken from the house's side (403); the server and the proxy only

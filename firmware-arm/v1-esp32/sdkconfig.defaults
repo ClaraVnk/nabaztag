@@ -18,3 +18,7 @@ CONFIG_MBEDTLS_SSL_TLS1_3_KEXM_PSK=n
 CONFIG_MBEDTLS_SSL_TLS1_3_KEXM_EPHEMERAL=y
 CONFIG_MBEDTLS_SSL_TLS1_3_KEXM_PSK_EPHEMERAL=y
 CONFIG_MBEDTLS_HKDF_C=y
+# A server named "something.local" (a Home Assistant add-on's) is asked of
+# the house's network by lwIP itself; the IDF's default, said here because
+# the bridge counts on it (main/mdns.c, v1-bridge-mdns-proof.sh).
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y

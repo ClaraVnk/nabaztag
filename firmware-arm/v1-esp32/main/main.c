@@ -147,6 +147,7 @@ void app_main(void)
   portal_start();
 #ifndef BENCH
   push_start();
+  mdns_start();
 #endif
 
   link_init(&pic_link, &host);
