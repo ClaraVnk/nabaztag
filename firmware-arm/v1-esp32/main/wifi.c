@@ -58,6 +58,11 @@ static void apply(void)
     esp_wifi_set_config(WIFI_IF_AP, &ap);
   }
   esp_wifi_start();
+  /* 8 dBm, not the 20 the IDF starts with: on the relay, the same
+   * SuperMini, an iPhone never associated with the set-up cell at 20 (its
+   * badly matched antenna garbles its own frames) and did at the first try
+   * at 8 (2026-12-22, ../v1-relay). Asked for in 0.25 dBm. */
+  esp_wifi_set_max_tx_power(8 * 4);
 }
 
 void wifi_start(void)

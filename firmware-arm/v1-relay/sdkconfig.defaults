@@ -1,0 +1,12 @@
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# The setup on the USB port (Improv Wi-Fi, or lines typed in a terminal).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=y
+# NAT between the rabbit's cell and the house (esp_netif_napt_enable).
+CONFIG_LWIP_IP_FORWARD=y
+CONFIG_LWIP_IPV4_NAPT=y
+# One station on the cell, a few NAT entries are plenty.
+CONFIG_LWIP_IPV4_NAPT_PORTMAP=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

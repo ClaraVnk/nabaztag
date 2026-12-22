@@ -11,6 +11,8 @@ extern uint8_t prism_mac[6];
 extern char prism_ssid[33];
 
 int  prism_link_up(void);
+/* Enabled as an IBSS (port type 0, the setup cell): its SSID and channel. */
+int  prism_ibss(char ssid[33], int *channel);
 void prism_link_down(uint64_t at_ms, uint64_t seconds);
 void prism_link_back_status(uint16_t st);
 int  prism_link_is_down(void);

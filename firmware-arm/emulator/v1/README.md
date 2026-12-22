@@ -88,6 +88,7 @@ Read in the process, against what the sources said:
 | `--oki-fifo BYTES` | a **model** of the OKI's ADPCM FIFO, the chip having no public datasheet: BYTES deep, emptied at the rate register 35 names while register 33 plays; RB2 (the IRQ line) high when register 29 bit 0 enables it and the FIFO is at most half full; register 06 bit 0 = empty; a byte written to a full FIFO is lost and counted. Without it RB2 stays high and 06 reads 1: the firmware sets the pace alone |
 | `--flash-busy MS` | the serial flash busy (status bit 7 low) for MS ms after each page program or erase, as the AT45DB's tEP (up to 20 ms); without it the chip is always ready |
 | `--trace-bus`, `--trace-pins`, `--trace-net`, `--hot` | what the card, the pins, the gateway and the PC did |
+| `--air LISTEN PEER` | the card's ad hoc setup cell (`--press 0 1`: the head held at power-on, port type 0, `nabaztagXX`, channel 11) as 802.11 frames on UDP 127.0.0.1 (`air.c`): beacons, probe responses, the host's frames as IBSS data frames; what comes in is taken as the card would (plain data, its channel, its BSSID) and dropped with its reason otherwise. One datagram a frame, the channel in its first byte. For `../tools/v1-relay-setup-proof.sh`; implies `--realtime` |
 | `--server-vanish AT`, `--server-close AT` | at AT seconds the server dies without a FIN, or closes its connections |
 | `--link-down AT SECONDS` | the access point is gone from AT for SECONDS (0: for good); the card reports link status 2, then 1 when it is back |
 | `--dns-mute UNTIL` | no DNS answer before UNTIL seconds (0: never) |
@@ -98,6 +99,12 @@ firmware lives through a broken network (`../../v1-icsp/IMPROVEMENTS.md`,
 path, DNS asked once per power-on.
 
 ## Proofs
+
+`../tools/v1-relay-setup-proof.sh`: the ESP32-C3 relay's own set-up of a
+rabbit (`../../v1-relay/main/ibss.c`, `v1setup.c`, built for the host)
+against this firmware's setup page, on both dumps: found, read, written,
+read back, started, and the rabbit then joins the relay's cell and asks
+for the Terrier's name.
 
 `../tools/v1-proof.sh` (from `firmware-arm/emulator`, on a machine with podman):
 

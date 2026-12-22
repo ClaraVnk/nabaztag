@@ -140,7 +140,8 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   point's side only (the house's network can read the page, not change
   anything); two slots, and the bootloader returns to the old image if the
   new one does not hold 30 s. The first flash is by USB:
-  `./flash.sh out` (esptool in a container; the addresses are in it).
+  `sh ../v1-c3/c3.sh flash reborn` (Python only, Mac or Linux or Pi; the
+  local out/ or the release), or `./flash.sh out` (esptool in a container).
 
   Since 0.2.0 an image is taken only signed twice, Ed25519 and ML-DSA-65
   (FIPS 204), both over `nabaztag v1-bridge image 1\n` and the image's

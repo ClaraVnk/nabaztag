@@ -13,7 +13,7 @@
  *         [--mssp-strict] [--slider-live] [--realtime] [--flash-busy MS] [--esp-tty PATH]
  *         [--esp-kx-at SECONDS STATE COLOURS]... [--esp-old-s] [--esp-s3] [--esp-server-down AT SECONDS]
  *         [--esp-server NAME] [--esp-server-at SECONDS NAME] [--esp-restart-at SECONDS]
- *         [--ears-at SLOT0 SLOT1]
+ *         [--ears-at SLOT0 SLOT1] [--air LISTEN_PORT PEER_PORT]
  *         [--ear-sag EAR] [--power-cut AT_SECONDS]...
  *
  * --ears-at: the slot each ear's wheel is at on power-on (default 3 3), to
@@ -50,6 +50,7 @@
 
 #include "board.h"
 #include "prism.h"
+#include "air.h"
 #include "esp.h"
 #include "../src/gw.h"
 
@@ -253,6 +254,7 @@ int main(int argc, char **argv)
     }
     else if(!strcmp(argv[i], "--hand") && i + 3 < argc) { ears_hand(atoi(argv[i+1]), atoi(argv[i+2]), (uint64_t)(atof(argv[i+3]) * 1000)); i += 3; }
     else if(!strcmp(argv[i], "--trace-net")) { net_trace = 1; gw_set_trace(1); }
+    else if(!strcmp(argv[i], "--air") && i + 2 < argc) { if(air_open((unsigned)atoi(argv[i+1]), (unsigned)atoi(argv[i+2]))) return 2; i += 2; realtime = 1; }
     else if(!strcmp(argv[i], "--trace-flash")) B.trace_flash = 1;
     else if(!strcmp(argv[i], "--trace-oki")) B.trace_oki = 1;
     else if(!strcmp(argv[i], "--trace-oki-time")) B.trace_oki_time = 1;
@@ -336,7 +338,7 @@ int main(int argc, char **argv)
                              if(rt0.tv_nsec >= 1000000000L) { rt0.tv_sec++; rt0.tv_nsec -= 1000000000L; } }
         if(ahead > 0.002) { struct timespec d = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) }; nanosleep(&d, NULL); }
       }
-      prism_tick(); prism_rx_pump(); gw_poll(); ears_poll(); button_poll(); esp_tty_poll();
+      prism_tick(); prism_rx_pump(); air_poll(); gw_poll(); ears_poll(); button_poll(); esp_tty_poll();
       double now = (double)B.pic.cycles / CYCLES_HZ;
       if(vanish_at >= 0 && now >= vanish_at) { vanish_at = -1; gw_server_vanish(); }
       if(close_at >= 0 && now >= close_at) { close_at = -1; gw_server_close(0); }

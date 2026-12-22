@@ -243,7 +243,7 @@ static void command(uint16_t cmd)
         ssid[n] = 0;
       }
       board_log("card: enable, port type %d (%s), SSID \"%s\"", port_type,
-                port_type == 1 ? "BSS" : port_type == 3 ? "ad-hoc" : "?", ssid);
+                port_type == 1 ? "BSS" : port_type == 3 ? "ad-hoc" : port_type == 0 ? "IBSS" : "?", ssid);
       enabled = 1;
       connected_reported = 0;
       link_at = board_ms() + 300;
@@ -267,7 +267,14 @@ static void command(uint16_t cmd)
       if(b) prism_transmitted(b->data, BUFSIZE);
       reg[R_TXCFID / 2] = p0;
       event(EV_TX);
-      if(!(cmd & 0x100)) {}                        /* no reclaim: buffer stays */
+      /* With reclaim (bit 8) the card hands the buffer back: its FID in
+       * ALLOCFID and an Alloc event, which Violet's firmware waits for
+       * after every frame (0x304C: mask 08, 16 384 reads of EVSTAT). The
+       * model raised none, so each frame cost that whole wait, 340 ms,
+       * and the three frames of the setup page ran past the 512 ms
+       * watchdog of the 1.4b: the rabbit restarted mid-page here, which a
+       * real one does not (2026-12-22, the relay's set-up proof). */
+      if(cmd & 0x100) { reg[R_ALLOCFID / 2] = p0; event(EV_ALLOC); }
       break;
     }
     case 0x11:                                     /* INQUIRE */
@@ -477,6 +484,19 @@ void prism_tick(void)
 /* --- frames -------------------------------------------------------------- */
 
 int prism_link_up(void) { return enabled && connected_reported; }
+
+int prism_ibss(char ssid[33], int *channel)
+{
+  struct rid *ss = rid_find(0xFC04, 0), *ch = rid_find(0xFC03, 0);
+  unsigned n;
+  if(!enabled || port_type != 0 || !ss || ss->len < 2) return 0;
+  n = ss->data[0] | (unsigned)(ss->data[1] << 8);
+  if(n > 32) n = 32;
+  memcpy(ssid, ss->data + 2, n);
+  ssid[n] = 0;
+  *channel = ch && ch->len ? ch->data[0] : 11;
+  return 1;
+}
 
 /* A frame for the rabbit: the Prism RX descriptor, an 802.11 header, the
  * 802.3 header the card builds for its host, and the payload (LLC/SNAP). */
