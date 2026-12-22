@@ -1462,7 +1462,8 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
 `V1_EMULATOR=<name>` gives these proofs an emulator image of their own:
 two checkouts proving at once build `nabaztag-v1-native` over each other,
 and one from before `K` does not answer it (2026-12-22, "v31 did not tell
-its key" twice).
+its key" twice). `V1_KX_PORT` and `V1_KX_WARREN` do the same for
+`v1-reborn-kx-proof.sh`'s ports and warren.
 
 A release, each a draft to prove then publish (the Terrier takes only
 published, stable ones, within six hours or at "Check GitHub now" on its

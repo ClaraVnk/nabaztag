@@ -37,10 +37,15 @@
 #   tools/v1-reborn-kx-proof.sh                       from firmware-arm/emulator, with podman
 #   tools/v1-reborn-kx-proof.sh --terrier <checkout>  the warren's exchange done by
 #                                                     the Terrier's own kx.py and mlkem.py
+#
+# V1_KX_PORT (28480: the plain port, the TLS one is the next) and
+# V1_KX_WARREN (v1-reborn-warren, the warren container's name) keep two
+# checkouts proving at once apart: with one name each start removed the
+# other's warren (2026-12-23, "the bridge does not answer" three times).
 set -eu
 cd "$(dirname "$0")/../../v1-esp32"
 TOOLS=$(cd ../emulator/tools && pwd)
-HTTP=28480 PSK=28481 W=v1-reborn-warren
+HTTP=${V1_KX_PORT:-28480} PSK=$((HTTP + 1)) W=${V1_KX_WARREN:-v1-reborn-warren}
 OUT=$(mktemp -d)
 chmod 755 "$OUT"
 fail() { echo "FAIL: $*"; exit 1; }
