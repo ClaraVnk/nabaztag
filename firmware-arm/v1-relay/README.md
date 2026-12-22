@@ -78,15 +78,15 @@ flash, the OKI and the Prism card). Two Dupont wires to the SuperMini's 3V3
 and GND, nothing soldered. The risk is the current peak when the C3
 transmits (up to ~350 mA at full power) on top of the Prism's: the 1.4b
 resets on a brown-out (CONFIG2L BOREN). So: the 1000 uF capacitor across
-3V3/GND at the C3 (the box has its cradle), `tx 8` to start, and a day of
+3V3/GND at the C3, `tx 8` to start, and a day of
 watching the rabbit's `rabbit_events` for unexplained boots before calling
 it safe. The relay sits next to the rabbit; 8 dBm reaches a router in the
 same room, not always two walls away.
 
 ## The box
 
-`box/relay-box.scad`: 27.5 x 33.6 x 14.1 mm, the SuperMini on rails with a
-stop behind its USB-C, the capacitor's cradle, a slot for the two J3 wires,
+`box/relay-box.scad`: 27.5 x 21.8 x 12 mm, the SuperMini on rails with a
+stop behind its USB-C (fed by a USB charger: no capacitor, no J3 wires),
 a hole for BOOT (a paper clip), the LED through a 0.4 mm skin, and the
 Terrier's rabbit (the apps' icon, traced) inlaid in the lid for a second
 colour. `sh box/render.sh` writes the three STLs; `sh box/preview.sh` the

@@ -1,5 +1,7 @@
-// The v1 relay's box: an ESP32-C3 SuperMini and, when the relay is fed by
-// the rabbit (README.md, "Power"), the 1000 uF capacitor beside it. The
+// The v1 relay's box: an ESP32-C3 SuperMini with no header pins, fed by a
+// USB charger (Clara, 2026-12-22: the relay is powered by USB; a board with
+// its pins soldered is for the reborn mode, inside the rabbit on J3, and
+// needs no box). The
 // Terrier's rabbit (the apps' icon, logo.svg) inlaid in the lid: a pocket
 // 0.6 mm deep and the insert that fills it, for a second colour (or a
 // filament change at the pocket's first layer).
@@ -20,23 +22,17 @@ lid_t = 1.6;
 gap = 0.25;            // print clearance around the board and the lid's lip
 
 board = [22.6, 18.1, 1.0];   // the SuperMini's PCB (USB-C on a short side)
-// Header pins soldered pointing down (Clara's board, 2026-12-22): the board
-// stands on their tips, so the box needs no row positions; set pins_below to
-// 0 for a bare board (it then slides on rails). Measure it: the PCB's
-// underside to the pins' tips, the header's plastic included.
-pins_below = 8.5;
-board_z = pins_below > 0 ? pins_below + 0.2 : 2.0;  // the PCB's underside above the floor
+board_z = 2.0;               // the PCB's underside above the floor (solder)
 parts_h = 3.4;               // its tallest part on top (the USB-C receptacle)
 usb_w = 9.4; usb_h = 3.6;    // the receptacle's opening, a plug's overmould fits
-cap_d = 10.5; cap_l = 21;    // the radial 1000 uF / 16 V, lying down
 boot_at = [3.6, 4.2];        // BOOT from the USB-C end and the board's near edge
 led_at = [11.5, 3.0];        // the blue LED (GPIO8)
 
-inner = [max(board[0], cap_l) + 2 * gap + 1.2,
-         board[1] + cap_d + 3 * gap + 1.0 + (pins_below > 0 ? 1.0 : 0),
+inner = [board[0] + 2 * gap + 1.2,
+         board[1] + 2 * gap,
          // The lid's lip hangs 1.8 mm inside the walls: above the USB-C, not
          // on it (the pins' box first had its lip on the receptacle, 2026-12-22).
-         max(cap_d + 0.6, board_z + board[2] + parts_h + 0.8 + 1.8)];
+         board_z + board[2] + parts_h + 0.8 + 1.8];
 outer = [inner[0] + 2 * wall, inner[1] + 2 * wall, inner[2] + floor_t];
 r = 2.2;               // the corners
 
@@ -56,30 +52,15 @@ module base() {
         // The USB-C, centred on the board's end.
         translate([-1, by(board[1] / 2) - usb_w / 2, floor_t + board_z + board[2] - 0.2])
             cube([wall + 2, usb_w, usb_h]);
-        // The two Dupont wires to the rabbit's J3 (3.3 V, GND), far end.
-        translate([outer[0] - wall - 1, by(board[1] + gap + cap_d / 2) - 2.6, floor_t + 1.2])
-            cube([wall + 2, 5.2, 3.2]);
         // A few slots under the board: the C3 runs warm.
         for (i = [0 : 3])
             translate([bx(5 + i * 4), by(4), -1]) cube([1.6, board[1] - 8, floor_t + 2]);
     }
-    // A bare board slides on rails; one on its pins stands on their tips,
-    // held sideways by the walls and the capacitor's cradle. A stop at the
-    // far end so a plug pushed in does not push the board.
-    if (pins_below == 0)
-        for (y = [by(-gap) - 0.01, by(board[1] - 1.2)])
-            translate([bx(1.5), y, floor_t]) cube([board[0] - 1.5, 1.2 + gap, board_z]);
-    else
-        // The board's side away from the near wall: a fence as high as the
-        // pins, the capacitor behind it.
-        translate([bx(0), by(board[1]) + gap, floor_t]) cube([board[0], 1.0, board_z]);
+    // Rails the PCB slides on, and a stop at the far end so a plug pushed
+    // in does not push the board.
+    for (y = [by(-gap) - 0.01, by(board[1] - 1.2)])
+        translate([bx(1.5), y, floor_t]) cube([board[0] - 1.5, 1.2 + gap, board_z]);
     translate([bx(board[0]) + gap, by(0), floor_t]) cube([1.0, board[1], board_z + board[2] + 1.2]);
-    // The capacitor's cradle.
-    translate([bx(0) + 0.6, by(board[1] + 2 * gap + cap_d / 2), floor_t])
-        difference() {
-            translate([0, -cap_d / 2 - 0.8, 0]) cube([cap_l, cap_d + 1.6, cap_d / 3]);
-            translate([-1, 0, cap_d / 2 + 0.01]) rotate([0, 90, 0]) cylinder(d = cap_d + 0.4, h = cap_l + 2);
-        }
 }
 
 module logo2d(h) {
