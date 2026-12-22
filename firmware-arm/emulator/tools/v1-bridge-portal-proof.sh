@@ -31,6 +31,10 @@
 #            never through the proxy; the pages never show key or colours
 #   tunnel   HTTPS through the proxy: CONNECT, then a TLS handshake
 #   off      the proxy switched off
+#   moved    adopted under one serial number, another typed on the page: the
+#            Terrier is told inside the new session, with the first key's
+#            HMAC, and drops the first rabbit's pending key; said once
+#   stays    the same after the owner confirmed: nothing is said
 # PASS or FAIL. The pages as served are left in the output directory
 # (*.html), for tools/v1-bridge-portal-shots.sh.
 #
@@ -67,8 +71,8 @@ podman run --rm --network container:$W -v "$PWD":/b:z,ro -v "$TOOLS":/t:z,ro -v 
 cat "$OUT/cases.log"
 podman logs $W > "$OUT/warren.log" 2>&1 || true
 [ $R -eq 0 ] || { echo "--- the proxy ---"; tail -10 "$OUT/proxy.log" 2>/dev/null; fail "see above ($OUT)"; }
-for c in read form house wifi pick bad static button proxy terrier tunnel off; do
+for c in read form house wifi pick bad static button proxy terrier tunnel off moved stays; do
   grep -q "^ok $c:" "$OUT/cases.log" || fail "$c did not pass ($OUT)"
 done
 grep -q "kx.jsp\|:$PSK" "$OUT/proxy.log" && fail "the proxy saw the exchange or the session"
-echo "PASS v1-bridge-portal: Naboot's pages for a v1 in French and English, every field saved and kept, nothing changed from the house's network, the server and the proxy only after the head button, the proxy never on the Terrier's path, the key and its colours never in a page ($OUT)"
+echo "PASS v1-bridge-portal: Naboot's pages for a v1 in French and English, every field saved and kept, nothing changed from the house's network, the server and the proxy only after the head button, the proxy never on the Terrier's path, the key and its colours never in a page, a rabbit left pending under a first serial number dropped on the bridge's proof ($OUT)"

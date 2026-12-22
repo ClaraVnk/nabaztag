@@ -274,7 +274,7 @@ the Wi-Fi and the ring) is 1,107,360 B (1,083,760 B before the
 set-up pages of 2026-12-22, + 23,600 B). QEMU's times are not the
 chip's: none is given.
 
-`../emulator/tools/v1-bridge-portal-proof.sh` (PASS on 2026-12-22): the
+`../emulator/tools/v1-bridge-portal-proof.sh` (PASS on 2026-12-23): the
 same image in the same QEMU, its pages asked over HTTP, port 8080 standing
 for the access point's side (the address test itself is not run there)
 and a list for the scan:
@@ -294,7 +294,12 @@ and a list for the scan:
   writes down everything it is asked); with HTTPS it is asked for a tunnel
   and sees a handshake begin;
 - the pages say the key waits, then that it is confirmed, and hold
-  neither the key nor a colour.
+  neither the key nor a colour;
+- a rabbit adopted under one serial number, then another typed on the
+  page (REBORN.md, 6): adopted again, and the Terrier is told inside the
+  new session with the first key's HMAC, once, so that it drops the first
+  rabbit's pending key (`moved`); once the owner confirmed, nothing is
+  said of that rabbit (`stays`).
 
 `../emulator/tools/v1-bridge-portal-shots.sh` puts each page beside
 Naboot's, at a phone's width and a desktop's.

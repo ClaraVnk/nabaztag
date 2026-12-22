@@ -31,6 +31,14 @@ static uint8_t confirmed, refused;      /* what the Terrier said of it */
  * A serial number changed on the page (the old card's, typed in) is
  * another rabbit for the Terrier: its key is not this one. */
 struct kept { uint8_t sn[6], key[32], colors[5]; };
+/* "was": the key of the serial number before this one, never confirmed,
+ * until the Terrier is told (kx_moved). Lazare's bridge adopted under its
+ * own MAC, its owner typed the label's number a minute later, and the
+ * first row stayed on the Terrier with a pending key (2026-12-22). */
+static struct kept was;
+static uint8_t was_have;
+
+static void hex(char *out, const uint8_t *p, size_t n);
 
 static int hkdf(uint8_t *out, size_t outlen, const char *salt, const uint8_t *ikm, size_t ikmlen,
                 const uint8_t *info, size_t infolen)
@@ -111,14 +119,42 @@ void kx_mac(char mac[13])
            settings.sn[3], settings.sn[4], settings.sn[5]);
 }
 
+int kx_moved(char old[13], char tag[65])
+{
+  uint8_t msg[11 + 12], sum[32];
+  if(!was_have) return 0;
+  if(!memcmp(was.sn, settings.sn, 6)) { kx_moved_told(); return 0; }   /* typed back: it is this rabbit */
+  memcpy(msg, "nabv1 moved", 11);
+  memcpy(msg + 11, was.sn, 6);
+  memcpy(msg + 17, settings.sn, 6);
+  if(mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), was.key, 32, msg, sizeof(msg), sum)) return 0;
+  hex(old, was.sn, 6);
+  hex(tag, sum, 32);
+  return 1;
+}
+
+void kx_moved_told(void)
+{
+  nvs_handle_t h;
+  memset(&was, 0, sizeof(was));
+  was_have = 0;
+  if(nvs_open("kx", NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_erase_key(h, "was");
+  nvs_commit(h);
+  nvs_close(h);
+}
+
 void kx_load(void)
 {
   struct kept k;
   size_t n = sizeof(k);
   nvs_handle_t h;
   memset(&key, 0, sizeof(key));
-  confirmed = refused = 0;
+  memset(&was, 0, sizeof(was));
+  confirmed = refused = was_have = 0;
   if(nvs_open("kx", NVS_READONLY, &h) != ESP_OK) return;
+  if(nvs_get_blob(h, "was", &was, &n) == ESP_OK && n == sizeof(was)) was_have = 1;
+  n = sizeof(k);
   if(nvs_get_blob(h, "key", &k, &n) == ESP_OK && n == sizeof(k) && !memcmp(k.sn, settings.sn, 6)) {
     memcpy(key.key, k.key, 32);
     memcpy(key.colors, k.colors, 5);
@@ -134,9 +170,19 @@ void kx_load(void)
 static int save(const struct kx_key *n)
 {
   struct kept k;
+  size_t len = sizeof(k);
+  uint8_t sure = 0;
   nvs_handle_t h;
   int ok;
   if(nvs_open("kx", NVS_READWRITE, &h) != ESP_OK) return -1;
+  /* The key this one replaces was another serial number's, and its owner
+   * never confirmed it: kept apart, for the Terrier to be told (kx_moved).
+   * A confirmed one is somebody's rabbit there, and stays. */
+  if(nvs_get_blob(h, "key", &k, &len) == ESP_OK && len == sizeof(k) && memcmp(k.sn, settings.sn, 6)
+     && (nvs_get_u8(h, "ok", &sure) != ESP_OK || !sure) && nvs_set_blob(h, "was", &k, sizeof(k)) == ESP_OK) {
+    was = k;
+    was_have = 1;
+  }
   memcpy(k.sn, settings.sn, 6);
   memcpy(k.key, n->key, 32);
   memcpy(k.colors, n->colors, 5);
