@@ -711,7 +711,7 @@ of its data EEPROM (`K`), unless they are blank, and the bridge makes
 section 7's head for an image it checked; the PIC's request for its image
 is answered by the bridge. Frame 1A restarts the PIC. The update itself is
 section 7's, unchanged: proven behind the bridge by
-`emulator/tools/v1-reborn-update-proof.sh` (27,968 B through the line in
+`../emulator/tools/v1-reborn-update-proof.sh` (27,968 B through the line in
 4 s). The release (`release-v1-reborn`) publishes this build without a
 rabbit's key (`mkimage.py raw`), signed (`sign-bridge.py sign-pic`).
 

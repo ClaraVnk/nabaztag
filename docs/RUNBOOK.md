@@ -1481,7 +1481,7 @@ git tag v1-reborn-32 && git push origin v1-reborn-32            # workflow relea
 A Reborn written before 0.4.0 (Lazare) gets its first PIC image that says
 `K` over the air, once, the older way: the Terrier is given the key that
 went into its EEPROM with the firmware (the file given to
-`build-rabbit.sh`, or `keys/test-rabbit.key` for a plain `make full`),
+`build-rabbit.sh`, or `firmware-arm/v1-native/keys/test-rabbit.key` for a plain `make full`),
 
 ```sh
 python3 -m terrier.v1native set-key <mac> 25 <64 hex digits>     # in the Terrier's container
