@@ -39,6 +39,16 @@ int  conn_write(const uint8_t *p, unsigned n);
 int  conn_read(uint8_t *p, unsigned max, unsigned *n);
 void conn_close(void);
 
+/* psk.c: a connection proved by the adoption key (kx.c), TLS 1.3 PSK */
+struct psk_conn;
+enum { PSK_REFUSED = 1, PSK_NETWORK };  /* why psk_open gave none: the key, or the network */
+#define PSK_AGAIN       (-2)
+#define PSK_PORT        5223            /* the Terrier's TLS port */
+struct psk_conn *psk_open(const char *host, uint16_t port, const char *identity, const uint8_t psk[32], int *why);
+int  psk_write(struct psk_conn *c, const uint8_t *p, unsigned n);
+int  psk_read(struct psk_conn *c, uint8_t *p, unsigned max);
+void psk_close(struct psk_conn *c);
+
 /* portal.c */
 void portal_start(void);
 void portal_log(uint8_t c);             /* a byte of the PIC's log */

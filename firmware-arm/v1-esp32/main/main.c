@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "bridge.h"
+#include "kx.h"
 
 #define PORT UART_NUM_1
 
@@ -43,6 +44,9 @@ static const struct link_host host = {
 #endif
 };
 
+#ifdef KX_PROOF
+#include <stdio.h>
+#endif
 #ifdef OTA_PROOF
 /* The proof's build (tools/bridge-sign-proof.sh, in QEMU, which has no
  * Wi-Fi): no network and no page; an image offered on UART1 (its length,
@@ -99,6 +103,12 @@ void app_main(void)
 #endif
 
   wifi_start();
+  kx_load();
+#ifdef KX_PROOF
+  /* The proof's build (../emulator/tools/v1-reborn-kx-proof.sh): QEMU's
+   * Ethernet for the Wi-Fi (proof_net.c), everything else as the rabbit's. */
+  printf("proof: bridge %s, key %s\n", BRIDGE_VERSION, kx_have() ? "kept" : "none");
+#endif
   conn_start();
   portal_start();
 #ifndef BENCH

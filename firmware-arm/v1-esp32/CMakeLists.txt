@@ -14,5 +14,12 @@ if(OTA_PROOF)
   set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.proof")
   add_compile_definitions(OTA_PROOF=1 PROOF_TAG="${PROOF_TAG}")
 endif()
+# KX_PROOF: the adoption key's proof (../emulator/tools/v1-reborn-kx-proof.sh):
+# QEMU's Ethernet for the Wi-Fi, the console on UART0, the proof's warren
+# on ports of its own.
+if(KX_PROOF)
+  set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.proof;sdkconfig.kxproof")
+  add_compile_definitions(KX_PROOF=1 PROOF_HTTP_PORT=${PROOF_HTTP_PORT} PROOF_PSK_PORT=${PROOF_PSK_PORT})
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(v1-bridge)
