@@ -1465,6 +1465,7 @@ tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
 tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
 tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
+tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1495,6 +1496,14 @@ tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
   FIFO, in their own time, the CRC of what came in `sc=`; 60.1 s refused
   and never fetched; `cp=01` in the polls. It prints the fetch's pace
   (6.2 kB a second on 2026-12-22). About ten minutes.
+
+- `v1-reborn-api-proof.sh`: what the Terrier's API asks beyond sounds and
+  ears. The nose (frame 17): one flash of the top LED every two seconds,
+  or two, over the breath, none once stopped. The volume (frame 18): the
+  OKI's register 63 as said, the switch's own level with FF, silent on the
+  switch still silent. The five LEDs for 20 s, with the frame the
+  Terrier's `/leds` makes (the Terrier's own tests hold the same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
+  polls FROM to TO. About six minutes.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
