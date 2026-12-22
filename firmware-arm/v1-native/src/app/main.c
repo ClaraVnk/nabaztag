@@ -119,6 +119,12 @@ static void show(uint16_t on)
 /* Frame 15: settings from the Terrier, type-length-value (1 the server, 2
  * the network), written to the configuration page; they take effect at the
  * next boot (DESIGN.md section 8). */
+#ifndef LINK_ESP
+/* The card's build only. Behind the bridge the server is the bridge's
+ * page's, and changes there with the head button, as on Naboot (its review
+ * of 2026-12-20); frame 15 would move the rabbit to another server on the
+ * word of whoever answers a poll, and its network is not the PIC's to
+ * know. Not taken there (2026-12-22). */
 static struct { uint8_t type, len, n; char v[48]; uint8_t got_ssid, got_server; char ssid[33], server[48]; } f15;
 
 void config_frame_byte(uint8_t c, uint8_t last)
@@ -145,6 +151,7 @@ void config_frame_byte(uint8_t c, uint8_t last)
     f15.type = 0; f15.got_server = f15.got_ssid = 0;
   }
 }
+#endif
 
 /* Frame 12: five LEDs, top first, each byte bit 0 R, 1 G, 2 B, for
  * `seconds` (0: ten), then the network's LEDs again. LED i's bits in

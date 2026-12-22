@@ -10,6 +10,7 @@
 void esp_attach(const char *warren_host, uint16_t port80);
 void esp_set(const char *what, double value);     /* "wifi-at", "latency", "lose", "corrupt", "garble", "down-at", "down-for", "ring-at", "old-s" */
 void esp_kx_at(double at, int state, const char *colors);   /* --esp-kx-at SECONDS STATE COLOURS */
+void esp_server_at(double at, const char *name);             /* --esp-server-at SECONDS NAME: what 'N' answers from then on */
 void esp_server(const char *name);                           /* --esp-server NAME: what 'N' answers */
 void esp_set_serial(const uint8_t sn[6]);
 void esp_from_pic(uint8_t c);

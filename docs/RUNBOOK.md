@@ -1467,6 +1467,7 @@ tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
 tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
 tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
+tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1513,6 +1514,15 @@ tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
   ear turns and stops at its place under it, and the OKI's FIFO is never
   empty before the sound's end. With a sound that never comes: nothing
   plays. About five minutes.
+
+- `v1-reborn-server-proof.sh`: changing the server. Saved on the bridge's
+  page while the rabbit runs, it is opened at the next poll after the
+  bridge is back (seen away, or restarted by its minutes up), the rabbit
+  never restarted; frame 15 is not taken behind the bridge (nothing
+  written, the same server at the next start). The emulator's
+  `--esp-server-at SECONDS NAME` changes what `N` answers,
+  `--esp-restart-at SECONDS` starts the bridge's minutes up again. About
+  five minutes.
 
 The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
 Naboot's for a v1: its style sheets taken from `firmware-arm/pages` at

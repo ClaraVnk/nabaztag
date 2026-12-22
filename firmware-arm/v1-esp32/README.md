@@ -91,7 +91,7 @@ never had a log one could read).
 | `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
 | `C` | close | |
 | `P` | open the set-up access point | |
-| `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL; empty: none set, the PIC keeps its own. The PIC asks `N` once when the bridge comes up |
+| `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL; empty: none set, the PIC keeps its own. The PIC asks `N` each time the bridge comes up: at its start, and again after the bridge restarted or lost its Wi-Fi |
 
 The code of the bridge's side is `main/link.c`, with no ESP32 in it: the v1
 emulator compiles the same file (`../emulator/v1/esp.c`). The PIC's side is

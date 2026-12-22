@@ -60,12 +60,14 @@ static struct {
   struct { double at; int state; uint8_t colors[5]; } kx[8];   /* --esp-kx-at */
   int      nkx, kx_said, old_s;
   char     server[48];                  /* --esp-server: what 'N' answers */
+  double   restart_at;                  /* --esp-restart-at: its minutes up start again then */
+  char     server2[48]; double server2_at;   /* --esp-server-at: from then on */
   unsigned lose, corrupt, garble;       /* the Nth answer, the Nth command */
   unsigned answers, frames_in;
   int      fd, state;                   /* LINK_* of the connection */
   int      setup;
   unsigned opens, bytes_up, bytes_down, lost, corrupted, garbled;
-} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1, .srv_down_at = -1, .ring_at = -1,
+} E = { .fd = -1, .state = LINK_RESET, .wifi_at = 2, .latency_ms = 2, .down_at = -1, .srv_down_at = -1, .server2_at = -1, .restart_at = -1, .ring_at = -1,
         .sn = { 0x00, 0x19, 0xdb, 0x00, 0xbe, 0xef } };
 
 static int tty = -1;                    /* --esp-tty: a real bridge */
@@ -217,7 +219,7 @@ static int h_key(uint8_t colors[5])
 static void h_tel(uint8_t out[LINK_TEL])
 {
   double t = now_s();
-  unsigned min = (unsigned)(t / 60);
+  unsigned min = (unsigned)((E.restart_at >= 0 && t >= E.restart_at ? t - E.restart_at : t) / 60);
   out[0] = LINK_TEL_FORMAT; out[1] = 1; out[2] = 2; out[3] = 3;
   out[4] = 11;
   out[5] = (uint8_t)(E.down_at >= 0 && t >= E.down_at);
@@ -229,10 +231,11 @@ static void h_tel(uint8_t out[LINK_TEL])
 /* 'N': the server set on the bridge's page (--esp-server). */
 static unsigned h_server(char *name, unsigned max)
 {
-  unsigned n = (unsigned)strlen(E.server);
+  const char *s = E.server2_at >= 0 && now_s() >= E.server2_at ? E.server2 : E.server;
+  unsigned n = (unsigned)strlen(s);
   if(n > max) return 0;
-  memcpy(name, E.server, n);
-  if(n) board_log("esp: the page's server is %s", E.server);
+  memcpy(name, s, n);
+  if(n) board_log("esp: the page's server is %s", s);
   return n;
 }
 
@@ -241,6 +244,7 @@ static const struct link_host host = {
 };
 
 void esp_server(const char *name) { snprintf(E.server, sizeof(E.server), "%s", name); }
+void esp_server_at(double at, const char *name) { E.server2_at = at; snprintf(E.server2, sizeof(E.server2), "%s", name); }
 
 void esp_kx_at(double at, int state, const char *colors)
 {
@@ -273,6 +277,7 @@ void esp_set(const char *what, double v)
   else if(!strcmp(what, "down-for")) E.down_for = v;
   else if(!strcmp(what, "ring-at")) E.ring_at = v;
   else if(!strcmp(what, "srv-down-at")) E.srv_down_at = v;
+  else if(!strcmp(what, "restart-at")) E.restart_at = v;
   else if(!strcmp(what, "srv-down-for")) E.srv_down_for = v;
   else if(!strcmp(what, "old-s")) E.old_s = (int)v;
 }
