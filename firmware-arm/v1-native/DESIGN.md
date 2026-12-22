@@ -560,6 +560,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 | `va=` | 2 | the sound switch's raw reading |
 | `eh=` | 12 (since 2026-12-16) | the ears' homes, once both have looked for theirs and until a poll that carried it is answered: for ear 0 then ear 1, the state (2: 00 unknown, 02 home found, 03 no hole in 3 s, left alone, 04 it restarted the rabbit, never driven), the ticks of 10.92 ms from the last hole to the one after the gap (2; about 0x92 for Newbaztag's 1.59 s, FF for 2.8 s or more), the holes counted before the gap (2). What Lazare's wheels really are was never measured: this says it |
 | `bt=` | 26 (the bridge's build, since 2026-12-22) | with every poll, what the bridge said in its last `S` (its version 4): the signal in dBm (2, signed), then its twelve bytes as they are (`../v1-esp32/main/link.h`, `LINK_TEL`): format 01, the bridge's version (6), the Wi-Fi channel (2), the times the Wi-Fi was lost since its start (2), the minutes since its start (4), why it started (2, `esp_reset_reason`), the line's frames with a wrong CRC (2), its repeated commands (2), the connections that failed (2). Not sent behind a bridge that says none |
+| `cp=` | 2 (the bridge's build, since 2026-12-22) | what this build takes that an older one does not, a bit each: 01 a sound of up to 480,000 B (a minute), 02 the nose (frame 17), 04 the volume (frame 18). The Terrier sends none of them to a rabbit that does not say so |
 | `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
 
 ## 9. Risks, and what the emulator could not establish
@@ -668,3 +669,19 @@ Naboot rabbit's triple press does; the Terrier hears nothing of them. The
 access point closes by itself after ten minutes once a network is set
 (the bridge's `wifi_tick`). +114 B (26,350 to 26,464 B). Proof:
 `../emulator/tools/v1-reborn-presses-proof.sh`.
+
+A long sound (2026-12-22): behind the bridge `SND_MAX` is 480,000 B, a
+minute, where the card's build keeps 60,000 (7.5 s); the poll says so
+(`cp=01`) and the Terrier cuts for the others. The sound is still fetched
+whole into the serial flash (1,819 of its pages at most) and then played:
+the PIC cannot hear the line while it feeds the OKI, so nothing is
+streamed. Measured in the emulator: 6.2 kB a second through the bridge at
+115,200 baud (the line gives 10.9; the rest is the PIC taking each byte
+through the HTTP parser and the CRC, and the flash's page writes), so a
+sound starts 1.3 times its own length after it was offered: 9.5 s for
+7.5 s as before, 38 s for 30 s, 77 s for a minute. The two reads again
+after the sound (`sc=`'s second and third CRC) are not made after one of
+more than 60,000 B: 30 s more of a rabbit that hears nothing; they read
+0000. +56 B (26,464 to 26,520 B). Proof:
+`../emulator/tools/v1-reborn-long-sound-proof.sh`. What would shorten the
+wait: a faster line (the bridge and the PIC both at 230,400), not tried.

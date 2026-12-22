@@ -423,6 +423,9 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
 #ifdef LINK_ESP
       /* the bridge's Wi-Fi, as its last 'S' said it (key_seen) */
       if(bt_have) { puts_code("&bt="); for(i = 0; i < BT_LEN; i++) put_hex_upper(bt[i]); }
+      /* what this build takes that an older one does not, a bit each
+       * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c) */
+      puts_code("&cp=01");
 #endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */
