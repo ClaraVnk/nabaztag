@@ -180,7 +180,7 @@ static uint8_t forward(uint8_t to, uint8_t from)
  * already there does not move. 0xFE for an ear: forget that it restarted
  * the rabbit or stalled and look for its home again (for an ear marked by
  * mistake; the Terrier does not send it yet). */
-static void ear_ask(uint8_t e, uint8_t place)
+void ears_ask(uint8_t e, uint8_t place)
 {
   if(place < EAR_HOLES) want[e] = place;
   else if(place == 0xFE && home[e] >= H_STALLED) {
@@ -191,8 +191,8 @@ static void ear_ask(uint8_t e, uint8_t place)
 
 void ears_goto(uint8_t left_place, uint8_t right_place)
 {
-  ear_ask(EAR_LEFT, left_place);
-  ear_ask(EAR_RIGHT, right_place);
+  ears_ask(EAR_LEFT, left_place);
+  ears_ask(EAR_RIGHT, right_place);
 }
 
 static void next_move(void)
@@ -201,7 +201,13 @@ static void next_move(void)
   /* Never under a sound: oki_play() holds the loop for the whole sound and
    * a motor started before it would turn on, uncounted (sound.c waits for
    * the ears, the ears for the sound). */
+#ifdef LINK_ESP
+  /* but under a choreography's sound, whose moves they are: oki_play()
+   * polls the ears now (chor.c) */
+  if(!go || (sound_ready() && !chor_on)) return;
+#else
   if(!go || sound_ready()) return;
+#endif
   for(e = 0; e < 2; e++) {
     h = home[e]; w = want[e];
     if(h == H_NONE) {

@@ -426,7 +426,7 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       /* what this build takes that an older one does not, a bit each
        * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c), 02 the nose (frame 17),
        * 04 the volume (frame 18) */
-      puts_code("&cp=07");
+      puts_code("&cp=0F");
 #endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */
@@ -554,6 +554,9 @@ static void http_byte(uint8_t c)
       if(++t.frame == 5) {
         log_s("frame "); log_hex8(t.ftype); log_s(" len "); log_dec((uint16_t)t.flen); log_nl();
         if(t.flen == 0) t.frame = 1;
+#ifdef LINK_ESP
+        else if(t.ftype == 0x19) chor_begin();      /* ours: a choreography (chor.c) */
+#endif
       }
       break;
     case 5:
@@ -584,10 +587,15 @@ static void http_byte(uint8_t c)
 #ifdef LINK_ESP
       if(t.ftype == 0x17 && t.flen == 1) nose_mode = c;        /* ours: the nose, 0 off, 1 blinking, 2 twice */
       if(t.ftype == 0x18 && t.flen == 1) oki_att = c;          /* ours: the volume, the OKI's attenuation; FF the switch's own */
+      if(t.ftype == 0x19) chor_byte(c, t.flen == 1);
 #endif
       if(t.ftype == 0x11) {                         /* ours: the ears' places, left then right */
         if(t.flen == 2) t.word = c;
+#ifdef LINK_ESP
+        else if(t.flen == 1 && !chor_on) ears_goto((uint8_t)t.word, c);   /* a choreography's ears are its own */
+#else
         else if(t.flen == 1) ears_goto((uint8_t)t.word, c);
+#endif
       }
       if(t.ftype == 0x10) {                         /* ours: the image version the Terrier holds */
         if(t.flen == 2) t.word = (uint16_t)c << 8;
