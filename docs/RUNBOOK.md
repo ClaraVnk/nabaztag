@@ -1426,13 +1426,25 @@ Both halves real, one against the other
 firmware in the v1 emulator, its line (`--esp-tty`, through socat) on the
 UART1 of the bridge's image in QEMU, the same warren. The PIC polls, the
 bridge adopts and carries the poll inside TLS, the PIC's LEDs show the
-colours the warren holds for the page, the owner confirms on the warren
-and they go. At the wall clock's pace, about two minutes after the builds;
-the PIC is built with `SERVER_NAME` 10.0.2.2, QEMU's name for the machine
-it runs on:
+colours the warren holds for the page, the key's state is asked and
+taken, the owner confirms and the colours go, then says they differ: three
+refusals, a new exchange, the new colours on the LEDs. At the wall clock's
+pace, about four minutes after the builds; the PIC is built with
+`SERVER_NAME` 10.0.2.2, QEMU's name for the machine it runs on.
+
+`--terrier-image` puts a real Terrier in the warren's place: its core, its
+site and a PostgreSQL 17 in a pod, started as the Terrier's own
+v1-reborn-proof tool (its run.sh) starts them, the bridge built for its ports
+(8080 and 5223 inside the pod); the owner's yes and no are the store's
+(`kx_decide`, `rabbit_keys.state`), the colours its `kx_get`. The image is
+built in a checkout of the Terrier (2026-12-22: PASS against its branch
+site/v1-reborn; the adoption code's sound was fetched and played inside
+TLS on the way):
 
 ```sh
 cd firmware-arm/emulator && tools/v1-reborn-rabbit-proof.sh   # PASS v1-reborn-rabbit
+# in the Terrier's checkout: podman build -t localhost/terrier:v1-reborn-proof .
+tools/v1-reborn-rabbit-proof.sh --terrier-image localhost/terrier:v1-reborn-proof
 ```
 
 That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the

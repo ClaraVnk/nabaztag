@@ -181,6 +181,7 @@ static void ask_state(void)
     if(atoi(buf + 9) != 200 || !body) { ESP_LOGW(TAG, "the key's state: HTTP %d", atoi(buf + 9)); return; }
     if(!strcmp(body + 4, "confirmed")) kx_confirmed(1);
     else if(!strcmp(body + 4, "pending")) kx_confirmed(0);
+    else ESP_LOGW(TAG, "the key's state: an answer that is neither pending nor confirmed");
   }
 }
 
