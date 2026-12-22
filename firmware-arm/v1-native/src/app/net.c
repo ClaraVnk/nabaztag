@@ -758,6 +758,15 @@ void net_poll(void)
     for(i = 0; i < 6; i++) our_mac[i] = tx[i];      /* the rabbit's serial number is the bridge's to keep */
     key_seen();                                     /* a key kept from before: its colours at once */
     log_s("esp: up, sn "); log_mac(our_mac); log_nl();
+    /* The server set on the bridge's page ('N', its version 4 with the
+     * page; ../../v1-esp32/README.md): ours until the next start, in place
+     * of the configuration's. An older bridge, or none set: nothing comes
+     * back and the configuration's stays. */
+    if(!esp_cmd('N', 0) && !esp_status && esp_len && esp_len < sizeof(net_server)) {
+      for(i = 0; i < esp_len; i++) net_server[i] = (char)tx[i];
+      net_server[i] = 0;
+      log_s("esp: server "); log_str(net_server); log_nl();
+    }
     state = NET_READY; t.st = T_CLOSED; tries = 0;
     timer = ticks() - POLL_INTERVAL;
     return;

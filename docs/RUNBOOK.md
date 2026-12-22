@@ -1506,6 +1506,28 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
   same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
   polls FROM to TO. About six minutes.
 
+The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
+Naboot's for a v1: its style sheets taken from `firmware-arm/pages` at
+build time (`tools/mkstyle.py`), its sections, in French or English by
+Accept-Language. Proven on the same QEMU image, where port 8080 stands for
+the access point's side and a list for the scan (no radio there):
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-portal-proof.sh /tmp/portal   # PASS v1-bridge-portal
+tools/v1-bridge-portal-shots.sh /tmp/portal /tmp/portal-shots             # each page beside Naboot's, phone and desktop
+```
+
+Every field saved and read back after a cold start (network typed or
+picked, passphrase, serial number, HTTPS, fixed address, server, proxy);
+nothing taken from the house's side (403); the server and the proxy only
+after the PIC's `P` (the head button), as Naboot asks a press for them;
+the proxy carrying a server with no kx.jsp and never the Terrier's
+exchange, session or key state (`v1_portal_proxy.py` writes down what it
+sees); the key and its colours never in a page. Not proven there: the real
+scan, the access point's address test, the fixed address on the Wi-Fi
+interface, a tunnel's handshake to its end (the proof's server has no
+certificate).
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the
