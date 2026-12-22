@@ -1473,7 +1473,7 @@ tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
   sound with every report; `eh=` once; a sound offered while asleep left
   with the Terrier; a request longer than one payload in two writes. The
   bridge's side of it (the twelve bytes in `S`) is the case `tel` of
-  `tools/v1-reborn-kx-proof.sh`, in QEMU.
+  `firmware-arm/emulator/tools/v1-reborn-kx-proof.sh`, in QEMU.
 
 - `v1-reborn-noserver-proof.sh`: no server as a Naboot rabbit says it.
   Two minutes after the last answered poll with the Wi-Fi up, the nose and
