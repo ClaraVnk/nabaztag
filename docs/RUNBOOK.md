@@ -1564,7 +1564,7 @@ tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
   the tune whole. Then the gold door with the line that follows, its frame
   come with the second sound. And a frame that comes while one plays takes
   its place. The bytes are the Terrier's (`v1native.scene_body`; its
-  `tests/test_v1_scenes.py` holds the same); `--terrier DIR` makes them
+  own tests, test_v1_scenes, hold the same); `--terrier DIR` makes them
   again from that checkout. The warren's `--queue-frames HEX...` gives each
   queued sound its frames. `V1_IMG` names the emulator's image (two proofs
   at once on one machine). About five minutes.
