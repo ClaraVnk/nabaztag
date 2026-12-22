@@ -1371,7 +1371,9 @@ bridge's model), `firmware-arm/emulator/tools/v1-esp32-tty-proof.sh` (its
 `link.c` on a pseudo-terminal, the emulator's `--esp-tty` path), and with the
 board on USB `firmware-arm/emulator/tools/v1-esp32-bench.sh` (the real radio,
 the emulated PIC), `firmware-arm/emulator/tools/v1-ring-proof.sh` (the
-Terrier's ring over MQTT: a poll within a second of it). The
+Terrier's ring over MQTT: a poll within a second of it),
+`firmware-arm/emulator/tools/v1-reborn-colours-proof.sh` (the adoption
+key's five colours on the PIC's LEDs while the key is pending, below). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 
@@ -1390,15 +1392,59 @@ the same QEMU with its Ethernet as the network, a script as the PIC and a
 warren speaking the Terrier's kx.jsp and TLS port (image
 `python:3.13-alpine`, pulled; `cryptography` installed in it at each run):
 the hybrid exchange (adoption v3, commit-then-reveal, as Naboot's
-`kx_commit`), the key kept over a power cut, polls and a sound inside TLS,
+`kx_commit`), the key's state and colours told to the PIC in `S` and asked
+of the Terrier inside the session while pending (case `state`), the key
+kept over a power cut, polls and a sound inside TLS,
 a cut sound, a rejected key, 409, a tampered ciphertext, an offer without
 a commitment, a nonce that is not the committed one, and a server without
-kx.jsp. About six minutes after the first build.
+kx.jsp. About eight minutes after the first build.
 `--terrier` runs the warren on a Terrier checkout's own `kx.py`:
 
 ```sh
 cd firmware-arm/emulator && tools/v1-reborn-kx-proof.sh      # PASS v1-reborn-kx
 tools/v1-reborn-kx-proof.sh --terrier ~/Projects/terrier     # the same, the Terrier's code
+```
+
+The colours on the rabbit (REBORN.md, 2): the PIC's side, in the v1
+emulator, with the bridge's model (`firmware-arm/emulator/v1/esp.c` around the bridge's own
+`link.c`) saying what the key is and when (`--esp-kx-at SECONDS STATE
+COLOURS`: 0 none, 1 pending, 2 confirmed, 3 refused; `--esp-old-s`: a
+bridge of before, nine bytes in `S`). The script works out the TLC5922's
+on/off word and dot correction from the colours and reads them in the
+emulator's `leds:` and `leds dc:` lines: shown while pending, orange's
+green at 0x40, no breath meanwhile, gone within 6 s of a confirmation or
+a refusal, new colours after a new exchange, the same on a bad line;
+nothing shown without a key or behind an older bridge; the card's build
+not a byte bigger. About three minutes:
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-colours-proof.sh  # PASS v1-reborn-colours
+```
+
+Both halves real, one against the other
+(`firmware-arm/emulator/tools/v1-reborn-rabbit-proof.sh`): the PIC's
+firmware in the v1 emulator, its line (`--esp-tty`, through socat) on the
+UART1 of the bridge's image in QEMU, the same warren. The PIC polls, the
+bridge adopts and carries the poll inside TLS, the PIC's LEDs show the
+colours the warren holds for the page, the key's state is asked and
+taken, the owner confirms and the colours go, then says they differ: three
+refusals, a new exchange, the new colours on the LEDs. At the wall clock's
+pace, about four minutes after the builds; the PIC is built with
+`SERVER_NAME` 10.0.2.2, QEMU's name for the machine it runs on.
+
+`--terrier-image` puts a real Terrier in the warren's place: its core, its
+site and a PostgreSQL 17 in a pod, started as the Terrier's own
+v1-reborn-proof tool (its run.sh) starts them, the bridge built for its ports
+(8080 and 5223 inside the pod); the owner's yes and no are the store's
+(`kx_decide`, `rabbit_keys.state`), the colours its `kx_get`. The image is
+built in a checkout of the Terrier (2026-12-22: PASS against its branch
+site/v1-reborn; the adoption code's sound was fetched and played inside
+TLS on the way):
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-rabbit-proof.sh   # PASS v1-reborn-rabbit
+# in the Terrier's checkout: podman build -t localhost/terrier:v1-reborn-proof .
+tools/v1-reborn-rabbit-proof.sh --terrier-image localhost/terrier:v1-reborn-proof
 ```
 
 That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the

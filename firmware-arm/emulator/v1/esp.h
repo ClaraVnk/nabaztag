@@ -8,7 +8,8 @@
 #include <stdint.h>
 
 void esp_attach(const char *warren_host, uint16_t port80);
-void esp_set(const char *what, double value);     /* "wifi-at", "latency", "lose", "corrupt", "garble", "down-at", "down-for" */
+void esp_set(const char *what, double value);     /* "wifi-at", "latency", "lose", "corrupt", "garble", "down-at", "down-for", "ring-at", "old-s" */
+void esp_kx_at(double at, int state, const char *colors);   /* --esp-kx-at SECONDS STATE COLOURS */
 void esp_set_serial(const uint8_t sn[6]);
 void esp_from_pic(uint8_t c);
 void esp_report(void);

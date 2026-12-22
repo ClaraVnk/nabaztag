@@ -686,6 +686,13 @@ void net_poll_now(void) { if(state == NET_READY) timer = ticks() - POLL_INTERVAL
  * here: the bridge has a page for its own state, and for this log. */
 void net_report(void) {}
 
+/* The adoption key in an 'S' answer (the bridge's version 3): while it
+ * waits for its owner, its colours on the LEDs (main.c). */
+static void key_seen(void)
+{
+  if(esp_len > 11) leds_key(tx[9] == 1 ? ((uint16_t)tx[10] << 8 | tx[11]) & 0x7FFF : LEDS_NO_KEY);
+}
+
 /* The bridge is asked, never heard unasked: its state once a second until
  * the Wi-Fi is up, then, a connection open, what came in. */
 void net_poll(void)
@@ -699,6 +706,7 @@ void net_poll(void)
     if(esp_setup_wanted) { esp_setup_wanted = 0; esp_cmd('P', 0); log_line("esp: set-up asked"); return; }
     if(esp_status) return;
     for(i = 0; i < 6; i++) our_mac[i] = tx[i];      /* the rabbit's serial number is the bridge's to keep */
+    key_seen();                                     /* a key kept from before: its colours at once */
     log_s("esp: up, sn "); log_mac(our_mac); log_nl();
     state = NET_READY; t.st = T_CLOSED; tries = 0;
     timer = ticks() - POLL_INTERVAL;
@@ -717,6 +725,7 @@ void net_poll(void)
       if(!esp_cmd('S', 0) && esp_len > 8) {
         live = tx[8] & 2;
         if(tx[8] & 1) { log_line("esp: rung"); age = POLL_INTERVAL * 3; }
+        key_seen();
       }
     }
     if(age < (live ? POLL_INTERVAL * 3 : POLL_INTERVAL)) return;

@@ -60,7 +60,16 @@ static void execute(struct link *l)
       out[6] = LINK_VERSION;
       out[7] = (uint8_t)h->rssi();
       out[8] = (uint8_t)(h->ring ? h->ring() : 0);
-      answer(l, (uint8_t)h->wifi(), out, 9);
+      {
+        /* the key's state, then its five colours in 15 bits, the first
+         * LED's highest: the bits the exchange derived them from */
+        uint8_t five[5] = { 0, 0, 0, 0, 0 };
+        unsigned bits;
+        out[9] = (uint8_t)(h->key ? h->key(five) : LINK_KEY_NONE);
+        bits = (five[0] & 7u) << 12 | (five[1] & 7u) << 9 | (five[2] & 7u) << 6 | (five[3] & 7u) << 3 | (five[4] & 7u);
+        out[10] = (uint8_t)(bits >> 8); out[11] = (uint8_t)bits;
+      }
+      answer(l, (uint8_t)h->wifi(), out, 12);
       break;
     case 'O':
       if(l->len < 4) { answer(l, LINK_FAILED, NULL, 0); break; }

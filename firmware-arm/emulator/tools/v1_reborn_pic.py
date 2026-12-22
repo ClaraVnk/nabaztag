@@ -166,6 +166,35 @@ class Bridge:
         return -1, got
 
 
+def key(b: Bridge):
+    """What 'S' says of the adoption key (LINK_VERSION 3): (state, colours)."""
+    st, p = b.cmd("S")
+    if len(p) != 12 or p[6] != 3:
+        fail("line", f"'S' answers {len(p)} bytes, version {p[6] if len(p) > 6 else '?'}", b)
+    bits = p[10] << 8 | p[11]
+    return p[9], "".join(str((bits >> (3 * (4 - i))) & 7) for i in range(5))
+
+
+def bridge_ms(b: Bridge) -> int:
+    """The bridge's own clock at its last log line (QEMU's is not the wall's)."""
+    m = re.findall(r"^[IWE] \((\d+)\)", b.text(), re.M)
+    return int(m[-1]) if m else 0
+
+
+def wait_key(b: Bridge, state: int, t: float = 90):
+    """'S' until the key's state is `state`; the PIC's polls go on meanwhile."""
+    end = time.time() + t
+    while time.time() < end:
+        k = key(b)
+        if k[0] == state:
+            return k
+        time.sleep(0.5)
+    return key(b)
+
+
+NONE, PENDING, CONFIRMED, REFUSED = range(4)
+
+
 def body_of(raw: bytes) -> bytes:
     return raw.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in raw else b""
 
@@ -215,14 +244,39 @@ def main():
         fail("adopt", "no TLS 1.3 session on the key in the bridge's log", b)
     if "adoption v3, committed" not in b.since() or w["seen"]["kx"] != 1 or w["seen"]["kx_ct"] != 1:
         fail("adopt", f"not one adoption v3 exchange: {w['seen']}", b)
+    k = key(b)
+    if k != (PENDING, row["colors"]):
+        fail("adopt", f"'S' says the key is {k}, wanted pending with {row['colors']}", b)
     stack = re.search(r"stack left (\d+) B", b.since())
     ok("adopt", f"hybrid key agreed by adoption v3 (committed), colours {row['colors']} on both sides; the poll went inside TLS 1.3 "
-       f"on that key and was held (pending); kx stack left {stack.group(1) if stack else '?'} B")
+       f"on that key and was held (pending); 'S' tells the PIC pending and those colours; "
+       f"kx stack left {stack.group(1) if stack else '?'} B")
     first = row
 
     # --- the owner confirms: the poll and a sound, byte for byte ------------
     b.case()
+    # while it waits, the bridge asks the Terrier whether the owner answered
+    end = time.time() + 90
+    while warren("state")["seen"]["state"] < 1 and time.time() < end:
+        time.sleep(0.5)
+    w = warren("state")
+    if w["seen"]["state"] < 1 or not re.fullmatch(r"\d+\.\d+\.\d+", w["seen"]["bv"]) or key(b)[0] != PENDING:
+        fail("state", f"the key's state was not asked while pending: {w['seen']}", b)
     warren(f"confirm?m={MAC}")
+    k = wait_key(b, CONFIRMED)
+    if k[0] != CONFIRMED or "the Terrier says the key is confirmed" not in b.since():
+        fail("state", f"'S' says {k} after the owner confirmed", b)
+    # confirmed, it stops asking: 25 s of the bridge's own time, polls going on
+    asked, t0 = warren("state")["seen"]["state"], bridge_ms(b)
+    while bridge_ms(b) < t0 + 25000:
+        if b.get(POLL)[0] != EOF:
+            fail("state", "a poll failed", b)
+    w = warren("state")
+    if w["seen"]["state"] != asked:
+        fail("state", f"asked {w['seen']['state'] - asked} more times once confirmed", b)
+    ok("state", f"asked inside the session while pending (bv={w['seen']['bv']}), {asked} times; the owner confirms, "
+       f"'S' says confirmed, and it is not asked again (25 s)")
+    b.case()
     st, raw = b.get(POLL)
     if st != EOF or body_of(raw) != ANSWER:
         fail("confirmed", f"the poll: status {st}, {raw!r}", b)
@@ -247,17 +301,29 @@ def main():
     b.up()
     if not b.wait_log("proof: bridge .* key kept", 5):
         fail("kept", "the bridge does not say it kept its key", b)
+    if key(b)[0] != CONFIRMED:
+        fail("kept", f"'S' says {key(b)} before anything was asked: a confirmed rabbit would show its colours at each start", b)
+    asked = warren("state")["seen"]["state"]
     b.case()
     st, raw = b.get(POLL)
+    end = time.time() + 60
+    while warren("state")["seen"]["state"] == asked and time.time() < end:
+        time.sleep(0.5)
     w = warren("state")
+    if w["seen"]["state"] != asked + 1:
+        fail("kept", f"the key's state asked {w['seen']['state'] - asked} times after the start, wanted once", b)
     if st != EOF or body_of(raw) != ANSWER or w["seen"]["kx"] != 1 or w["keys"][MAC]["fp"] != first["fp"]:
         fail("kept", f"status {st}, kx asked {w['seen']['kx']} times", b)
-    ok("kept", "after a cold start the key comes from NVS: the poll goes on it, no second exchange")
+    ok("kept", "after a cold start the key comes from NVS, confirmed at once for the PIC: the poll goes on it, "
+       "no second exchange, its state asked once")
 
     # --- the owner says the colours differ: refused, then a new exchange ----
     b.case()
     warren(f"reject?m={MAC}")
-    sts = [b.get(POLL)[0] for _ in range(3)]
+    sts = [b.get(POLL)[0]]
+    if key(b)[0] != REFUSED:
+        fail("rejected", f"'S' says {key(b)} after a refused handshake", b)
+    sts += [b.get(POLL)[0] for _ in range(2)]
     if sts != [FAILED] * 3 or len(re.findall("the key was refused", b.since())) != 3:
         fail("rejected", f"statuses {sts}", b)
     st, raw = b.get(POLL)
@@ -266,8 +332,10 @@ def main():
     if st != EOF or body_of(raw) != HELD or row["state"] != "pending" or row["fp"] == first["fp"] \
             or colours(b) != row["colors"]:
         fail("rejected", f"status {st}, the warren holds {row}, the bridge's colours {colours(b)}", b)
-    ok("rejected", f"a rejected key is refused three times, then a new exchange: another key, colours "
-       f"{row['colors']} on both sides, held again")
+    if key(b) != (PENDING, row["colors"]):
+        fail("rejected", f"'S' says {key(b)} after the new exchange", b)
+    ok("rejected", f"a rejected key is refused three times ('S': refused, no colours to show), then a new "
+       f"exchange: another key, colours {row['colors']} on both sides and in 'S', held again")
     b.stop()
 
     # --- a bridge that lost its key, a warren that holds one: no way round --
@@ -280,7 +348,7 @@ def main():
     sts = [b.get(POLL)[0] for _ in range(2)]
     w = warren("state")
     if sts != [FAILED] * 2 or w["seen"]["kx_409"] != 1 or w["seen"]["plain_polls"] != plain_before \
-            or "already holds a key" not in b.since():
+            or "already holds a key" not in b.since() or key(b)[0] != REFUSED:
         fail("lost", f"statuses {sts}, {w['seen']}", b)
     ok("lost", "a bridge without its key is refused a new one (409) while the warren holds the old; "
        "its polls fail, none goes in the clear, and the Terrier is not asked again at once")
@@ -318,7 +386,7 @@ def main():
         st, raw = b.get(POLL)
         w = warren("state")
         if st != FAILED or said not in b.since() or colours(b) is not None \
-                or w["seen"]["plain_polls"] != plain_before:
+                or w["seen"]["plain_polls"] != plain_before or key(b)[0] != NONE:
             fail(case, f"status {st}, the bridge's colours {colours(b)}, {w['seen']}", b)
         b.stop()
         # cold again: nothing was kept
@@ -338,7 +406,7 @@ def main():
     b.case()
     st, raw = b.get(POLL)
     w = warren("state")
-    if st != EOF or body_of(raw) != ANSWER or "no key exchange" not in b.since() or w["keys"]:
+    if st != EOF or body_of(raw) != ANSWER or "no key exchange" not in b.since() or w["keys"] or key(b)[0] != NONE:
         fail("no-kx", f"status {st}, {raw!r}", b)
     ok("no-kx", "a server without kx.jsp (404) is spoken to as before: the poll is answered, no key anywhere")
     b.stop()

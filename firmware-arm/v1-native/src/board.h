@@ -245,7 +245,15 @@ uint8_t  input_volume(void);
 uint8_t  input_volume_read(void);
 extern uint8_t input_volume_adc;
 void     input_volume_poll(void);
+#ifdef LINK_ESP
+void     leds_dc(uint16_t dim, uint8_t base);   /* the outputs in `dim` at `base`, the others full */
+#define  leds_breath(b) leds_dc(LED_BOT_R | LED_BOT_B | LED_BOT_G, b)
+void     leds_key(uint16_t bits);               /* the adoption key's colours, 15 bits; LEDS_NO_KEY: none to show */
+#define  LEDS_NO_KEY    0xFFFF
+#else
 void     leds_dc(uint8_t base);
+#define  leds_breath(b) leds_dc(b)
+#endif
 void     leds_rest(uint8_t c);
 uint8_t  input_volume_raw(void);
 #define EAR_HOLES   17
