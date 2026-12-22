@@ -20,7 +20,7 @@ Put your rabbit on the public warren —
    is mode `naboot-1.2.1.7-slh` of `firmware-arm/apply-mods.py`, signed twice
    (Ed25519 and SLH-DSA), 126 964 of 126 976 bytes of flash. The signed file is also in
    [`firmware-arm/releases/`](../firmware-arm/releases/)
-   (`naboot-1.2.1.7-slh.signed.sim`, with its sha256 and which way in from each
+   (`naboot-1.2.1.8.signed.sim`, with its sha256 and which way in from each
    starting firmware); every earlier release is in `firmware-arm/releases/archive/`.
 2. **Flash it from your phone** via the rabbit's config-mode page: unplug, hold
    the head button while plugging the power back in (belly turns **blue**), join
