@@ -21,11 +21,48 @@
 > stock rabbit works fine with the Home Assistant add-on.
 
 This folder holds the firmware we ship: the hardware-verified release the
-community downloads (1.2.1.7). Every earlier release, and the old `minimal`
+community downloads (1.2.1.8). Every earlier release, and the old `minimal`
 rescue build, is in `archive/`. Each is reproducible and signed. Test / dev /
 experimental builds stay out of git (see `../.gitignore`).
 
-## `naboot-1.2.1.7-slh.signed.sim` — the release
+## `naboot-1.2.1.8.signed.sim` — the release
+
+| | |
+|---|---|
+| **Hardware** | Nabaztag:tag v2 (2006 — mic + RFID) |
+| **Build mode** | `naboot-1.2.1.8` (`firmware-arm/apply-mods.py`), built from main and signed by the release workflow (run 50991681456) |
+| **Firmware version** | `1.2.1.8` |
+| **Size** | 123 692 of 126 976 bytes |
+| **Signature** | Ed25519 (`../keys/signing_pubkey.h`) and SLH-DSA-SHAKE-128s (`../keys/slh_pubkey.h`); older bootloaders read the first only |
+| **sha256** | `d29e6a99dafacecdc3628c0bd3523e05106b21397de2d7d3dfb8f22318fea3ad` (the `.sim`); the plain image is `63d88ef9e188…` |
+
+**What changed since 1.2.1.7:**
+
+- Forward secrecy for the session with the Terrier: each session draws a
+  fresh X25519 share (`psk_dhe`), so a key taken later cannot open a
+  recorded session; RSA certificates dropped (`no_rsa`).
+- Adoption v3: the Terrier commits to its nonce before the rabbit sends its
+  own, so a party in the middle can no longer grind the five colours
+  (`kx_commit`).
+- The image's Ed25519 signature is checked in place, without a copy
+  (`verify_inplace`); 3,392 bytes won back (`tweetnacl_small_consts`,
+  `small_mem`, `poly_arm`, `shared_zero32`, `aes_one_schedule`,
+  `rate_tables`); 12 and 18 Mb/s sent at their own rate (`rate_12_18`).
+- A proxy needs a press of the head; the pinned host never goes through
+  it; the owner's unlock ends with the boot (2026-12-20 review).
+
+**On a rabbit (2026-12-22):** Nabazprout took this image over the air from
+Le Terrier at 08:01, signature checked, flashed without error, back in its
+TLS 1.3 session at 08:02; the Terrier reads the same sha256 and the CI's
+build mark (2612220635). This is the image it runs, not a rebuild.
+Emulator, the same day: XMPP session (one challenge, one answer, a sound),
+adoption v3 against the Terrier's image (14 checks: a wrong reveal and a
+v2-only server refused), and the update from 1.2.1.7 in the session. A
+local build of main differs from the CI's in its two build-mark bytes only.
+
+`naboot-1.2.1.7-slh` is archived below.
+
+## `archive/naboot-1.2.1.7-slh.signed.sim` — archived (the previous release)
 
 | | |
 |---|---|
