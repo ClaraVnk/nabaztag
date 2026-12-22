@@ -3,15 +3,15 @@
 A v1 whose Wi-Fi is the ESP32-C3 bridge (README.md) can do what its PIC
 never could: agree a key with the Terrier, prove itself with it, and keep
 its traffic inside TLS. This is the design; nothing here is released, and
-only step 1 is proven (in the emulator, see "Steps").
+steps 1 and 2 are proven in the emulators only (see "Steps").
 
 The goal is parity with a Nabaztag:tag under Naboot and with a Karotz:
 
 | | Naboot | Karotz | v1 Reborn |
 |---|---|---|---|
-| adoption key | X25519 + ML-KEM-768 | X25519 + ML-KEM-768 | X25519 + ML-KEM-768 |
+| adoption key | X25519 + ML-KEM-768, committed (v3) | X25519 + ML-KEM-768 (v2) | X25519 + ML-KEM-768, committed (v3) |
 | the owner checks | five colours, belly | five colours, its LED in turn | five colours, the v1's five LEDs |
-| session | TLS 1.3 PSK, identity = MAC | same | same, one connection a request |
+| session | TLS 1.3 PSK, identity = MAC | same | same, one handshake a request |
 | refused in the clear once confirmed | yes | yes | yes |
 | its own updates | signed .sim | signed .sim | PIC: per-rabbit HMAC; bridge: Ed25519 + ML-DSA-65 |
 
@@ -26,24 +26,46 @@ The goal is parity with a Nabaztag:tag under Naboot and with a Karotz:
 - **The wire between them** (J3, inside the rabbit) is trusted: whoever
   can clip onto it has the rabbit open on a table.
 
-## 1. Adoption: the Karotz's exchange, done by the bridge
+## 1. Adoption: Naboot's exchange (v3), done by the bridge
 
 main/kx.c (the step 1 PR). When the PIC opens its first connection to its server and the
-bridge holds no key for the rabbit's serial number:
+bridge holds no key for the rabbit's serial number, it runs adoption v3,
+the commit-then-reveal a Naboot with `kx_commit` runs
+(`../docs/ADOPTION-KEY.md`, "Adoption v3"), which the Terrier already
+speaks:
 
-    GET /vl/kx.jsp?m=<mac>&p=<X25519 public, 64 hex>&hw=v1reborn&e=<ML-KEM-768 key, 2368 hex>
-    200 "<the Terrier's X25519 public, 64 hex> <ML-KEM ciphertext, 2176 hex>"
+    GET  /vl/kx.jsp?m=<mac>&p=<X25519 public, 64 hex>&v=3&hw=v1reborn
+    200  the Terrier's X25519 public (64 hex), its ML-KEM-768 key (1184 raw),
+         C = SHA-256("nabkx3 commit" || Nw) (32 raw)
+    POST /vl/kx.jsp?m=<mac>&c=3, body: the ML-KEM ciphertext || Nr (1120 raw)
+    200  "ok" || Nw
 
-    key || check = HKDF-SHA-256(salt "nabaztag adoption v2",
+    key || check = HKDF-SHA-256(salt "nabaztag adoption v3",
                                 ikm  X25519 secret || ML-KEM secret,
-                                info "nabkx2" || rabbit pub || warren pub || SHA-256(ek) || SHA-256(ct))
+                                info "nabkx3" || rabbit pub || warren pub || SHA-256(ek) || SHA-256(ct) || Nr || Nw)
 
-36 bytes: the 32-byte key, then 15 bits read as five colours of 0-7. The
-same bytes as the Karotz client's `kx_derive_hybrid` and the Terrier's
-`kx.derive_hybrid`. X25519 is TweetNaCl's, ML-KEM-768 is mlkem-native
+36 bytes: the 32-byte key, then 15 bits read as five colours of 0-7, the
+first LED's in the highest bits. The same bytes as Naboot's
+`nab_kx_derive_commit` and the Terrier's `kx.derive_commit`. Nr and Nw are
+32 random bytes each. The Terrier commits to its nonce before it sees the
+bridge's, and holds the bridge's ciphertext and nonce before it reveals
+its own: somebody in the middle chooses last on neither side, so cannot
+grind an answer until the two sets of colours agree (v2 let them, in
+32,768 tries on average, `../tools/kx-grind.py`). They get one try in
+32,768, and a failed one shows the owner two sets of colours.
+
+X25519 is TweetNaCl's, ML-KEM-768 (encapsulation only) is mlkem-native
 (`../vendor/mlkem-native`, as Naboot and the Karotz client), HKDF and
 SHA-256 are Mbed TLS's.
 
+- **No way down.** Only an offer of exactly the three parts is taken: 64
+  digits alone (v1), or with an ML-KEM key and no commitment (v2), keeps
+  no key. A revealed nonce that is not the committed one keeps no key.
+- **A lost answer.** The Terrier keeps the key when it answers the POST;
+  the bridge can derive it only with that answer's nonce. If the answer is
+  lost the Terrier holds a pending key the bridge does not: the bridge is
+  refused a new one (409), shows no colours, and the owner's "no, they
+  differ" on the page frees the way. As a Naboot rabbit.
 - The request goes in **HTTPS checked against the IDF's bundle** (the
   bridge's default); in the clear only if the owner unticked HTTPS on the
   bridge's page.
@@ -60,8 +82,8 @@ SHA-256 are Mbed TLS's.
 - **No way back to the clear.** A bridge that holds a key, or was refused
   one, opens nothing else to that server. Only a server that answers 404
   to kx.jsp (not a Terrier) is spoken to as before.
-- Cost, measured in QEMU: 22.7 KB of stack for ML-KEM-768's key pair and
-  decapsulation (a task of its own, 32 KB), 10 KB of heap for the exchange.
+- Cost, measured in QEMU: 18 KB of stack for the exchange (ML-KEM-768's
+  encapsulation; a task of its own, 32 KB), 5 KB of heap.
 
 ## 2. The colours, on the rabbit
 
@@ -70,24 +92,43 @@ bottom) with the five on the rabbit's page, and answers there. They must be
 shown by the rabbit itself: the bridge's page travels over the house's
 network in the clear and proves nothing.
 
-**The line** (step 2, `LINK_VERSION` 2): the answer to `S` grows by three
-bytes after the signal: the key's state (0 none, 1 pending, 2 confirmed, 3
-refused by the Terrier) and the 15 bits of colours. A PIC that reads only
-the first eight bytes is unaffected.
+**The line** (step 2, `LINK_VERSION` 3; 2 is the Terrier's ring, which
+took the ninth byte meanwhile): the answer to `S` grows by three bytes
+after the ring's, twelve in all: the key's state (0 none, 1 pending, 2
+confirmed, 3 refused by the Terrier) and the 15 bits of colours, high byte
+first. A PIC that reads only the first eight or nine bytes is unaffected,
+and so is this one behind an older bridge.
 
-**The PIC**: while the state is 1, the five LEDs show the colours instead
-of the network's; `leds_order` already lights five LEDs from five bytes
-(frame 12). Red, green, blue, yellow, cyan, magenta and white are on/off
-mixes of the TLC5922's outputs; **orange** (colour 7) needs its green at
-about half, by the dot correction `leds_dc` already uses for the base's
-breathing. Room: the `LINK=esp` build is 24,358 B of 40,960 B; the cost is
-to be measured in step 2, a few hundred bytes expected.
+**The PIC** (`../v1-native/src/app/main.c`, `leds_key`): while the state
+is 1, the five LEDs show the colours instead of the network's and of the
+breath, top first, in frame 12's order; the Terrier's orders for the LEDs
+are not taken meanwhile. It reads the state in every `S` it already asks
+(when the bridge comes up, then every 5 s at rest, four times a second
+with the ring's session up), so the colours come with the bridge and go
+within 5 s of the bridge learning the owner's answer (15 s in all at
+worst). The palette is the page's: 0 red, 1
+green, 2 blue, 3 yellow, 4 cyan, 5 magenta, 6 white, 7 orange.
 
-**Knowing the owner answered**: the bridge asks, inside its session, `GET
-/vl/kx.jsp?m=<mac>&s=1&bv=<bridge version>` at each start and every ten
-seconds while pending; the answer is `pending` or `confirmed`. A rejected
-key is refused at the handshake, which leads to a new exchange and new
-colours.
+**Orange, by dot correction** (decided): the seven others are on/off
+mixes of the TLC5922's outputs; orange is red with green at half (0x40 of
+0x7F, the page's #ff8000), set by the dot correction of that LED's green
+alone (`leds_dc`, which the base's breath already used). The value is to
+be looked at on a real rabbit.
+
+Cost on the PIC, measured: the `LINK=esp` application goes from 25,018 B
+to 25,814 B (+796 B) of 40,960 B, the same on the 18F6525 and the 18F6627,
+and 2 B of RAM. The card's build, which has no room left, is unchanged
+(40,964 B): the code is the bridge's build's only. The loader is not
+touched.
+
+**Knowing the owner answered** (`main/conn.c`, `ask_state`): the bridge
+asks, inside a session on the key, `GET /vl/kx.jsp?m=<mac>&s=1&bv=<bridge
+version>` once after each start and every ten seconds while pending,
+between the PIC's connections and never beside one; the answer is
+`pending` or `confirmed`. "Confirmed" is kept in NVS, so a confirmed
+rabbit does not show its colours at each start. A rejected key is refused
+at the handshake: the bridge then says 3 (no colours), and the third
+refusal leads to a new exchange and new colours.
 
 ## 3. The session: TLS 1.3 on the key
 
@@ -100,9 +141,12 @@ main/psk.c and `main/conn.c`. Every connection the PIC opens to its server
   Terrier's `kx.tls_psk`.
 - **psk_dhe_ke only** (an X25519 share): psk_ke is not built into the image.
 - No certificate on that port: the key is the proof, both ways.
-- **One connection a request**, as the PIC's HTTP/1.0: handshake, the
-  PIC's bytes as they are, the answer back through `R`. The Terrier's port
-  already takes one HTTP request in a session (a Naboot's bc.jsp).
+- **One handshake a request** (decided, for now), as the PIC's HTTP/1.0:
+  handshake, the PIC's bytes as they are, the answer back through `R`. The
+  Terrier's port already takes one HTTP request in a session (a Naboot's
+  bc.jsp). Whether a session is kept open for several requests is to be
+  settled with the bench's numbers (step 4); the PIC's side would not
+  change.
 - The end of an answer is the Terrier's **close_notify**. A connection cut
   without it reads as broken (`LINK_RESET`), not ended, so nobody on the
   path chooses where a sound or an image stops.
@@ -117,6 +161,9 @@ the TLS port).
 
 1. **kx.jsp**: `hw=v1reborn` marks the row a v1 (`hw: v1`, so every page
    and service of a v1 applies) with `v1_reborn: true`; never `unmark`.
+   The exchange is v3 (`v=3`, then `c=3`), which the Terrier already
+   speaks for Naboot and already carries `hw=` through; for this kind of
+   rabbit v1 and v2 are refused, as the bridge never asks for them.
 2. **The TLS port, for a row marked so**: an HTTP request is served whether
    the key is confirmed or pending (today: confirmed only), never XMPP.
    Allowed there: `/vl/<lang>/p3.jsp`, `/vl/v1/snd`, `/vl/v1/fw`,
@@ -125,10 +172,10 @@ the TLS port).
 3. **Held**: while the key is pending the poll's answer is the poll
    interval and what pairing needs (the spoken code), nothing else; no
    sound, no service, no update.
-4. **The poll itself stays the site's** (`nabv1.py` is not in the core):
-   the core hands the request to the site with the proved MAC and the
-   key's state, or answers with its own copy of `nabv1`. To be chosen in
-   that PR; the first keeps a v1 change from restarting the core.
+4. **The poll itself stays the site's** (decided; `nabv1.py` is not in
+   the core): the core hands the request to the site with the proved MAC
+   and the key's state, so a v1 change does not restart the core. Nothing
+   changes for the bridge.
 5. **Refused in the clear**: `p3.jsp`, `snd` and `fw` on the plain ports
    for a `v1_reborn` row whose key is confirmed, or pending and proved
    lately (as `_auth_refusal` does for XMPP), with a rate-limited event.
@@ -154,46 +201,54 @@ Covered, once the owner has confirmed the colours:
   alone is not post-quantum: a session recorded today falls to whoever
   later breaks X25519 **and** holds the key, which the hybrid adoption
   protects;
-- a downgrade: neither side falls back to the clear.
+- a downgrade: neither side falls back to the clear, and the bridge takes
+  no exchange older than v3;
+- somebody in the middle of the adoption itself, even with a certificate
+  the bundle accepts or with HTTPS unticked: the exchange is
+  commit-then-reveal, so they get one try in 32,768 at making both sets of
+  colours agree, and the owner sees the failed one.
 
 Not covered:
 
 - **A v1 without the bridge** (the Prism card, Violet's or our firmware):
   open or WEP Wi-Fi, HTTP in the clear, no key. Nothing here changes it,
   and the Terrier goes on answering it in the clear.
-- **Somebody in the middle of the adoption itself, with a certificate the
-  bundle accepts** (or HTTPS unticked): the exchange is one round, so they
-  can pick their answer to the rabbit until its colours equal the page's
-  (32,768 tries on average, off line). Naboot closed this with adoption v3
-  (commit then reveal, `kx_commit`); see the first open question.
 - **Hands on the rabbit**: the key is in the C3's flash in the clear (as a
   Karotz's file); a USB cable reads it or writes any firmware. NVS
-  encryption needs an eFuse key, burnt once.
+  encryption needs an eFuse key, burnt once and for good: not done
+  (decided), since nothing here may keep an owner from going back.
+- An owner who confirms colours that differ, or without looking.
 - The bridge's set-up access point is open (README.md).
 - The PIC's own image is still vouched for by its per-rabbit HMAC key,
   which the Terrier holds: a different secret, unchanged.
 
 ## Steps
 
-1. **The exchange, the key in NVS, the session** in the bridge: proven in
-   QEMU by the emulator's tools/v1-reborn-kx-proof.sh (docs/RUNBOOK.md).
-   Not on an ESP32, not against the Terrier.
-2. The colours: `S` version 2, the PIC's LEDs, the state request.
+1. **The exchange (v3), the key in NVS, the session** in the bridge:
+   proven in QEMU by the emulator's tools/v1-reborn-kx-proof.sh
+   (docs/RUNBOOK.md), with OpenSSL's primitives and with the Terrier's own
+   `kx.py`. Not on an ESP32, not against a running Terrier.
+2. **The colours**: `S` version 3 and the state request in the bridge
+   (the same proof, case `state`), the PIC's LEDs in the v1 emulator
+   (tools/v1-reborn-colours-proof.sh), and the two together, the PIC's
+   firmware on the line of the bridge's image
+   (tools/v1-reborn-rabbit-proof.sh): the LEDs show the colours the
+   warren holds for the page, and go when the owner confirms. Not on a
+   rabbit, where orange is to be looked at, nor the LEDs' order against
+   the page's drawing of a v1.
 3. The Terrier's core (section 4), then a bridge release.
 4. On the bench and on Lazare: handshake time on a real C3, the poll's
    pace with a handshake each.
 
-## Open questions
+## Decided (2026-12-22)
 
-1. **Adoption v3 for the Reborn?** The Terrier already speaks it for
-   Naboot (`v=3`: it sends an ML-KEM key and a commitment, the rabbit
-   encapsulates and sends a nonce). The bridge has the room. It would make
-   the colours worth their 15 bits even against a forged certificate.
-2. **Orange**: by dot correction as above, or a v1 palette without it
-   (the page would then show a v1 seven colours and a dark LED)?
-3. **Who answers the poll behind the TLS port**: the site (handed over by
-   the core) or the core's own copy of `nabv1`?
-4. **One handshake a poll**, or one session kept open for several
-   requests (the PIC's side would not change)? To decide on the bench's
-   numbers.
-5. **NVS encryption** (an eFuse, irreversible) for the key at rest?
+1. **Adoption v3 for the Reborn**, as Naboot's `kx_commit` (section 1):
+   the colours are worth their 15 bits even against a forged certificate.
+2. **Orange by dot correction** (`leds_dc`), the page's palette unchanged
+   (section 2).
+3. **The poll behind the TLS port is the site's**, handed over by the core
+   (section 4, 4).
+4. **One handshake a request** for now; kept sessions to be settled with
+   the bench's numbers (section 3).
+5. **No NVS encryption by eFuse**: irreversible, and the rule is never to
+   keep an owner from going back. Listed as not covered (section 5).
