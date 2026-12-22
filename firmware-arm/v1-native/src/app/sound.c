@@ -23,7 +23,17 @@
 #include "board.h"
 
 #define PG_SND_DL   (PG_SOUNDS + 24)            /* page 1000: the fetched sound */
-#define SND_MAX     60000UL                     /* ~15 s of ADPCM; the region holds far more */
+#ifdef LINK_ESP
+/* Behind the bridge a sound comes at the line's pace (about 10 kB a
+ * second), not at the card's, and what is said to a rabbit is longer than
+ * 7.5 s: a minute (2026-12-22; 1,819 pages of the 3,096 from PG_SND_DL on
+ * the smaller chip). The poll says so (cp=, net.c): the Terrier cuts at
+ * 60,000 for a rabbit that does not. It is fetched whole, then played: the
+ * PIC cannot hear the line while it feeds the OKI. */
+#define SND_MAX     480000UL
+#else
+#define SND_MAX     60000UL                     /* 7.5 s of ADPCM; the region holds far more */
+#endif
 
 static uint8_t  want = 0xFF;                    /* the index offered, 0xFF none */
 static uint8_t  fetching, ready;
@@ -92,6 +102,9 @@ void sound_end(uint8_t complete)
   if(!complete || got != length) {
     log_s("sound: incomplete at "); log_dec((uint16_t)got); log_nl();
     oki_last = 3; oki_bursts = (uint16_t)(got >> 8); oki_stalls = 0;
+#ifdef LINK_ESP
+    chor_sound(0);
+#endif
     return;
   }
   ready = 1;
@@ -105,13 +118,23 @@ uint8_t sound_poll(void)
   /* ready stays set while it plays: oki_play() calls ears_poll() between
    * bursts, and next_move() keeps the ears still only while sound_ready()
    * (an ear started under the sound, v1-everyday-proof s5, 2026-12-21). */
+#ifdef LINK_ESP
+  chor_sound(1);                /* the choreography that came with it starts with it */
+#endif
   oki_play(PG_SND_DL, length - 16);
   ready = 0;
   /* The same pages once more with E8, the opcode they were played with,
    * and with the loader's 52 (which misread on Lazare, 2026-11-30:
    * sc=B8BFB8BF0A69 for a file of B8BF). */
-  snd_crc_oki = sound_crc(0xE8);
-  snd_crc_52 = sound_crc(0x52);
+#ifdef LINK_ESP
+  /* Not after a long one: two reads of a minute of sound are 30 s more
+   * of a rabbit that hears nothing (what came in keeps its CRC). */
+  if(length <= 60000UL)
+#endif
+  {
+    snd_crc_oki = sound_crc(0xE8);
+    snd_crc_52 = sound_crc(0x52);
+  }
   log_s("sound: crc net "); log_hex8((uint8_t)(snd_crc_net >> 8)); log_hex8((uint8_t)snd_crc_net);
   log_s(" oki "); log_hex8((uint8_t)(snd_crc_oki >> 8)); log_hex8((uint8_t)snd_crc_oki);
   log_s(" 52 "); log_hex8((uint8_t)(snd_crc_52 >> 8)); log_hex8((uint8_t)snd_crc_52); log_nl();

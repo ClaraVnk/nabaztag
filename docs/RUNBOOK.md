@@ -1410,7 +1410,10 @@ Proofs: `firmware-arm/emulator/tools/v1-esp32-proof.sh` (the
 bridge's model), `firmware-arm/emulator/tools/v1-esp32-tty-proof.sh` (its
 `link.c` on a pseudo-terminal, the emulator's `--esp-tty` path), and with the
 board on USB `firmware-arm/emulator/tools/v1-esp32-bench.sh` (the real radio,
-the emulated PIC). The
+the emulated PIC), `firmware-arm/emulator/tools/v1-ring-proof.sh` (the
+Terrier's ring over MQTT: a poll within a second of it),
+`firmware-arm/emulator/tools/v1-reborn-colours-proof.sh` (the adoption
+key's five colours on the PIC's LEDs while the key is pending, below). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 
@@ -1422,6 +1425,180 @@ changed, either signature alone refused, the old image still running:
 ```sh
 cd firmware-arm/emulator && tools/v1-bridge-sign-proof.sh    # PASS v1-bridge-sign
 ```
+
+The adoption key and the TLS 1.3 PSK session of a "v1 Reborn"
+(REBORN.md beside the bridge's README; bridge 0.3.0, not released). Proof, in
+the same QEMU with its Ethernet as the network, a script as the PIC and a
+warren speaking the Terrier's kx.jsp and TLS port (image
+`python:3.13-alpine`, pulled; `cryptography` installed in it at each run):
+the hybrid exchange (adoption v3, commit-then-reveal, as Naboot's
+`kx_commit`), the key's state and colours told to the PIC in `S` and asked
+of the Terrier inside the session while pending (case `state`), the key
+kept over a power cut, polls and a sound inside TLS,
+a cut sound, a rejected key, 409, a tampered ciphertext, an offer without
+a commitment, a nonce that is not the committed one, and a server without
+kx.jsp. About eight minutes after the first build.
+`--terrier` runs the warren on a Terrier checkout's own `kx.py`:
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-kx-proof.sh      # PASS v1-reborn-kx
+tools/v1-reborn-kx-proof.sh --terrier ~/Projects/terrier     # the same, the Terrier's code
+```
+
+The colours on the rabbit (REBORN.md, 2): the PIC's side, in the v1
+emulator, with the bridge's model (`firmware-arm/emulator/v1/esp.c` around the bridge's own
+`link.c`) saying what the key is and when (`--esp-kx-at SECONDS STATE
+COLOURS`: 0 none, 1 pending, 2 confirmed, 3 refused; `--esp-old-s`: a
+bridge of before, nine bytes in `S`). The script works out the TLC5922's
+on/off word and dot correction from the colours and reads them in the
+emulator's `leds:` and `leds dc:` lines: shown while pending, orange's
+green at 0x40, no breath meanwhile, gone within 6 s of a confirmation or
+a refusal, new colours after a new exchange, the same on a bad line;
+nothing shown without a key or behind an older bridge; the card's build
+not a byte bigger. About three minutes:
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-colours-proof.sh  # PASS v1-reborn-colours
+```
+
+Both halves real, one against the other
+(`firmware-arm/emulator/tools/v1-reborn-rabbit-proof.sh`): the PIC's
+firmware in the v1 emulator, its line (`--esp-tty`, through socat) on the
+UART1 of the bridge's image in QEMU, the same warren. The PIC polls, the
+bridge adopts and carries the poll inside TLS, the PIC's LEDs show the
+colours the warren holds for the page, the key's state is asked and
+taken, the owner confirms and the colours go, then says they differ: three
+refusals, a new exchange, the new colours on the LEDs. At the wall clock's
+pace, about four minutes after the builds; the PIC is built with
+`SERVER_NAME` 10.0.2.2, QEMU's name for the machine it runs on.
+
+`--terrier-image` puts a real Terrier in the warren's place: its core, its
+site and a PostgreSQL 17 in a pod, started as the Terrier's own
+v1-reborn-proof tool (its run.sh) starts them, the bridge built for its ports
+(8080 and 5223 inside the pod); the owner's yes and no are the store's
+(`kx_decide`, `rabbit_keys.state`), the colours its `kx_get`. The image is
+built in a checkout of the Terrier (2026-12-22: PASS against its branch
+site/v1-reborn; the adoption code's sound was fetched and played inside
+TLS on the way):
+
+```sh
+cd firmware-arm/emulator && tools/v1-reborn-rabbit-proof.sh   # PASS v1-reborn-rabbit
+# in the Terrier's checkout: podman build -t localhost/terrier:v1-reborn-proof .
+tools/v1-reborn-rabbit-proof.sh --terrier-image localhost/terrier:v1-reborn-proof
+```
+
+That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the
+bridge about one run in two (a yield not taken at the end of a critical
+section, the link task twice on a list, seen under gdb on 2026-12-21); the
+proof runs it with `-icount 3` (`firmware-arm/emulator/tools/v1_reborn_pic.py`). A bridge that
+"does not answer 'R'" there is that, first.
+
+### A v1 Reborn's everyday functions (the PIC behind its bridge)
+
+What a Naboot rabbit and a Karotz do that the v1 behind its bridge did not,
+each proven in the v1 emulator (the native firmware built `LINK=esp`, the
+bridge's own `link.c` around a model of its Wi-Fi), each tool PASS or FAIL,
+from `firmware-arm/emulator`:
+
+```sh
+tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
+tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
+tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
+tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
+tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
+tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
+tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
+```
+
+- `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
+  channel, Wi-Fi losses, minutes up, why it started, the line's counters)
+  in every poll as `bt=`, none behind an older bridge; the poll after a
+  sound with every report; `eh=` once; a sound offered while asleep left
+  with the Terrier; a request longer than one payload in two writes. The
+  bridge's side of it (the twelve bytes in `S`) is the case `tel` of
+  `firmware-arm/emulator/tools/v1-reborn-kx-proof.sh`, in QEMU.
+
+- `v1-reborn-noserver-proof.sh`: no server as a Naboot rabbit says it.
+  Two minutes after the last answered poll with the Wi-Fi up, the nose and
+  the belly blink violet and the base breathes green (read off the LED
+  driver's outputs and its dot correction), gone at the first answered
+  poll; never with the Wi-Fi down, never asleep. The emulator's
+  `--esp-server-down AT SECONDS` takes the server away (0 seconds: for
+  good). About fifteen minutes.
+
+- `v1-reborn-presses-proof.sh`: the head button. With the Terrier's ring
+  live (polls 30 s apart) a click, a double click and a long press are each
+  in a poll opened within a second, once; three presses in a row ask the
+  bridge for its access point and tell the Terrier nothing, with and
+  without the ring. About six minutes.
+
+- `v1-reborn-long-sound-proof.sh`: a sound of more than 7.5 s. 30 s and
+  59.9 s fetched whole through the bridge (the second with an answer lost
+  and one corrupted on the line) and played without a gap in the OKI's
+  FIFO, in their own time, the CRC of what came in `sc=`; 60.1 s refused
+  and never fetched; `cp=01` in the polls. It prints the fetch's pace
+  (6.2 kB a second on 2026-12-22). About ten minutes.
+
+- `v1-reborn-api-proof.sh`: what the Terrier's API asks beyond sounds and
+  ears. The nose (frame 17): one flash of the top LED every two seconds,
+  or two, over the breath, none once stopped. The volume (frame 18): the
+  OKI's register 63 as said, the switch's own level with FF, silent on the
+  switch still silent. The five LEDs for 20 s, with the frame the
+  Terrier's `/leds` makes (the Terrier's own tests hold the same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
+  polls FROM to TO. About six minutes.
+
+- `v1-reborn-chor-proof.sh`: a choreography (frame 19). By itself: each
+  LED step at its tenth of a second, each ear asked at its own, the LEDs
+  back a second after the last, the ear places of a poll answered
+  meanwhile not taken. With a sound: it waits for it, starts with it, an
+  ear turns and stops at its place under it, and the OKI's FIFO is never
+  empty before the sound's end. With a sound that never comes: nothing
+  plays. About five minutes.
+
+- `v1-reborn-server-proof.sh`: changing the server. Saved on the bridge's
+  page while the rabbit runs, it is opened at the next poll after the
+  bridge is back (seen away, or restarted by its minutes up), the rabbit
+  never restarted; frame 15 is not taken behind the bridge (nothing
+  written, the same server at the next start). The emulator's
+  `--esp-server-at SECONDS NAME` changes what `N` answers,
+  `--esp-restart-at SECONDS` starts the bridge's minutes up again. About
+  five minutes.
+
+The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
+Naboot's for a v1: its style sheets taken from `firmware-arm/pages` at
+build time (`firmware-arm/v1-esp32/tools/mkstyle.py`), its sections, in French or English by
+Accept-Language. Proven on the same QEMU image, where port 8080 stands for
+the access point's side and a list for the scan (no radio there):
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-portal-proof.sh /tmp/portal   # PASS v1-bridge-portal
+tools/v1-bridge-portal-shots.sh /tmp/portal /tmp/portal-shots             # each page beside Naboot's, phone and desktop
+```
+
+mDNS on the same image (`firmware-arm/v1-esp32/main/mdns.c`):
+
+```sh
+cd firmware-arm/emulator && tools/v1-bridge-mdns-proof.sh /tmp/mdns   # PASS v1-bridge-mdns
+```
+
+The bridge's own name ("nabaztag-xxxx.local") said unasked and in answer to
+a question; a server named in `.local` asked of the house's responder
+(`firmware-arm/emulator/tools/v1_mdns_house.py`), then adopted and polled
+on its key; a `.local` name nobody has failing to the PIC; a name that is
+not `.local` never asked there. QEMU's user network carries no multicast:
+in the proof's build the group is the machine QEMU runs on. Not proven
+there: the multicast itself on a real Wi-Fi.
+
+Every field saved and read back after a cold start (network typed or
+picked, passphrase, serial number, HTTPS, fixed address, server, proxy);
+nothing taken from the house's side (403); the server and the proxy only
+after the PIC's `P` (the head button), as Naboot asks a press for them;
+the proxy carrying a server with no kx.jsp and never the Terrier's
+exchange, session or key state (`v1_portal_proxy.py` writes down what it
+sees); the key and its colours never in a page. Not proven there: the real
+scan, the access point's address test, the fixed address on the Wi-Fi
+interface, a tunnel's handshake to its end (the proof's server has no
+certificate).
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 

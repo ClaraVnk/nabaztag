@@ -12,6 +12,9 @@
 #   ./build.sh --proof TAG          the proof's (main.c OTA_PROOF), in
 #                                   out-proof-TAG/: no Wi-Fi, an image taken
 #                                   from UART1 (v1-bridge-sign-proof.sh)
+#   ./build.sh --kx-proof HTTP PSK  the adoption key's proof, in out-kxproof/:
+#                                   QEMU's Ethernet for the Wi-Fi, the warren's
+#                                   two ports (v1-reborn-kx-proof.sh)
 #
 # BRIDGE_PUB: the public keys built in (sign-bridge.py keys), the
 # release's ../keys/bridge_pubkey.h by default. BRIDGE_ED and BRIDGE_ML:
@@ -29,6 +32,9 @@ case "${1:-}" in
   --proof)
     [ -n "${2:-}" ] || { echo "usage: $0 --proof TAG" >&2; exit 2; }
     OUT=out-proof-$2 DEFS="-DOTA_PROOF=1 -DPROOF_TAG=$2" ;;
+  --kx-proof)
+    [ -n "${3:-}" ] || { echo "usage: $0 --kx-proof HTTP_PORT PSK_PORT" >&2; exit 2; }
+    OUT=out-kxproof DEFS="-DKX_PROOF=1 -DPROOF_HTTP_PORT=$2 -DPROOF_PSK_PORT=$3" ;;
 esac
 PUB=${BRIDGE_PUB:-../keys/bridge_pubkey.h}
 [ -f "$PUB" ] || { echo "no public key file $PUB (sign-bridge.py keys, RUNBOOK)" >&2; exit 2; }

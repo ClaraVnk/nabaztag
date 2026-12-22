@@ -77,16 +77,54 @@ static uint16_t led_rest = LED_BOT_R | LED_BOT_B;
 static uint16_t leds, net_leds, order_until, breath_at;
 static uint8_t  breath = 0x7F, breath_up;
 static uint8_t  ordered;
+#ifdef LINK_ESP
+static uint16_t key_bits = LEDS_NO_KEY; /* the adoption key's colours, while they are shown */
+#define KEYED (key_bits != LEDS_NO_KEY)
+#else
+#define KEYED 0
+#endif
+#ifdef LINK_ESP
+/* No server (2026-12-22; a Naboot rabbit's boot_noserver, in Clara's words
+ * of what Nabazprout showed, 2026-11-19: "ventre + nez clignotent violet et
+ * la respiration est verte"): the bridge says the Wi-Fi is up and no poll
+ * was answered for two minutes. The nose and the belly's three LEDs blink
+ * violet, the base breathes green, until a poll is answered. A Wi-Fi that
+ * is down keeps the look it had (the base blue): a Wi-Fi problem still
+ * looks like one. Not while asleep: the rabbit that lost its server in
+ * the night stays as it was. */
+#define NOSERVER_TICKS  (120 * TICKS_PER_S)
+#define NOSERVER_ON     (LED_TOP_R | LED_TOP_B | LED_MR_R | LED_MR_B | LED_MID_R | LED_MID_B | LED_ML_R | LED_ML_B)
+static uint8_t  noserver;               /* 1 lit, 2 dark: the blink's half */
+static uint16_t served_at, blink_at;
+#define NOSERVER noserver
+#else
+#define NOSERVER 0
+#endif
+#ifdef LINK_ESP
+/* The nose (frame 17, 2026-12-22), as a tag's says "something waits for
+ * you": the top LED in violet over whatever shows, a flash every two
+ * seconds, or two. Not over LEDs the Terrier ordered, the key's colours,
+ * "no server", nor asleep. */
+uint8_t nose_mode;
+static uint8_t  nose_step;
+static uint16_t nose_at;
+#endif
 static void show(uint16_t on)
 {
   net_leds = on;                        /* the network's LEDs, back after an order */
-  if(ordered) return;
+  if(ordered || KEYED) return;
   if(on != leds) { leds = on; leds_set(on); }
 }
 
 /* Frame 15: settings from the Terrier, type-length-value (1 the server, 2
  * the network), written to the configuration page; they take effect at the
  * next boot (DESIGN.md section 8). */
+#ifndef LINK_ESP
+/* The card's build only. Behind the bridge the server is the bridge's
+ * page's, and changes there with the head button, as on Naboot (its review
+ * of 2026-12-20); frame 15 would move the rabbit to another server on the
+ * word of whoever answers a poll, and its network is not the PIC's to
+ * know. Not taken there (2026-12-22). */
 static struct { uint8_t type, len, n; char v[48]; uint8_t got_ssid, got_server; char ssid[33], server[48]; } f15;
 
 void config_frame_byte(uint8_t c, uint8_t last)
@@ -113,6 +151,7 @@ void config_frame_byte(uint8_t c, uint8_t last)
     f15.type = 0; f15.got_server = f15.got_ssid = 0;
   }
 }
+#endif
 
 /* Frame 12: five LEDs, top first, each byte bit 0 R, 1 G, 2 B, for
  * `seconds` (0: ten), then the network's LEDs again. LED i's bits in
@@ -128,10 +167,55 @@ void leds_rest(uint8_t c)
   log_s("leds: rest "); log_hex8(c); log_nl();
 }
 
+#ifdef LINK_ESP
+/* The adoption key's colours (the bridge's 'S' since LINK_VERSION 3,
+ * ../../v1-esp32/REBORN.md): while the key waits for its owner the five
+ * LEDs show them, top first as frame 12, in place of the network's and of
+ * the breath, for the owner to compare with the rabbit's page. 15 bits,
+ * three a LED, the top one's highest; the page's palette: 0 red, 1 green,
+ * 2 blue, 3 yellow, 4 cyan, 5 magenta, 6 white, 7 orange. Orange is red
+ * and green with the green at half, by its dot correction (the page's
+ * #ff8000; to be looked at on a real rabbit). LEDS_NO_KEY: the key is
+ * confirmed, refused or gone, and the network's LEDs come back. */
+#define KEY_ORANGE_G    0x40            /* of 0x7F */
+void leds_key(uint16_t bits)
+{
+  /* a LED's three outputs, R B G as leds_set() has them */
+  static const __code uint8_t pal[8] = { 4, 1, 2, 5, 3, 6, 7, 5 };
+  uint16_t on = 0, dim = 0;
+  uint8_t i, c;
+  if(bits == key_bits) return;
+  key_bits = bits;
+  log_s("leds: key ");
+  if(bits == LEDS_NO_KEY) {
+    log_line("off");
+    leds_dc(0, 0x7F);
+    leds = ~net_leds;                   /* forces the write */
+    show(net_leds);
+    return;
+  }
+  log_hex8((uint8_t)(bits >> 8)); log_hex8((uint8_t)bits); log_nl();
+  for(i = 0; i < 5; i++) {
+    c = (uint8_t)(bits >> 12) & 7;
+    bits <<= 3;
+    on = (on << 3) | pal[c];
+    dim <<= 3;
+    if(c == 7) dim |= 1;
+  }
+  breath = 0x7F; breath_up = 0;         /* the breath stops; the loop must not undo the orange */
+  ordered = 0;
+  leds_dc(dim << 1, KEY_ORANGE_G);
+  leds = on << 1; leds_set(leds);
+}
+#endif
+
 void leds_order(__data const uint8_t *five, uint8_t seconds)
 {
   uint16_t on;
   uint8_t i;
+  /* The colours are what the owner is looking at; the Terrier holds a
+   * rabbit whose key is pending and sends it no order anyway. */
+  if(KEYED) return;
   /* seconds x 92 ticks, in shifts: the 16-bit multiply is a library
    * routine of 314 bytes. */
   on = seconds ? seconds : 10;
@@ -228,6 +312,9 @@ void main(void)
     prism_poll();
     net_poll();
     ears_poll();
+#ifdef LINK_ESP
+    chor_poll();
+#endif
     /* A fetched sound, once the ears are still; then the next poll at
      * once: it says what the sound did and brings the next one. */
     if(sound_poll()) net_poll_now();
@@ -241,7 +328,27 @@ void main(void)
     /* At rest on the Terrier: everything dark but the bottom LED, violet,
      * breathing, as a v2's base (Clara, 2026-11-25: the network's green
      * progress stayed lit, all but one LED). An order lights at full. */
-    if(net_leds == LED_REST && LED_REST && !ordered) {
+#ifdef LINK_ESP
+    if(r == NET_READY && !noserver && !net_slept && (uint16_t)(ticks() - served_at) > NOSERVER_TICKS) {
+      noserver = 2;
+      log_line("leds: no server");
+    }
+    if(noserver && (uint16_t)(ticks() - blink_at) > MS_TO_TICKS(500)) {
+      blink_at = ticks();
+      noserver ^= 3;
+      show(noserver == 1 ? NOSERVER_ON | LED_BOT_G : LED_BOT_G);
+    }
+    if((uint16_t)(ticks() - nose_at) > MS_TO_TICKS(250)) {
+      uint16_t on = leds & ~(LED_TOP_R | LED_TOP_B);
+      nose_at = ticks();
+      nose_step = (nose_step + 1) & 7;
+      if(nose_mode && !ordered && !KEYED && !noserver && !net_slept && net_leds == LED_REST
+         && (nose_step == 0 || (nose_step == 2 && nose_mode == 2))) on |= LED_TOP_R | LED_TOP_B;
+      if(on != leds && !ordered && !KEYED && !noserver) { leds = on; leds_set(on); }
+    }
+#endif
+    if(KEYED) ;
+    else if(((net_leds == LED_REST && LED_REST) || NOSERVER) && !ordered) {
       if((uint16_t)(ticks() - breath_at) > MS_TO_TICKS(40)) {
         breath_at = ticks();
         /* Plain steps: SDCC kept breath at 0x7F with the assignment inside
@@ -250,13 +357,16 @@ void main(void)
         else breath = breath - 3;
         if(breath >= 0x7C) breath_up = 0;
         if(breath <= 4) breath_up = 1;
-        leds_dc(breath);
+        leds_breath(breath);
       }
-    } else if(breath != 0x7F) { breath = 0x7F; breath_up = 0; leds_dc(0x7F); }
+    } else if(breath != 0x7F) { breath = 0x7F; breath_up = 0; leds_breath(0x7F); }
 
     r = net_state();
     if(r != last_net) {
       last_net = r;
+#ifdef LINK_ESP
+      noserver = 0; served_at = ticks();    /* two minutes from the Wi-Fi coming up */
+#endif
       show(r == NET_DOWN ? (prism_link() ? LED_BOT_G : LED_BOT_B)
          : r == NET_DHCP ? LED_BOT_G
          : r == NET_DNS  ? (LED_BOT_G | LED_MID_G)
@@ -264,6 +374,9 @@ void main(void)
     }
     if(polls_answered != last_polls) {
       last_polls = polls_answered;
+#ifdef LINK_ESP
+      noserver = 0; served_at = ticks();
+#endif
       show(LED_REST);
       update_confirm();
       ears_go();

@@ -145,7 +145,11 @@ own `../../v1-esp32/main/link.c`): polls, a sound, the PIC's update, on a
 clean line, a bad one (`--esp-lose N`, `--esp-corrupt N`, `--esp-garble N`:
 the Nth answer lost or flipped, the Nth command flipped), a slow one
 (`--esp-latency MS`) and with the Wi-Fi gone (`--esp-wifi-down AT SECONDS`;
-`--esp-wifi-at SECONDS` is when it first comes up). With `--esp`, UART1 has
+`--esp-wifi-at SECONDS` is when it first comes up). `--esp-kx-at SECONDS
+STATE COLOURS` (up to eight) is the bridge's adoption key from then on, as
+its `S` says it (state 0 none, 1 pending, 2 confirmed, 3 refused; five
+colours of 0-7), and `--esp-old-s` answers `S` as a bridge of before did,
+in nine bytes (`../tools/v1-reborn-colours-proof.sh`). With `--esp`, UART1 has
 its timing (ten bit times a byte each way) and the part's two-byte receiver
 with its overrun.
 

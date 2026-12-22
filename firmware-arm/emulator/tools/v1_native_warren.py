@@ -36,6 +36,8 @@ p.add_argument("--asleep-polls", type=int, nargs=2, metavar=("FROM", "TO"),
                help="frame 14 (one minute) in the answers to polls FROM..TO")
 p.add_argument("--ears-from", type=int, nargs=3, metavar=("POLL", "LEFT", "RIGHT"),
                help="frame 11 with these places from poll POLL on")
+p.add_argument("--frames", nargs=3, action="append", default=[], metavar=("FROM", "TO", "HEX"),
+               help="these frames, as hex, in the answers to polls FROM to TO (several times)")
 a = p.parse_args()
 
 BODY = bytes([0x7F, 0x03, 0, 0, 1, 1])
@@ -106,6 +108,9 @@ while True:
             more = ONCE if polls == 2 else THIRD if polls == 3 else b""
             if a.asleep_polls and a.asleep_polls[0] <= polls <= a.asleep_polls[1]:
                 more += bytes([0x14, 0, 0, 2, 0, 1])
+            for lo, hi, hx in a.frames:
+                if int(lo) <= polls <= int(hi):
+                    more += bytes.fromhex(hx)
             if QUEUE and polls >= 2:
                 more += bytes([0x13, 0, 0, 4, 1]) + len(QUEUE[0]).to_bytes(3, "big")
             if a.ears_from and polls >= a.ears_from[0]:

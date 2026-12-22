@@ -3,8 +3,8 @@
  * running from, then a reset into the loader (loader/loader.c), which checks
  * the HMAC and copies it into the PIC. The application never sees the key.
  *
- * The poll's answer carries our frame 10 (two bytes: the version the Terrier
- * holds for this board); if it is newer than ours, the image is fetched on
+ * The poll's answer carries our frame 10 (two bytes: the version the owner
+ * chose on the rabbit's page); if it is not ours, the image is fetched on
  * the next connection (GET /vl/v1/fw, net.c) and streamed into the slot a
  * page at a time: 64 bytes of header first (board.h struct app_hdr, then
  * the HMAC at 16), then the image. The slot's header page is blanked before
@@ -38,7 +38,9 @@ void update_init(void)
 
 void update_offer(uint16_t version)
 {
-  if(version <= APP_VERSION || version == st.skip_ver || offered) return;
+  /* Older too: testers go back to a version they trust (no anti-rollback,
+   * Clara); the Terrier offers only what the owner clicked (2026-12-21). */
+  if(version == APP_VERSION || version == st.skip_ver || offered) return;
   offered = version;
   log_s("update: v"); log_dec(version); log_line(" offered");
 }
@@ -88,8 +90,14 @@ void update_end(uint8_t complete)
 
 void update_confirm(void)
 {
-  if(confirmed) return;
+  if(confirmed || fetching) return;     /* hdr holds a download's header: next poll */
   confirmed = 1;
+  /* Its own slot no longer pending. The loader leaves the flag set (it has
+   * no room left to clear it), and installed this slot again after the
+   * next update: a second update, or going back to an older version, put
+   * the first one back, in a loop (v1-loader-proof step 7, 2026-12-21). */
+  flash_read(slot_page(st.active), 0, hdr, HDR_SIZE);
+  if(HDR->pending) { HDR->pending = 0; flash_write(slot_page(st.active), hdr, HDR_SIZE); }
   if(st.flags & LS_CONFIRMED) return;
   st.flags |= LS_CONFIRMED; st.tries = 0;
   state_write(&st);

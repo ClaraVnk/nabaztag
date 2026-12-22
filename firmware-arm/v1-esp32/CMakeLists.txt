@@ -14,5 +14,16 @@ if(OTA_PROOF)
   set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.proof")
   add_compile_definitions(OTA_PROOF=1 PROOF_TAG="${PROOF_TAG}")
 endif()
+# KX_PROOF: the adoption key's proof (../emulator/tools/v1-reborn-kx-proof.sh):
+# QEMU's Ethernet for the Wi-Fi, the console on UART0, the proof's warren
+# on ports of its own.
+if(KX_PROOF)
+  set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.proof;sdkconfig.kxproof")
+  add_compile_definitions(KX_PROOF=1 PROOF_HTTP_PORT=${PROOF_HTTP_PORT} PROOF_PSK_PORT=${PROOF_PSK_PORT})
+  # QEMU's user network carries nothing to a multicast group: in this build
+  # the mDNS group is the machine QEMU runs on, for lwIP's question for a
+  # .local name (here) and for the bridge's own name (main/mdns.c).
+  add_compile_definitions("DNS_MQUERY_IPV4_GROUP_INIT=IPADDR4_INIT_BYTES(10,0,2,2)")
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(v1-bridge)

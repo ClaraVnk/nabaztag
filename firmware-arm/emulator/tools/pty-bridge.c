@@ -55,7 +55,7 @@ static void h_setup(void) {}
 static void h_tx(const uint8_t *p, unsigned n) { while(n) { ssize_t w = write(dev, p, n); if(w > 0) { p += w; n -= (unsigned)w; } } }
 static void h_log(uint8_t c) { fputc(c, stderr); }
 
-static const struct link_host hostfns = { h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log };
+static const struct link_host hostfns = { h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, NULL, NULL, NULL, NULL };
 
 int main(int argc, char **argv)
 {

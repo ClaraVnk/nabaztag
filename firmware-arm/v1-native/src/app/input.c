@@ -23,6 +23,12 @@ static void report(uint16_t v)
 {
   sd = v;
   log_s("input: sd "); log_hex8((uint8_t)(v >> 8)); log_hex8((uint8_t)v); log_nl();
+#ifdef LINK_ESP
+  /* Told at once: with the Terrier's ring live the polls are 30 s apart,
+   * and a press that wakes the rabbit or stops an alarm cannot wait for
+   * the next one (2026-12-22). */
+  net_poll_now();
+#endif
 }
 
 void input_init(void)
@@ -47,6 +53,14 @@ void input_poll(void)
     report(0x0004);
   }
   if(!down && clicks && (uint16_t)(t - up_at) > DOUBLE_TICKS) {
+#ifdef LINK_ESP
+    /* Three presses in a row open the bridge's set-up access point, as a
+     * Naboot rabbit's triple press opens its own (2026-12-22): until now
+     * only a start with the button held did, the rabbit unplugged first.
+     * Not a press the Terrier hears of. */
+    if(clicks >= 3) { esp_setup_wanted = 1; log_line("input: three presses"); }
+    else
+#endif
     report(clicks >= 2 ? 0x0001 : 0x0003);
     clicks = 0;
   }

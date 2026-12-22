@@ -5,6 +5,7 @@
  * PIC gives an answer 300 ms. Connections are made by another task
  * (conn.c), the pages by the HTTP server's (portal.c).
  */
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/uart.h"
@@ -13,9 +14,12 @@
 #endif
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include <stdio.h>
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "bridge.h"
+#include "kx.h"
 
 #define PORT UART_NUM_1
 
@@ -24,6 +28,34 @@ struct link pic_link;
 static int  h_wifi(void) { return wifi_state(); }
 static void h_serial(uint8_t sn[6]) { for(int i = 0; i < 6; i++) sn[i] = settings.sn[i]; }
 static int  h_rssi(void) { return wifi_rssi(); }
+/* What the bridge says of itself in 'S' (link.h, LINK_TEL): the PIC sends
+ * it on to the Terrier with its poll, so the rabbit's page can say how its
+ * Wi-Fi is doing without anybody opening the bridge's own page. */
+static uint8_t sat(unsigned v) { return v > 255 ? 255 : (uint8_t)v; }
+static void h_tel(uint8_t out[LINK_TEL])
+{
+  unsigned ver[3] = { 0, 0, 0 }, min = (unsigned)(esp_timer_get_time() / 60000000LL);
+  sscanf(BRIDGE_VERSION, "%u.%u.%u", &ver[0], &ver[1], &ver[2]);
+  if(min > 65535) min = 65535;
+  out[0] = LINK_TEL_FORMAT;
+  out[1] = sat(ver[0]); out[2] = sat(ver[1]); out[3] = sat(ver[2]);
+  out[4] = sat((unsigned)wifi_channel());
+  out[5] = sat(wifi_drops());
+  out[6] = (uint8_t)(min >> 8); out[7] = (uint8_t)min;
+  out[8] = (uint8_t)esp_reset_reason();
+  out[9] = sat(pic_link.bad_crc);
+  out[10] = sat(pic_link.repeats);
+  out[11] = sat(conn_failures());
+}
+/* 'N': the server the owner set on the page (portal.c), for the PIC to use
+ * in place of its own. */
+static unsigned h_server(char *name, unsigned max)
+{
+  unsigned n = (unsigned)strlen(settings.server);
+  if(n > max) return 0;
+  memcpy(name, settings.server, n);
+  return n;
+}
 #ifdef BENCH
 /* The bench (README.md): the PIC is the emulator's, on the other end of
  * the USB port. */
@@ -35,9 +67,20 @@ static int  line_read(uint8_t *p, unsigned n) { return uart_read_bytes(PORT, p, 
 #endif
 
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log
+  h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log,
+#ifdef BENCH
+  NULL,                                 /* the bench's PIC talks to the bench's warren: no ring */
+#else
+  push_flags,
+#endif
+  kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
+  h_tel,
+  h_server
 };
 
+#ifdef KX_PROOF
+#include <stdio.h>
+#endif
 #ifdef OTA_PROOF
 /* The proof's build (tools/bridge-sign-proof.sh, in QEMU, which has no
  * Wi-Fi): no network and no page; an image offered on UART1 (its length,
@@ -94,8 +137,18 @@ void app_main(void)
 #endif
 
   wifi_start();
+  kx_load();
+#ifdef KX_PROOF
+  /* The proof's build (../emulator/tools/v1-reborn-kx-proof.sh): QEMU's
+   * Ethernet for the Wi-Fi (proof_net.c), everything else as the rabbit's. */
+  printf("proof: bridge %s, key %s\n", BRIDGE_VERSION, kx_have() ? "kept" : "none");
+#endif
   conn_start();
   portal_start();
+#ifndef BENCH
+  push_start();
+  mdns_start();
+#endif
 
   link_init(&pic_link, &host);
 #ifdef BENCH

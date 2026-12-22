@@ -59,7 +59,19 @@ static void execute(struct link *l)
       h->serial(out);
       out[6] = LINK_VERSION;
       out[7] = (uint8_t)h->rssi();
-      answer(l, (uint8_t)h->wifi(), out, 8);
+      out[8] = (uint8_t)(h->ring ? h->ring() : 0);
+      {
+        /* the key's state, then its five colours in 15 bits, the first
+         * LED's highest: the bits the exchange derived them from */
+        uint8_t five[5] = { 0, 0, 0, 0, 0 };
+        unsigned bits;
+        out[9] = (uint8_t)(h->key ? h->key(five) : LINK_KEY_NONE);
+        bits = (five[0] & 7u) << 12 | (five[1] & 7u) << 9 | (five[2] & 7u) << 6 | (five[3] & 7u) << 3 | (five[4] & 7u);
+        out[10] = (uint8_t)(bits >> 8); out[11] = (uint8_t)bits;
+      }
+      memset(out + 12, 0, LINK_TEL);
+      if(h->tel) h->tel(out + 12);
+      answer(l, (uint8_t)h->wifi(), out, 12 + LINK_TEL);
       break;
     case 'O':
       if(l->len < 4) { answer(l, LINK_FAILED, NULL, 0); break; }
@@ -85,6 +97,13 @@ static void execute(struct link *l)
     case 'P':
       h->setup();
       answer(l, 0, NULL, 0);
+      break;
+    case 'N':
+      /* The server's name set on the bridge's page, for the PIC to open
+       * and to put in its Host: header; empty: the PIC keeps its own. An
+       * older bridge answers 0xFF to this, with no payload either. */
+      n = h->server ? h->server((char *)out, 47) : 0;
+      answer(l, 0, out, n);
       break;
     default:
       answer(l, 0xFF, NULL, 0);

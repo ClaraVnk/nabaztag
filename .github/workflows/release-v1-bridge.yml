@@ -31,8 +31,11 @@ jobs:
   guard:
     if: github.actor == 'ClaraVnk'
     runs-on: ubuntu-24.04
+    # write, though it only reads: the releases API lists drafts only to a
+    # token that can push. With read it saw none, and a run by hand made a
+    # second draft beside the one it was to replace (2026-12-22).
     permissions:
-      contents: read
+      contents: write
     outputs:
       build: ${{ steps.look.outputs.build }}
       state: ${{ steps.look.outputs.state }}
