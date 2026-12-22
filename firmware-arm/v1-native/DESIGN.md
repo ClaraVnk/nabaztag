@@ -657,3 +657,14 @@ second lit and half dark, and the base breathes green, until a poll is
 answered. A Wi-Fi that is down keeps the base in blue, and a rabbit asleep
 stays dark. +240 B (26,110 to 26,350 B), 7 B of RAM. Proof:
 `../emulator/tools/v1-reborn-noserver-proof.sh`.
+
+The head button behind the bridge (2026-12-22). A press is told at once:
+with the Terrier's ring live the polls are 30 s apart, and a click, a
+double click (which wakes the rabbit, the Terrier's side) or a long press
+waited that long; so did the sound after a sound, `net_poll_now` going one
+interval back where three were needed. Three presses in a row (each within
+0.4 s of the one before) ask the bridge for its set-up access point, as a
+Naboot rabbit's triple press does; the Terrier hears nothing of them. The
+access point closes by itself after ten minutes once a network is set
+(the bridge's `wifi_tick`). +114 B (26,350 to 26,464 B). Proof:
+`../emulator/tools/v1-reborn-presses-proof.sh`.
