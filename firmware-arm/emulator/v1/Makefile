@@ -6,7 +6,7 @@
 
 CFLAGS ?= -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra
 # esp.c is the Wi-Fi bridge's model; its protocol is the bridge's own file.
-SRC = pic18.c board.c spi.c prism.c ears.c net.c esp.c main.c ../src/gw.c ../../v1-esp32/main/link.c
+SRC = pic18.c board.c spi.c prism.c ears.c net.c air.c esp.c main.c ../src/gw.c ../../v1-esp32/main/link.c
 
 # Violet's firmware, read from a real v1 over ICSP and published by
 # Newbaztag (MIT), vendored in ../../vendor/newbaztag (see its README).

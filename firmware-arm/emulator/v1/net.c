@@ -13,6 +13,7 @@
 
 #include "board.h"
 #include "prism.h"
+#include "air.h"
 #include "../src/gw.h"
 #include "vap.h"
 #include "sim.h"
@@ -95,5 +96,9 @@ void prism_transmitted(const uint8_t *buf, unsigned size)
     return;
   }
   if(!sums_hold(buf + 60, len)) return;
+  if(air_on()) {                         /* --air: the setup cell is a radio's, not the gateway's */
+    char ssid[33]; int ch;
+    if(prism_ibss(ssid, &ch)) { air_from_card(buf, len); return; }
+  }
   gw_from_rabbit(buf + 60, len);
 }
