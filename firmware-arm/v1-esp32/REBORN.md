@@ -301,7 +301,7 @@ starts with `b` (`main/push.c`; the ring still carries no order, only
   before, to a Terrier that holds its key (the way such a PIC gets its
   first image that says `K`) or to a 404.
 - **restart**: the bridge restarts 3 s later. The PIC is told apart, by
-  frame 1A in its poll's answer (`cp=` bit 10), and restarts after that
+  frame 1A in its poll's answer (`cp=` bit 20), and restarts after that
   poll, never before its third answered one (a Terrier that said it with
   every answer would still leave it two polls each time).
 

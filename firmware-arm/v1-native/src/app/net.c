@@ -426,9 +426,10 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       if(bt_have) { puts_code("&bt="); for(i = 0; i < BT_LEN; i++) put_hex_upper(bt[i]); }
       /* what this build takes that an older one does not, a bit each
        * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c), 02 the nose (frame 17),
-       * 04 the volume (frame 18), 08 a choreography (frame 19), 10 a
-       * restart asked by the Terrier (frame 1A) */
-      puts_code("&cp=1F");
+       * 04 the volume (frame 18), 08 a choreography (frame 19), 10 one
+       * played again and again under its sound, its ears by holes forward, 20
+       * a restart asked by the Terrier (frame 1A) */
+      puts_code("&cp=3F");
 #endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */

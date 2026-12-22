@@ -183,6 +183,14 @@ static uint8_t forward(uint8_t to, uint8_t from)
 void ears_ask(uint8_t e, uint8_t place)
 {
   if(place < EAR_HOLES) want[e] = place;
+#ifdef LINK_ESP
+  /* 17-31, a choreography's (chor.c): forward by 1-15 holes from here */
+  else if(place < 32) {
+    place += pos[e] - 16;
+    if(place >= EAR_HOLES) place -= EAR_HOLES;
+    want[e] = place;
+  }
+#endif
   else if(place == 0xFE && home[e] >= H_STALLED) {
     ear_blocked &= (uint8_t)~(e + 1);
     home[e] = H_NONE;

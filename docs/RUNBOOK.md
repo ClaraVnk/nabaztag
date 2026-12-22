@@ -1563,6 +1563,7 @@ tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
 tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
 tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
+tools/v1-reborn-scenes-proof.sh    # PASS v1-reborn-scenes
 tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
 ```
 
@@ -1610,6 +1611,19 @@ tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
   ear turns and stops at its place under it, and the OKI's FIFO is never
   empty before the sound's end. With a sound that never comes: nothing
   plays. About five minutes.
+
+- `v1-reborn-scenes-proof.sh [--terrier DIR]`: the Advent's door, each
+  sound with its moves (2026-12-22: Lazare's had no light). The dance, one
+  turn of the garland played again and again under an 18 s tune: every
+  LED change at its tenth of a second over three turns, an ear forward by
+  two holes every two seconds, one motor at a time, over with the tune,
+  the tune whole. Then the gold door with the line that follows, its frame
+  come with the second sound. And a frame that comes while one plays takes
+  its place. The bytes are the Terrier's (`v1native.scene_body`; its
+  own tests, test_v1_scenes, hold the same); `--terrier DIR` makes them
+  again from that checkout. The warren's `--queue-frames HEX...` gives each
+  queued sound its frames. `V1_IMG` names the emulator's image (two proofs
+  at once on one machine). About five minutes.
 
 - `v1-reborn-server-proof.sh`: changing the server. Saved on the bridge's
   page while the rabbit runs, it is opened at the next poll after the

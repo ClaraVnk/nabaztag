@@ -9,7 +9,7 @@
 # (v1-loader-proof.sh): nobody knew whether it worked behind the bridge.
 #   1. first boot: slot A seeded; the PIC tells the bridge its image key
 #      ('K': the board, the EEPROM's 32 bytes), the key the image was built
-#      with; its poll says it takes the restart (cp=1F)
+#      with; its poll says it takes the restart (cp=3F)
 #   2. a good update: v31 offered (frame 10), fetched through the line into
 #      slot B, checked and copied by the loader, v31 polls and confirms
 #   3. a bad signature: v32 signed with another key is refused by the
@@ -89,7 +89,7 @@ need "$L" 'uart: L: seeded A' "slot A was not seeded"
 need "$L" 'uart: nabv1 native 30' "the application did not start"
 need "$L" 'uart: esp: image key told' "the PIC did not tell its image key"
 need "$L" 'uart: poll 1 done' "no poll answered"
-need "$OUT/run1.warren" 'cp=1F' "the poll does not say the restart is taken (cp=1F)"
+need "$OUT/run1.warren" 'cp=3F' "the poll does not say the restart is taken (cp=3F)"
 CRC=$(python3 - "$NATIVE/keys/test-rabbit.key" <<'PY'
 import binascii, sys
 key = next(bytes.fromhex(x.strip()) for x in open(sys.argv[1]) if x.strip() and not x.startswith("#"))
@@ -98,7 +98,7 @@ PY
 )
 need "$L" "esp: the PIC (board 25) gave its image key, CRC $CRC" "the bridge did not receive the key the image was built with (CRC $CRC)"
 [ "$(grep -c 'esp: the PIC (board' "$L")" = 1 ] || fail "the key was told more than once in one start"
-echo "   seeded A; 'K' gave the bridge board 25 and the key (CRC $CRC, the build's); cp=1F"
+echo "   seeded A; 'K' gave the bridge board 25 and the key (CRC $CRC, the build's); cp=3F"
 snap s1
 
 echo "== 2. a good update through the bridge: v31"
