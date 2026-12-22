@@ -92,6 +92,7 @@ never had a log one could read).
 | `C` | close | |
 | `P` | open the set-up access point | |
 | `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL: the page's, or `terrier.cyberloutre.fr` when the owner named none (since 2026-12-22: an empty one left the PIC on its build's `p.nabaztag.com`); empty only from an older bridge, and then the PIC keeps its own. The PIC asks `N` each time the bridge comes up: at its start, and again after the bridge restarted or lost its Wi-Fi |
+| `K` | the PIC's image key, at each start of the bridge or the PIC (line version 5, bridge 0.4.0; never while the EEPROM is blank) | the board (1: 25 or 27), the key (32) | status 0; kept in RAM: the loader's HMAC for an image the bridge checked, both signatures (REBORN.md 6) |
 
 The code of the bridge's side is `main/link.c`, with no ESP32 in it: the v1
 emulator compiles the same file (`../emulator/v1/esp.c`). The PIC's side is
@@ -155,6 +156,14 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   (`apollo/nabaztag/v1-bridge-keys`). A release: bump `BRIDGE_VERSION` in
   `main/bridge.h`, push the tag `v1-bridge-<version>`; the workflow
   `release-v1-bridge` builds, signs and leaves a draft release. A USB cable still writes anything: the owner's, by hand.
+- **Updates and restart from the Terrier's page** (0.4.0; REBORN.md 6,
+  `main/upd.c`): the bridge asks the Terrier what is wanted of it, inside
+  its session on the adoption key, and takes from there the same signed
+  image as from its page, checked the same way; restarts when asked; and
+  checks the PIC's images, signed twice as its own, before the PIC is
+  given them (the PIC cannot). Releases are picked up by the
+  Terrier from GitHub (`v1-bridge-<version>` here, `v1-reborn-<N>` for the
+  PIC: `release-v1-reborn`), and installed only on the owner's click.
 - **The adoption key and the session** (0.3.0, not released; design in
   REBORN.md): at the PIC's first connection the bridge agrees a key with
   the Terrier (`/vl/kx.jsp`, X25519 + ML-KEM-768, `v=3`, `hw=v1reborn`:

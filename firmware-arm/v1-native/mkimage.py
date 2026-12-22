@@ -12,6 +12,12 @@
         words), the application with its length patched in, the key in the
         data EEPROM (0xF00000). The loader seeds slot A from these bytes at
         the first boot, with the same HMAC as `image` prints.
+    mkimage.py raw --app app.hex --out app-25-31.bin
+        The application alone, as a release carries it and the Terrier
+        keeps it (app-<board>-<version>.bin): the image from 0x2000 with
+        its length patched in, no key and no HMAC. The Terrier signs it for
+        each rabbit as it serves it, with that rabbit's key. Prints its
+        board, version, length and SHA-256.
     mkimage.py hmac --img app.img --key KEY
         Recompute an image's HMAC and compare (the proof's check).
 
@@ -118,6 +124,14 @@ def cmd_image(a):
     print(f"image: board 0x{board:02X} version {version} length {length} hmac {mac.hex()}")
 
 
+def cmd_raw(a):
+    img, hdr, _ = app_image(a.app)
+    with open(a.out, "wb") as f:
+        f.write(img)
+    board, version = hdr[5], struct.unpack_from("<H", hdr, 6)[0]
+    print(f"raw: board 0x{board:02X} version {version} length {len(img)} sha256 {hashlib.sha256(img).hexdigest()}")
+
+
 def cmd_full(a):
     img, hdr, _ = app_image(a.app)
     mem = read_hex(a.loader)
@@ -145,9 +159,10 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("image"); s.add_argument("--app", required=True); s.add_argument("--key", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("full"); s.add_argument("--loader", required=True); s.add_argument("--app", required=True); s.add_argument("--key", required=True); s.add_argument("--out", required=True)
+    s = sub.add_parser("raw"); s.add_argument("--app", required=True); s.add_argument("--out", required=True)
     s = sub.add_parser("hmac"); s.add_argument("--img", required=True); s.add_argument("--key", required=True)
     a = p.parse_args()
-    {"image": cmd_image, "full": cmd_full, "hmac": cmd_hmac}[a.cmd](a)
+    {"image": cmd_image, "raw": cmd_raw, "full": cmd_full, "hmac": cmd_hmac}[a.cmd](a)
 
 
 if __name__ == "__main__":

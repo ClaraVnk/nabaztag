@@ -20,6 +20,10 @@ endif()
 if(KX_PROOF)
   set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.proof;sdkconfig.kxproof")
   add_compile_definitions(KX_PROOF=1 PROOF_HTTP_PORT=${PROOF_HTTP_PORT} PROOF_PSK_PORT=${PROOF_PSK_PORT})
+  # the update's proof (v1-bridge-update-proof.sh): the same code under another version
+  if(PROOF_VERSION)
+    add_compile_definitions(BRIDGE_VERSION="${PROOF_VERSION}")
+  endif()
   # QEMU's user network carries nothing to a multicast group: in this build
   # the mDNS group is the machine QEMU runs on, for lwIP's question for a
   # .local name (here) and for the bridge's own name (main/mdns.c).

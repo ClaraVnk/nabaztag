@@ -15,6 +15,9 @@
 #   ./build.sh --kx-proof HTTP PSK  the adoption key's proof, in out-kxproof/:
 #                                   QEMU's Ethernet for the Wi-Fi, the warren's
 #                                   two ports (v1-reborn-kx-proof.sh)
+#   ./build.sh --kx-proof HTTP PSK VERSION
+#                                   the same calling itself VERSION, in
+#                                   out-kxproof-VERSION/ (v1-bridge-update-proof.sh)
 #
 # BRIDGE_PUB: the public keys built in (sign-bridge.py keys), the
 # release's ../keys/bridge_pubkey.h by default. BRIDGE_ED and BRIDGE_ML:
@@ -34,7 +37,8 @@ case "${1:-}" in
     OUT=out-proof-$2 DEFS="-DOTA_PROOF=1 -DPROOF_TAG=$2" ;;
   --kx-proof)
     [ -n "${3:-}" ] || { echo "usage: $0 --kx-proof HTTP_PORT PSK_PORT" >&2; exit 2; }
-    OUT=out-kxproof DEFS="-DKX_PROOF=1 -DPROOF_HTTP_PORT=$2 -DPROOF_PSK_PORT=$3" ;;
+    OUT=out-kxproof DEFS="-DKX_PROOF=1 -DPROOF_HTTP_PORT=$2 -DPROOF_PSK_PORT=$3"
+    [ -z "${4:-}" ] || { OUT=out-kxproof-$4; DEFS="$DEFS -DPROOF_VERSION=$4"; } ;;
 esac
 PUB=${BRIDGE_PUB:-../keys/bridge_pubkey.h}
 [ -f "$PUB" ] || { echo "no public key file $PUB (sign-bridge.py keys, RUNBOOK)" >&2; exit 2; }

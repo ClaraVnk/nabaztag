@@ -171,7 +171,7 @@ class Bridge:
 def key(b: Bridge):
     """What 'S' says of the adoption key (LINK_VERSION 3 and up): (state, colours)."""
     st, p = b.cmd("S")
-    if len(p) != 24 or p[6] != 4:
+    if len(p) != 24 or p[6] != 5:
         fail("line", f"'S' answers {len(p)} bytes, version {p[6] if len(p) > 6 else '?'}", b)
     bits = p[10] << 8 | p[11]
     return p[9], "".join(str((bits >> (3 * (4 - i))) & 7) for i in range(5))

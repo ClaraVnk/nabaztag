@@ -1417,6 +1417,62 @@ key's five colours on the PIC's LEDs while the key is pending, below). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 
+#### A v1 Reborn's updates and restart, from the Terrier's page
+
+Design: `firmware-arm/v1-esp32/REBORN.md` 6. Three proofs, none on hardware:
+
+```sh
+cd firmware-arm/emulator
+tools/v1-bridge-update-proof.sh                    # PASS v1-bridge-update, ~15 min after the builds
+tools/v1-reborn-update-proof.sh                    # PASS v1-reborn-update, ~6 min
+tools/v1-reborn-release-proof.sh --terrier ~/Projects/terrier  # PASS v1-reborn-release, ~2 min
+```
+
+- `v1-bridge-update-proof.sh` (driver `v1_bridge_update_proof.py`, warren
+  `v1_reborn_warren.py`): the bridge's image in Espressif's QEMU, built
+  twice (`build.sh --kx-proof HTTP PSK 9.9.9` gives the same code another
+  version) with the proof's own signing keys. A PIC that told no key has
+  its image request sent on; after `K` never. Nothing asked while the
+  adoption key is pending. A PIC image signed twice is fetched, checked,
+  and given to the PIC with the loader's head under the PIC's key, byte
+  for byte `mkimage.py`'s; other keys, the bridge's domain, a byte changed,
+  another board: refused, said (`pf=`), the PIC given nothing. The
+  bridge's own: other keys or cut half way refused and said (`bf=`);
+  restart taken once; a signed image taken, run, kept after 30 s; the older
+  version taken back; an image cut before its 30 s undone by the
+  bootloader and said.
+- `v1-reborn-update-proof.sh`: the PIC's side in the v1 emulator, built
+  `LINK=esp`, behind the bridge's model: `K` at each start, an update
+  through the line, a bad head refused by the loader, back to the older
+  version, `mkimage.py raw` plus the head equal to the served image,
+  frame 1A. `v1_native_warren.py --once POLL HEX` puts frames in one
+  answer, counted from the warren's start (a restart asked once).
+- `v1-reborn-release-proof.sh`: what the workflow `release-v1-reborn`
+  publishes, with keys of the proof's own, and the Terrier's `releases.py`
+  taking it from files.
+
+A release, each a draft to prove then publish (the Terrier takes only
+published, stable ones, within six hours or at "Check GitHub now" on its
+Admin page; nothing reaches a rabbit before its owner's click). Both
+workflows sign with the secrets `BRIDGE_ED25519_PEM` and
+`BRIDGE_MLDSA65_PEM` of the `release` environment (the same keys as in
+Bao, `apollo/nabaztag/v1-bridge-keys`); no new key is needed for the PIC:
+
+```sh
+# the bridge: BRIDGE_VERSION in firmware-arm/v1-esp32/main/bridge.h, merged, then
+git tag v1-bridge-0.4.0 && git push origin v1-bridge-0.4.0      # workflow release-v1-bridge
+# the PIC (the tag's number is the poll's v=)
+git tag v1-reborn-32 && git push origin v1-reborn-32            # workflow release-v1-reborn
+```
+
+A rabbit's first PIC image that says `K` is written over ICSP with its own
+key (`LINK=esp sh firmware-arm/v1-native/build-rabbit.sh x x <key file>`;
+behind the bridge the network and the server are the bridge's), or taken
+over the network the older way by a rabbit whose key the Terrier already
+holds, while its bridge is still before 0.4.0 or right after (a PIC that
+tells no key is sent on). From then on nothing but the two signatures
+decides.
+
 The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
 "The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a
 signed image taken and run after a power cut; unsigned, other keys, a byte

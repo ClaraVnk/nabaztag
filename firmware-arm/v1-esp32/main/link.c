@@ -105,6 +105,15 @@ static void execute(struct link *l)
       n = h->server ? h->server((char *)out, 47) : 0;
       answer(l, 0, out, n);
       break;
+    case 'K':
+      /* The PIC's board and the key its loader checks its images with
+       * (its EEPROM): the bridge hands it to the Terrier, wrapped under
+       * the adoption key, when the Terrier asks (upd.c). Before 2026-12-22
+       * that key reached the Terrier by a command typed on its host. */
+      if(l->len != 33) { answer(l, LINK_FAILED, NULL, 0); break; }
+      if(h->pickey) h->pickey(l->payload[0], l->payload + 1);
+      answer(l, 0, NULL, 0);
+      break;
     default:
       answer(l, 0xFF, NULL, 0);
       break;

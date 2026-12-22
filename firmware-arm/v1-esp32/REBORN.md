@@ -220,7 +220,106 @@ Not covered:
 - An owner who confirms colours that differ, or without looking.
 - The bridge's set-up access point is open (README.md).
 - The PIC's own image is still vouched for by its per-rabbit HMAC key,
-  which the Terrier holds: a different secret, unchanged.
+  which since 0.4.0 only its bridge uses, after it checked the image's two
+  signatures (section 6).
+
+## 6. Updates and restart, from the rabbit's page (0.4.0)
+
+Until 0.4.0 the bridge took an image from its own page only, on the access
+point's side; the PIC's images were signed by the Terrier with a key per
+rabbit that somebody typed on its host; and nothing restarted a v1 but its
+plug (Clara, 2026-12-22: "il manque la tuile de màj OTA du firmware ? et le
+bouton pour le redémarrer ?"). Every update stays the owner's click, and an
+older version can always be chosen (no anti-rollback).
+
+**Both firmwares are signed twice by the release workflow**, Ed25519 and
+ML-DSA-65, with the same two keys (Bao and the CI's `release` environment),
+a domain each (`nabaztag v1-bridge image 1`, `nabaztag v1-reborn image 1`)
+so that a signature of one is none of the other. **The bridge checks
+both**, for itself and for the PIC (Clara: "signé comme le pont, deux clés,
+pas la clé HMAC par lapin").
+
+Why the bridge and not the PIC, measured on the PIC18LF6525:
+
+| | the PIC has | a check needs |
+|---|---|---|
+| boot block (the loader, written by a PICkit only) | 8,192 B, 8,144 used by SHA-256 + HMAC | Ed25519 alone is several times that on an 8-bit core; ML-DSA-65 tens of KB |
+| RAM | 3,968 B in all (the loader uses 1,408) | one ML-DSA-65 signature is 3,309 B, its public key 1,952 B; the two checks take 43 KB of stack on the C3 |
+| time | 10 MIPS, no multiplier wider than 8x8 | the C3 checks both in under a second |
+
+On the bridge the check was there already for its own images (`sig.c`):
+the PIC's costs it no new signature code. Measured in the proof's build
+(QEMU, v1-bridge-update-proof.sh): this whole section is +6,480 B of flash
+(835,632 to 842,112 B, 57% of the slot free); a 28 KB PIC image fetched and
+checked in 0.97 s of the bridge's clock; the check's task uses 43 of its
+56 KB of stack for that second; the heap's low mark while the image is kept
+and checked is 90 KB (175 KB without). On the PIC: +342 B (27,630 to
+27,972 B, `K` and frame 1A).
+
+**The bridge asks; the Terrier never pushes** (`main/upd.c`). Inside its
+session on the adoption key, on the path the core already hands to the site
+for a proven MAC (so the core does not change), and only once the key is
+confirmed:
+
+    GET /vl/v1/fw?sn=<mac>&bo=<version>[&bf=<version>.<why>]
+                          [&pb=<the PIC's board>][&ph=<version>][&pf=<version>.<why>]
+        -> "none" | "restart" | "update <version> <bytes>" | "pic <version> <bytes>"
+    GET /vl/v1/fw?sn=<mac>&bi=<version>              -> the bridge's signed image (NBS1, as the page's)
+    GET /vl/v1/fw?sn=<mac>&pi=<version>&pb=<board>   -> the PIC's (NBS1, the PIC's domain)
+
+It asks 20 s after its Wi-Fi came up, every ten minutes, when the PIC tells
+its key (so: after each start of the PIC), and when the MQTT ring's payload
+starts with `b` (`main/push.c`; the ring still carries no order, only
+"ask": whoever could publish it gains a question, nothing more).
+
+- **update**: the image is fetched through the same reader as the page's
+  (`ota_take`): both signatures checked before the slot is chosen, the
+  bootloader back to the old image if the new one does not hold 30 s. The
+  session is not what vouches for the image: a Terrier that served anything
+  else would be refused as anybody. What failed is said at the next
+  question (`bf=`: 1 download, 2 signature, 3 not an image, 4 it did not
+  stay up and the bootloader came back; the version tried is kept in NVS,
+  `upd/tried`, until the new image has run its 30 s), and a version that
+  failed is not fetched again before a restart.
+- **pic**: the bridge fetches the PIC's signed image into RAM, checks both
+  signatures, then that the image says this board and that version; says
+  it holds it (`ph=`) or why not (`pf=`, as `bf=`). The Terrier offers the
+  PIC that version (frame 10) only once the bridge holds it. The PIC then
+  asks for its image as it always did (`GET /vl/v1/fw?`), and **the bridge
+  answers that request itself** (`conn.c`): never forwarded, 404 when it
+  holds nothing. The copy is freed when the PIC starts again.
+- **the PIC's key**: the loader takes an image only under the HMAC of the
+  32 bytes in its data EEPROM (v1-native/DESIGN.md 7), and cannot be
+  changed without a PICkit. That key no longer leaves the rabbit: the PIC
+  tells it to the bridge at each start (`K`: the board, the key; line
+  version 5; not while the EEPROM is blank), the bridge keeps it in RAM
+  and makes the loader's HMAC for the image it checked. It is the last
+  link inside the rabbit, on the wire between two chips; what decides is
+  the two signatures. The Terrier needs no key of any rabbit: `set-key`
+  is not used for a Reborn any more.
+- A PIC that told no key is a build from before: its request goes out as
+  before, to a Terrier that holds its key (the way such a PIC gets its
+  first image that says `K`) or to a 404.
+- **restart**: the bridge restarts 3 s later. The PIC is told apart, by
+  frame 1A in its poll's answer (`cp=` bit 10), and restarts after that
+  poll, never before its third answered one (a Terrier that said it with
+  every answer would still leave it two polls each time).
+
+What this changes in section 5: a Terrier that is taken can no longer give
+a Reborn's PIC an image (it could, for every rabbit whose key it held), nor
+its bridge one. Left as before: hands on the rabbit (the wire between the
+two chips carries the PIC's key at each start; a PICkit or a USB cable
+writes anything).
+
+Proven in QEMU and the v1 emulator (docs/RUNBOOK.md, "A v1 Reborn's
+updates"): tools/v1-bridge-update-proof.sh, tools/v1-reborn-update-proof.sh,
+tools/v1-reborn-release-proof.sh. Not proven together: the PIC's firmware
+taking an image from the bridge's image (the bridge's answer is compared
+byte for byte with what the PIC's loader takes in the emulator, each on
+its side). Not on an ESP32-C3: the heap while an image is kept or written
+with the MQTT session up, the restart itself (QEMU's warm restart is not
+the chip's: the proof's build stops and is started again), and the PIC and
+the bridge restarting together on a rabbit.
 
 ## Steps
 

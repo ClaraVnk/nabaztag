@@ -13,7 +13,8 @@ on every answer offers the first one waiting (frame 13, its length) and
 each GET /vl/v1/snd takes one out. --asleep-polls FROM TO: frame 14 in the
 answers to those polls, as the Terrier says the night at each poll.
 --ears-from POLL LEFT RIGHT: frame 11 says these places from that poll on
-(an ear order in the same answer as a sound).
+(an ear order in the same answer as a sound). --frames counts the polls
+from each start of the rabbit (st=00); --once counts them from the warren's.
 """
 import argparse
 import socket
@@ -38,6 +39,9 @@ p.add_argument("--ears-from", type=int, nargs=3, metavar=("POLL", "LEFT", "RIGHT
                help="frame 11 with these places from poll POLL on")
 p.add_argument("--frames", nargs=3, action="append", default=[], metavar=("FROM", "TO", "HEX"),
                help="these frames, as hex, in the answers to polls FROM to TO (several times)")
+p.add_argument("--once", nargs=2, action="append", default=[], metavar=("POLL", "HEX"),
+               help="these frames in the answer to the POLLth poll since this warren started, whatever "
+                    "the rabbit's starts (frame 1A: a restart, asked once)")
 a = p.parse_args()
 
 BODY = bytes([0x7F, 0x03, 0, 0, 1, 1])
@@ -67,6 +71,7 @@ if a.config:
     THIRD += bytes([0x15]) + len(tlv).to_bytes(3, "big") + tlv
 QUEUE = [open(f, "rb").read() for f in a.queue]
 polls = 0
+ever = 0                                # polls since this warren started
 
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -105,7 +110,11 @@ while True:
         more = b""
         if mine:
             polls = 1 if "st=00" in first else polls + 1
+            ever += 1
             more = ONCE if polls == 2 else THIRD if polls == 3 else b""
+            for n, hx in a.once:
+                if int(n) == ever:
+                    more += bytes.fromhex(hx)
             if a.asleep_polls and a.asleep_polls[0] <= polls <= a.asleep_polls[1]:
                 more += bytes([0x14, 0, 0, 2, 0, 1])
             for lo, hi, hx in a.frames:

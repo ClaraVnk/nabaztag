@@ -56,10 +56,19 @@ static void check_task(void *arg)
 
 bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
 {
+  return sig_check_as(SIG_DOMAIN, digest, ed, ml);
+}
+
+/* The same keys under another domain (SIG_DOMAIN_PIC, upd.c): a signature
+ * made for one kind of image says nothing of the other. */
+bool sig_check_as(const char *domain, const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
+{
   uint8_t msg[SIG_MSG_MAX];
-  struct job j = { msg, sizeof(SIG_DOMAIN) - 1 + 32, ed, ml, 0, xSemaphoreCreateBinary() };
-  memcpy(msg, SIG_DOMAIN, sizeof(SIG_DOMAIN) - 1);
-  memcpy(msg + sizeof(SIG_DOMAIN) - 1, digest, 32);
+  size_t dl = strlen(domain);
+  struct job j = { msg, dl + 32, ed, ml, 0, xSemaphoreCreateBinary() };
+  if(dl + 32 > sizeof(msg)) { if(j.done) vSemaphoreDelete(j.done); return false; }
+  memcpy(msg, domain, dl);
+  memcpy(msg + dl, digest, 32);
   /* ML-DSA-65's check wants tens of KB of stack: a task of its own, not
    * the page server's 4 KB. */
   if(!j.done || xTaskCreate(check_task, "sig", SIG_STACK, &j, 5, NULL) != pdPASS) {

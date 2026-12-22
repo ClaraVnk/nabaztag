@@ -75,7 +75,8 @@ static const struct link_host host = {
 #endif
   kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
   h_tel,
-  h_server
+  h_server,
+  upd_pickey                            /* 'K': the PIC's image key, for the Terrier (upd.c) */
 };
 
 #ifdef KX_PROOF
@@ -143,6 +144,7 @@ void app_main(void)
    * Ethernet for the Wi-Fi (proof_net.c), everything else as the rabbit's. */
   printf("proof: bridge %s, key %s\n", BRIDGE_VERSION, kx_have() ? "kept" : "none");
 #endif
+  upd_start();
   conn_start();
   portal_start();
 #ifndef BENCH
@@ -170,7 +172,7 @@ void app_main(void)
    * left for the bootloader to undo (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). */
   for(int s = 0;; s++) {
     vTaskDelay(pdMS_TO_TICKS(1000));
-    if(s == 30) esp_ota_mark_app_valid_cancel_rollback();
+    if(s == 30) { esp_ota_mark_app_valid_cancel_rollback(); upd_valid(); }
     wifi_tick();
   }
 }

@@ -87,7 +87,7 @@ static int  s_read(uint8_t *p, unsigned max, unsigned *n) { (void)p; (void)max; 
 static void s_none(void) {}
 static void s_tx(const uint8_t *p, unsigned n) { (void)p; (void)n; }
 static void s_log(uint8_t c) { board_uart_line(c); }
-static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL, NULL, NULL };
+static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL, NULL, NULL, NULL };
 
 static double now_s(void) { return (double)B.pic.cycles / CYCLES_HZ; }
 
@@ -239,8 +239,18 @@ static unsigned h_server(char *name, unsigned max)
   return n;
 }
 
+/* 'K': the PIC's image key, for the Terrier (../../v1-esp32/main/upd.c).
+ * Said here by its CRC only (link_crc over the 32 bytes), which the proof
+ * compares with the key it built the image with. */
+static void h_pickey(uint8_t board, const uint8_t key[32])
+{
+  uint16_t crc = 0xFFFF;
+  for(int i = 0; i < 32; i++) crc = link_crc(crc, key[i]);
+  board_log("esp: the PIC (board %02x) gave its image key, CRC %04x", board, crc);
+}
+
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key, h_tel, h_server
+  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key, h_tel, h_server, h_pickey
 };
 
 void esp_server(const char *name) { snprintf(E.server, sizeof(E.server), "%s", name); }
