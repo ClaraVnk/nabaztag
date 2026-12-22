@@ -12,8 +12,11 @@
 
 #define LINK_PAYLOAD        240             /* a payload's bytes */
 /* 2: the 'S' answer's ninth byte, the Terrier's ring (push.c). A PIC of
- * version 1 reads the first eight and polls as before. */
-#define LINK_VERSION    2
+ * version 1 reads the first eight and polls as before.
+ * 3: three more, the adoption key (kx.c, ../REBORN.md): its state, then
+ * the 15 bits of its colours, high byte first. A PIC of version 2 reads
+ * the first nine. */
+#define LINK_VERSION    3
 #define LINK_RUNG       1               /* the Terrier rang since the last 'S': poll now */
 #define LINK_LIVE       2               /* the session is up: polls may be rarer */
 
@@ -21,6 +24,10 @@
 enum { LINK_OPEN, LINK_CONNECTING, LINK_EOF, LINK_FAILED, LINK_RESET, LINK_NO_WIFI };
 /* 'S' answers with one of these. */
 enum { WIFI_UP, WIFI_JOINING, WIFI_SETUP };
+/* The adoption key's state, the 'S' answer's tenth byte. While it is
+ * LINK_KEY_PENDING the PIC shows the colours on its five LEDs, for the
+ * owner to compare with the rabbit's page. */
+enum { LINK_KEY_NONE, LINK_KEY_PENDING, LINK_KEY_CONFIRMED, LINK_KEY_REFUSED };
 
 /* What the protocol needs of the world. */
 struct link_host {
@@ -35,6 +42,7 @@ struct link_host {
   void (*tx)(const uint8_t *p, unsigned n);             /* to the PIC */
   void (*log)(uint8_t c);                               /* a byte of the PIC's log */
   int  (*ring)(void);                                   /* LINK_RUNG | LINK_LIVE; NULL: none */
+  int  (*key)(uint8_t colors[5]);                       /* LINK_KEY_*, the colours 0-7 each; NULL: none */
 };
 
 struct link {

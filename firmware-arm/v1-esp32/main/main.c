@@ -38,10 +38,11 @@ static int  line_read(uint8_t *p, unsigned n) { return uart_read_bytes(PORT, p, 
 static const struct link_host host = {
   h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log,
 #ifdef BENCH
-  NULL                                  /* the bench's PIC talks to the bench's warren: no ring */
+  NULL,                                 /* the bench's PIC talks to the bench's warren: no ring */
 #else
-  push_flags
+  push_flags,
 #endif
+  kx_state                              /* the adoption key: its state and colours, for the PIC's LEDs */
 };
 
 #ifdef KX_PROOF

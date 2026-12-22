@@ -147,7 +147,7 @@ def main():
     offers = {}      # mac -> (what finish needs, hw): an exchange waiting for its ciphertext
     mode = {"kx": "on"}
     seen = {"kx": 0, "kx_409": 0, "kx_ct": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
-            "held": 0, "answered": 0, "sounds": 0}
+            "held": 0, "answered": 0, "sounds": 0, "state": 0, "bv": ""}
 
     def mac_of(q):
         for k in ("m", "sn"):
@@ -321,6 +321,10 @@ def main():
                 say(f"tls: {mac} asked for {mac_of(q)} -- refused")
             elif u.path.endswith("/kx.jsp") and q.get("s") == ["1"]:
                 code, body = 200, state.encode()
+                with lock:
+                    seen["state"] += 1
+                    seen["bv"] = (q.get("bv") or [""])[0]
+                say(f"tls: {mac} asks its key's state (bridge {seen['bv']}): {state}")
             elif u.path.endswith("/p3.jsp"):
                 code, body = 200, HELD if state == "pending" else ANSWER
                 with lock:

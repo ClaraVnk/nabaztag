@@ -72,13 +72,26 @@ static void leds_full_brightness(void)
 /* Dot correction (7 bits a output, OUT15 first): every output at full
  * brightness but the bottom LED's three (OUT3..OUT1), at `base`. How the
  * bottom LED breathes, as a v2's base does (Clara, 2026-11-25: "socle
- * (respiration, à faire clignoter comme V2 ?)"). */
+ * (respiration, à faire clignoter comme V2 ?)").
+ * The bridge's build: the outputs set in `dim` at `base`, the others
+ * full: the breath (LED_BREATH), and the green of an orange LED among the
+ * adoption key's colours (main.c, leds_key). The card's build has not a
+ * byte left for it (40,964 of 40,960 + 4, 2026-12-22) and keeps its own. */
+#ifdef LINK_ESP
+void leds_dc(uint16_t dim, uint8_t base)
+#else
 void leds_dc(uint8_t base)
+#endif
 {
   uint8_t out = 16, b, acc = 0, n = 0;
   LED_MODE = 1;
   while(out--) {
+#ifdef LINK_ESP
+    uint8_t v = (dim & 0x8000) ? base : 0x7F;
+    dim <<= 1;
+#else
     uint8_t v = (out >= 1 && out <= 3) ? base : 0x7F;
+#endif
     for(b = 7; b--; ) {
       acc = (uint8_t)((acc << 1) | ((v >> b) & 1));
       if(++n == 8) { spi_xfer(acc); n = 0; acc = 0; }

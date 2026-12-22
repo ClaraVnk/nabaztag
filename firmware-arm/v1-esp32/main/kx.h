@@ -40,6 +40,15 @@ struct kx_key {
 void kx_load(void);
 int  kx_have(void);
 void kx_colors(uint8_t five[5]);
+/* What the line tells the PIC (link.h, LINK_KEY_*): none, waiting for its
+ * owner (the PIC then shows the colours), confirmed, or refused by the
+ * Terrier. `five`: the colours, when there is a key. */
+int  kx_state(uint8_t five[5]);
+/* What the Terrier said of the key (conn.c): confirmed or still pending,
+ * kept in NVS so that a confirmed rabbit does not show its colours at
+ * every start; and whether it refuses the key, or to give one. */
+void kx_confirmed(int yes);
+void kx_refused(int yes);
 void kx_mac(char mac[13]);              /* the serial number, 12 hex digits: m= and the PSK identity */
 void kx_tls_psk(uint8_t psk[32]);
 

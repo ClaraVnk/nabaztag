@@ -625,3 +625,13 @@ has no interrupts, the receiver holds two bytes, and a flash page write or
 an OKI burst would lose the third. Measured on the 18LF6525: 24,358 B of
 flash against 40,430 B with the card, 2,174 B of RAM against 2,362 B. Proof:
 `../emulator/tools/v1-esp32-proof.sh`.
+
+The adoption key's colours (2026-12-22; REBORN.md beside the bridge's README, 2): the
+bridge's `S` answer carries the key's state and its 15 bits of colours
+(its version 3, twelve bytes); while the key waits for its owner,
+`leds_key` (`main.c`) shows them on the five LEDs, top first as frame 12,
+in place of the network's and of the breath, and takes no order for the
+LEDs. Orange is red with its green at 0x40 of 0x7F by dot correction:
+`leds_dc` takes, in this build, the outputs to dim. +796 B (25,018 to
+25,814 B, both PICs) and 2 B of RAM; the card's build has no room and is
+unchanged, byte for byte. Proof: `../emulator/tools/v1-reborn-colours-proof.sh`.

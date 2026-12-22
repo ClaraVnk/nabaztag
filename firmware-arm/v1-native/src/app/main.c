@@ -77,10 +77,16 @@ static uint16_t led_rest = LED_BOT_R | LED_BOT_B;
 static uint16_t leds, net_leds, order_until, breath_at;
 static uint8_t  breath = 0x7F, breath_up;
 static uint8_t  ordered;
+#ifdef LINK_ESP
+static uint16_t key_bits = LEDS_NO_KEY; /* the adoption key's colours, while they are shown */
+#define KEYED (key_bits != LEDS_NO_KEY)
+#else
+#define KEYED 0
+#endif
 static void show(uint16_t on)
 {
   net_leds = on;                        /* the network's LEDs, back after an order */
-  if(ordered) return;
+  if(ordered || KEYED) return;
   if(on != leds) { leds = on; leds_set(on); }
 }
 
@@ -128,10 +134,55 @@ void leds_rest(uint8_t c)
   log_s("leds: rest "); log_hex8(c); log_nl();
 }
 
+#ifdef LINK_ESP
+/* The adoption key's colours (the bridge's 'S' since LINK_VERSION 3,
+ * ../../v1-esp32/REBORN.md): while the key waits for its owner the five
+ * LEDs show them, top first as frame 12, in place of the network's and of
+ * the breath, for the owner to compare with the rabbit's page. 15 bits,
+ * three a LED, the top one's highest; the page's palette: 0 red, 1 green,
+ * 2 blue, 3 yellow, 4 cyan, 5 magenta, 6 white, 7 orange. Orange is red
+ * and green with the green at half, by its dot correction (the page's
+ * #ff8000; to be looked at on a real rabbit). LEDS_NO_KEY: the key is
+ * confirmed, refused or gone, and the network's LEDs come back. */
+#define KEY_ORANGE_G    0x40            /* of 0x7F */
+void leds_key(uint16_t bits)
+{
+  /* a LED's three outputs, R B G as leds_set() has them */
+  static const __code uint8_t pal[8] = { 4, 1, 2, 5, 3, 6, 7, 5 };
+  uint16_t on = 0, dim = 0;
+  uint8_t i, c;
+  if(bits == key_bits) return;
+  key_bits = bits;
+  log_s("leds: key ");
+  if(bits == LEDS_NO_KEY) {
+    log_line("off");
+    leds_dc(0, 0x7F);
+    leds = ~net_leds;                   /* forces the write */
+    show(net_leds);
+    return;
+  }
+  log_hex8((uint8_t)(bits >> 8)); log_hex8((uint8_t)bits); log_nl();
+  for(i = 0; i < 5; i++) {
+    c = (uint8_t)(bits >> 12) & 7;
+    bits <<= 3;
+    on = (on << 3) | pal[c];
+    dim <<= 3;
+    if(c == 7) dim |= 1;
+  }
+  breath = 0x7F; breath_up = 0;         /* the breath stops; the loop must not undo the orange */
+  ordered = 0;
+  leds_dc(dim << 1, KEY_ORANGE_G);
+  leds = on << 1; leds_set(leds);
+}
+#endif
+
 void leds_order(__data const uint8_t *five, uint8_t seconds)
 {
   uint16_t on;
   uint8_t i;
+  /* The colours are what the owner is looking at; the Terrier holds a
+   * rabbit whose key is pending and sends it no order anyway. */
+  if(KEYED) return;
   /* seconds x 92 ticks, in shifts: the 16-bit multiply is a library
    * routine of 314 bytes. */
   on = seconds ? seconds : 10;
@@ -241,7 +292,8 @@ void main(void)
     /* At rest on the Terrier: everything dark but the bottom LED, violet,
      * breathing, as a v2's base (Clara, 2026-11-25: the network's green
      * progress stayed lit, all but one LED). An order lights at full. */
-    if(net_leds == LED_REST && LED_REST && !ordered) {
+    if(KEYED) ;
+    else if(net_leds == LED_REST && LED_REST && !ordered) {
       if((uint16_t)(ticks() - breath_at) > MS_TO_TICKS(40)) {
         breath_at = ticks();
         /* Plain steps: SDCC kept breath at 0x7F with the assignment inside
@@ -250,9 +302,9 @@ void main(void)
         else breath = breath - 3;
         if(breath >= 0x7C) breath_up = 0;
         if(breath <= 4) breath_up = 1;
-        leds_dc(breath);
+        leds_breath(breath);
       }
-    } else if(breath != 0x7F) { breath = 0x7F; breath_up = 0; leds_dc(0x7F); }
+    } else if(breath != 0x7F) { breath = 0x7F; breath_up = 0; leds_breath(0x7F); }
 
     r = net_state();
     if(r != last_net) {

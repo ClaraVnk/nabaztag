@@ -12,6 +12,9 @@
 #              same colours on both sides, the key in NVS; the poll goes inside
 #              TLS 1.3 PSK (psk_dhe_ke; the warren takes nothing else), held
 #              while the key is pending
+#   state      while the key is pending 'S' tells the PIC so, with the colours
+#              (LINK_VERSION 3), and the bridge asks kx.jsp?s=1 inside its
+#              session; the owner confirms: 'S' says confirmed, no more asking
 #   confirmed  the owner confirms: the poll's full answer and a 12,000 B
 #              sound, byte for byte through the line
 #   cut        a sound cut with no close_notify: broken, not ended
@@ -74,8 +77,8 @@ podman run --rm --network container:$W -v "$PWD":/b:z,ro -v "$TOOLS":/t:z,ro -v 
 cat "$OUT/cases.log"
 podman logs $W > "$OUT/warren.log" 2>&1 || true
 [ $R -eq 0 ] || { echo "--- the warren ---"; tail -30 "$OUT/warren.log"; fail "see above ($OUT)"; }
-for c in adopt confirmed cut kept rejected lost tampered v2only badreveal no-kx; do
+for c in adopt state confirmed cut kept rejected lost tampered v2only badreveal no-kx; do
   grep -q "^ok $c:" "$OUT/cases.log" || fail "$c did not pass ($OUT)"
 done
 grep -q "plain: poll for 0019dbdeadbe, which has a key" "$OUT/warren.log" && fail "a poll of a rabbit with a key went in the clear"
-echo "PASS v1-reborn-kx: hybrid adoption key agreed by commit-then-reveal and kept, polls inside TLS 1.3 PSK, held until confirmed; cut, rejected, lost, tampered, v2only, badreveal and no-kx as they should ($OUT)"
+echo "PASS v1-reborn-kx: hybrid adoption key agreed by commit-then-reveal and kept, polls inside TLS 1.3 PSK, held until confirmed, the key's state and colours told to the PIC; cut, rejected, lost, tampered, v2only, badreveal and no-kx as they should ($OUT)"

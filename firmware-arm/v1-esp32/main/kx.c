@@ -25,6 +25,7 @@
 
 static const char *TAG = "kx";
 static struct kx_key key;
+static uint8_t confirmed, refused;      /* what the Terrier said of it */
 
 /* In NVS: the serial number the key was agreed for, the key, the colours.
  * A serial number changed on the page (the old card's, typed in) is
@@ -80,6 +81,28 @@ void kx_tls_psk(uint8_t psk[32])
 }
 
 int  kx_have(void) { return key.have; }
+
+int kx_state(uint8_t five[5])
+{
+  if(five && key.have) memcpy(five, key.colors, 5);
+  if(refused) return LINK_KEY_REFUSED;
+  if(!key.have) return LINK_KEY_NONE;
+  return confirmed ? LINK_KEY_CONFIRMED : LINK_KEY_PENDING;
+}
+
+void kx_refused(int yes) { refused = yes != 0; }
+
+void kx_confirmed(int yes)
+{
+  nvs_handle_t h;
+  if((yes != 0) == confirmed) return;
+  confirmed = yes != 0;
+  ESP_LOGI(TAG, "the Terrier says the key is %s", confirmed ? "confirmed" : "pending");
+  if(nvs_open("kx", NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_u8(h, "ok", confirmed);
+  nvs_commit(h);
+  nvs_close(h);
+}
 void kx_colors(uint8_t five[5]) { memcpy(five, key.colors, 5); }
 
 void kx_mac(char mac[13])
@@ -94,13 +117,15 @@ void kx_load(void)
   size_t n = sizeof(k);
   nvs_handle_t h;
   memset(&key, 0, sizeof(key));
+  confirmed = refused = 0;
   if(nvs_open("kx", NVS_READONLY, &h) != ESP_OK) return;
   if(nvs_get_blob(h, "key", &k, &n) == ESP_OK && n == sizeof(k) && !memcmp(k.sn, settings.sn, 6)) {
     memcpy(key.key, k.key, 32);
     memcpy(key.colors, k.colors, 5);
     key.have = 1;
-    ESP_LOGI(TAG, "a key is kept for this rabbit, colours %d%d%d%d%d", k.colors[0], k.colors[1],
-             k.colors[2], k.colors[3], k.colors[4]);
+    if(nvs_get_u8(h, "ok", &confirmed) != ESP_OK) confirmed = 0;
+    ESP_LOGI(TAG, "a key is kept for this rabbit, colours %d%d%d%d%d, %s", k.colors[0], k.colors[1],
+             k.colors[2], k.colors[3], k.colors[4], confirmed ? "confirmed" : "pending");
   }
   memset(&k, 0, sizeof(k));
   nvs_close(h);
@@ -115,7 +140,8 @@ static int save(const struct kx_key *n)
   memcpy(k.sn, settings.sn, 6);
   memcpy(k.key, n->key, 32);
   memcpy(k.colors, n->colors, 5);
-  ok = nvs_set_blob(h, "key", &k, sizeof(k)) == ESP_OK && nvs_commit(h) == ESP_OK;
+  /* a new key is nobody's yet: its owner has the colours to compare */
+  ok = nvs_set_u8(h, "ok", 0) == ESP_OK && nvs_set_blob(h, "key", &k, sizeof(k)) == ESP_OK && nvs_commit(h) == ESP_OK;
   memset(&k, 0, sizeof(k));
   nvs_close(h);
   return ok ? 0 : -1;
@@ -282,6 +308,7 @@ static int exchange(const struct job *j)
   /* Saved before it is used: the Terrier keeps this key from now on. */
   if(r || save(&n)) { ESP_LOGW(TAG, "the key could not be made or kept"); st = -1; goto out; }
   key = n;
+  confirmed = refused = 0;
   memset(&n, 0, sizeof(n));
   st = 0;
   ESP_LOGI(TAG, "hybrid key agreed (adoption v3, committed) in %d ms, colours %d%d%d%d%d -- waiting for the owner; stack left %u B",

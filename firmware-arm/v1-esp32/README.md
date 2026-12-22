@@ -162,8 +162,14 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   key (`main/psk.c`: psk_dhe_ke only, identity = the serial number, the
   Terrier's port 5223), never in the clear again. A server that does not
   know kx.jsp (404) is spoken to as before. **Not to be released before
-  the Terrier's core answers a v1 on that port** (REBORN.md, 4); the PIC
-  does not show the colours yet (REBORN.md, 2).
+  the Terrier's core answers a v1 on that port** (REBORN.md, 4).
+- **The colours** (REBORN.md, 2): the answer to `S` says the key's state
+  and its colours (`LINK_VERSION` 3, twelve bytes; an older PIC reads its
+  nine), and a PIC that knows shows them on the rabbit's five LEDs while
+  the key waits for its owner. Meanwhile the bridge asks the Terrier,
+  inside a session on the key, whether the owner answered (`/vl/kx.jsp?s=1`,
+  once after each start, every 10 s while pending, never beside one of the
+  PIC's connections); "confirmed" is kept in NVS.
 - **The page** shows the Wi-Fi's state, the line's counters and the PIC's
   log.
 
@@ -198,6 +204,9 @@ Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 
 - no key: the exchange (adoption v3), the same colours on both sides, the key in NVS,
   the PIC's poll inside TLS 1.3 on it, held while the key is pending;
+- `S` tells the PIC pending and the colours; the key's state is asked
+  inside the session; the owner confirms: `S` says confirmed, and nothing
+  is asked again; a refused key and no key are told too;
 - confirmed: the poll answered in full; a 12 kB sound read through the
   line, its SHA-256 the warren's;
 - a sound cut with no close_notify reads as broken, not ended;
@@ -211,7 +220,7 @@ Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 
 Measured there: 18 kB of stack for the exchange (ML-KEM-768's
 encapsulation; its task has 32 kB), 5 kB of heap. The real image (with
-the Wi-Fi and the ring) is 1,082,192 B. QEMU's times are not the
+the Wi-Fi and the ring) is 1,083,664 B. QEMU's times are not the
 chip's: none is given.
 
 `../emulator/tools/v1-ring-proof.sh` (PASS on 2026-12-21): the Terrier's
