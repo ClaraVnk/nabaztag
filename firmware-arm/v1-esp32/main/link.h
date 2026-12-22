@@ -55,6 +55,7 @@ struct link_host {
   int  (*ring)(void);                                   /* LINK_RUNG | LINK_LIVE; NULL: none */
   int  (*key)(uint8_t colors[5]);                       /* LINK_KEY_*, the colours 0-7 each; NULL: none */
   void (*tel)(uint8_t out[LINK_TEL]);                   /* the bridge's own state; NULL: zeros */
+  unsigned (*server)(char *name, unsigned max);         /* 'N': the server set on the bridge's page, its length (no NUL); 0 or NULL: none */
 };
 
 struct link {

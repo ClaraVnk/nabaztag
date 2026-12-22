@@ -5,6 +5,7 @@
  * PIC gives an answer 300 ms. Connections are made by another task
  * (conn.c), the pages by the HTTP server's (portal.c).
  */
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/uart.h"
@@ -46,7 +47,15 @@ static void h_tel(uint8_t out[LINK_TEL])
   out[10] = sat(pic_link.repeats);
   out[11] = sat(conn_failures());
 }
-
+/* 'N': the server the owner set on the page (portal.c), for the PIC to use
+ * in place of its own. */
+static unsigned h_server(char *name, unsigned max)
+{
+  unsigned n = (unsigned)strlen(settings.server);
+  if(n > max) return 0;
+  memcpy(name, settings.server, n);
+  return n;
+}
 #ifdef BENCH
 /* The bench (README.md): the PIC is the emulator's, on the other end of
  * the USB port. */
@@ -65,7 +74,8 @@ static const struct link_host host = {
   push_flags,
 #endif
   kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
-  h_tel
+  h_tel,
+  h_server
 };
 
 #ifdef KX_PROOF

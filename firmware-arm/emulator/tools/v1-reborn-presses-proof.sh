@@ -15,6 +15,8 @@
 #   3. three presses at 45 s: the bridge is asked for its access point,
 #      no sd= is sent, the base goes blue (no Wi-Fi: it is on its page);
 #   4. the same three presses without the session: the same.
+#   5. the server set on the bridge's page (its 'N', --esp-server): the
+#      one the PIC opens; without one, the configuration's.
 # PASS or FAIL.
 #
 #   tools/v1-reborn-presses-proof.sh  from firmware-arm/emulator, on a machine with podman
@@ -95,4 +97,11 @@ echo "== 3. three presses, the session up"
 three triple "--esp-ring-at 200"
 echo "== 4. three presses, no session"
 three plain ""
-echo "PASS v1-reborn-presses: a click, a double click and a long press told within a second with the Terrier's ring live; three presses open the bridge's access point; LINK=esp $E25 B, the card's build unchanged ($OUT)"
+echo "== 5. the server set on the bridge's page"
+run server 30 --esp-server other.example
+grep -q 'uart: esp: server other.example' "$OUT/server.log" && grep -q 'uart: http: connect other.example' "$OUT/server.log" \
+  || { grep 'uart: esp\|uart: http' "$OUT/server.log" | head; fail "server: the PIC does not open the page's server"; }
+grep -q 'uart: http: connect p.nabaztag.com' "$OUT/plain.log" && ! grep -q 'uart: esp: server' "$OUT/plain.log" \
+  || fail "server: without one set, the configuration's server is not kept"
+echo "   other.example asked of the bridge ('N') and opened; without one, the configuration's"
+echo "PASS v1-reborn-presses: a click, a double click and a long press told within a second with the Terrier's ring live; three presses open the bridge's access point; the page's server taken; LINK=esp $E25 B, the card's build unchanged ($OUT)"

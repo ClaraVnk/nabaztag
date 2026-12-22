@@ -694,3 +694,8 @@ frames 17 and 18 above, in the bridge's build, +350 B (26,520 to
 rabbit: the Terrier spreads 100 to 0 % evenly over them
 (`v1native.volume_att`), to correct by ear. The five LEDs of the API are
 frame 12, as it was. Proof: `../emulator/tools/v1-reborn-api-proof.sh`.
+
+The server set on the bridge's page (2026-12-22): asked once when the
+bridge comes up (`N`), kept in RAM in place of the configuration's until
+the next start. +182 B (26,870 to 27,052 B). Step 5 of
+`../emulator/tools/v1-reborn-presses-proof.sh`.

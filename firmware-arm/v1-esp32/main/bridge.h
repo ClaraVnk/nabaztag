@@ -20,18 +20,37 @@ struct settings {
   char    ssid[33], pass[65];
   uint8_t sn[6];                        /* the rabbit's serial number: ours, or the old card's */
   bool    tls;                          /* every connection in TLS, port 80 becoming 443 */
+  char    server[48];                   /* the rabbit's server, told to the PIC ('N'); empty: the PIC's own */
+  char    ip[16], mask[16], gw[16], dns[16];    /* a fixed address; ip empty: DHCP */
+  char    proxy[48];                    /* an HTTP proxy for what is not the Terrier's (conn.c); empty: none */
+  uint16_t proxy_port;
 };
 extern struct settings settings;
 
-/* wifi.c */
+/* settings.c: the page's settings in NVS */
+struct esp_netif_obj;
+void settings_load(const uint8_t sn[6], bool tls);      /* what a bridge never set up has */
+void settings_save(void);
+bool settings_static(struct esp_netif_obj *nif);        /* the fixed address, if one is set */
+bool settings_ip(const char *s);                        /* a dotted IPv4 address */
+
+/* wifi.c (proof_net.c in QEMU) */
+/* A network the scan heard, for the page's list. */
+enum { SEC_OPEN, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA2_WPA3, SEC_WPA3, SEC_OTHER };
+struct wifi_net { char ssid[33]; int8_t rssi; uint8_t sec; };
 void wifi_start(void);
 int  wifi_state(void);                  /* WIFI_* */
 int  wifi_rssi(void);
 int  wifi_channel(void);                /* 0 unknown */
 unsigned wifi_drops(void);              /* the times the network was lost since the start */
 bool wifi_setup_open(void);
-void wifi_setup(void);                  /* open the set-up access point */
-void wifi_save(void);                   /* the settings to NVS, then a restart */
+void wifi_setup(void);                  /* open the set-up access point: the PIC's 'P', the head button */
+/* The rabbit's head button asked for the access point that is open (the
+ * PIC's 'P'), as opposed to the bridge opening it for want of a network:
+ * what the page asks before it changes the server or the proxy. */
+bool wifi_setup_by_button(void);
+int  wifi_scan(struct wifi_net *out, int max);  /* the networks around, the strongest first */
+void wifi_addr(char out[16]);           /* our address on the house's network, or "" */
 void wifi_tick(void);
 
 /* conn.c: the one connection */
@@ -72,7 +91,8 @@ const char *ota_take(int (*rd)(void *ctx, char *buf, size_t n), void *ctx, int l
 void push_start(void);
 void push_host(const char *host);       /* the Terrier's name, as the PIC opens */
 int  push_flags(void);                  /* LINK_RUNG | LINK_LIVE, the ring cleared */
-const char *push_state(void);           /* for the page */
+int  push_stage(void);                  /* for the page: PUSH_* */
+enum { PUSH_LIVE, PUSH_NO_HOST, PUSH_WAITS_OWNER, PUSH_NOT_ASKED, PUSH_CONNECTING };
 
 /* main.c */
 extern struct link pic_link;

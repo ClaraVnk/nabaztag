@@ -52,6 +52,8 @@ def warren(path: str) -> dict:
 class Bridge:
     """One start of the bridge, and the PIC's line to it."""
 
+    NIC = "user,model=open_eth"         # v1_portal_proof.py adds the pages' ports
+
     def __init__(self, name: str, flash: str):
         self.log = f"{OUT}/{name}.log"
         sock = f"{OUT}/u1.sock"
@@ -72,7 +74,7 @@ class Bridge:
             "-global", "driver=nvram.esp32c3.efuse,property=drive,value=efuse",
             "-global", "driver=timer.esp32c3.timg,property=wdt_disable,value=true",
             "-global", "driver=esp32c3.gpio,property=strap_mode,value=0x08",
-            "-nic", "user,model=open_eth",
+            "-nic", self.NIC,
             "-serial", f"file:{self.log}", "-serial", f"unix:{sock},server=on,wait=off"])
         end = time.time() + 20
         while not os.path.exists(sock) and time.time() < end:

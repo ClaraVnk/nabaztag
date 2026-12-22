@@ -62,12 +62,12 @@ int push_flags(void)
   return f;
 }
 
-const char *push_state(void)
+int push_stage(void)
 {
-  if(live) return "en direct";
-  if(!host[0]) return "en attente du premier contact du lapin";
-  if(!token[0]) return code[0] ? "en attente d'accord sur la page du lapin" : "pas encore demandé";
-  return "connexion en cours";
+  if(live) return PUSH_LIVE;
+  if(!host[0]) return PUSH_NO_HOST;
+  if(!token[0]) return code[0] ? PUSH_WAITS_OWNER : PUSH_NOT_ASKED;
+  return PUSH_CONNECTING;
 }
 
 /* --- NVS -------------------------------------------------------------- */
