@@ -1474,7 +1474,7 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
   sound with every report; `eh=` once; a sound offered while asleep left
   with the Terrier; a request longer than one payload in two writes. The
   bridge's side of it (the twelve bytes in `S`) is the case `tel` of
-  `tools/v1-reborn-kx-proof.sh`, in QEMU.
+  `firmware-arm/emulator/tools/v1-reborn-kx-proof.sh`, in QEMU.
 
 - `v1-reborn-noserver-proof.sh`: no server as a Naboot rabbit says it.
   Two minutes after the last answered poll with the Wi-Fi up, the nose and
@@ -1502,8 +1502,7 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
   or two, over the breath, none once stopped. The volume (frame 18): the
   OKI's register 63 as said, the switch's own level with FF, silent on the
   switch still silent. The five LEDs for 20 s, with the frame the
-  Terrier's `/leds` makes (its test `tests/test_api_per_kind.py` holds the
-  same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
+  Terrier's `/leds` makes (the Terrier's own tests hold the same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
   polls FROM to TO. About six minutes.
 
 The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
