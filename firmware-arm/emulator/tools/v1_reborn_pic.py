@@ -167,9 +167,9 @@ class Bridge:
 
 
 def key(b: Bridge):
-    """What 'S' says of the adoption key (LINK_VERSION 3): (state, colours)."""
+    """What 'S' says of the adoption key (LINK_VERSION 3 and up): (state, colours)."""
     st, p = b.cmd("S")
-    if len(p) != 12 or p[6] != 3:
+    if len(p) != 24 or p[6] != 4:
         fail("line", f"'S' answers {len(p)} bytes, version {p[6] if len(p) > 6 else '?'}", b)
     bits = p[10] << 8 | p[11]
     return p[9], "".join(str((bits >> (3 * (4 - i))) & 7) for i in range(5))
@@ -252,6 +252,18 @@ def main():
        f"on that key and was held (pending); 'S' tells the PIC pending and those colours; "
        f"kx stack left {stack.group(1) if stack else '?'} B")
     first = row
+
+    # --- what the bridge says of itself, for the PIC's bt= -----------------
+    # (link.h LINK_TEL; the signal, channel and losses are proof_net.c's)
+    st, p = b.cmd("S")
+    tel = p[12:24]
+    ver = [int(x) for x in re.search(r"proof: bridge (\d+)\.(\d+)\.(\d+)", b.text()).groups()]
+    if p[7] != 256 - 61 or tel[0] != 1 or list(tel[1:4]) != ver or tel[4] != 6 or tel[5] != 2 \
+            or tel[6] << 8 | tel[7] > 2 or tel[8] == 0 or tel[11] != 0:
+        fail("tel", f"'S' says signal {p[7] - 256}, telemetry {tel.hex()}", b)
+    ok("tel", f"'S' carries the signal ({p[7] - 256} dBm) and the bridge's twelve bytes: format 1, version "
+       f"{'.'.join(map(str, ver))}, channel {tel[4]}, {tel[5]} losses, {tel[6] << 8 | tel[7]} min up, "
+       f"reset reason {tel[8]}, line {tel[9]} bad CRC {tel[10]} repeats, {tel[11]} failed connections")
 
     # --- the owner confirms: the poll and a sound, byte for byte ------------
     b.case()

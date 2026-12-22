@@ -13,6 +13,8 @@
 #endif
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include <stdio.h>
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "bridge.h"
@@ -25,6 +27,26 @@ struct link pic_link;
 static int  h_wifi(void) { return wifi_state(); }
 static void h_serial(uint8_t sn[6]) { for(int i = 0; i < 6; i++) sn[i] = settings.sn[i]; }
 static int  h_rssi(void) { return wifi_rssi(); }
+/* What the bridge says of itself in 'S' (link.h, LINK_TEL): the PIC sends
+ * it on to the Terrier with its poll, so the rabbit's page can say how its
+ * Wi-Fi is doing without anybody opening the bridge's own page. */
+static uint8_t sat(unsigned v) { return v > 255 ? 255 : (uint8_t)v; }
+static void h_tel(uint8_t out[LINK_TEL])
+{
+  unsigned ver[3] = { 0, 0, 0 }, min = (unsigned)(esp_timer_get_time() / 60000000LL);
+  sscanf(BRIDGE_VERSION, "%u.%u.%u", &ver[0], &ver[1], &ver[2]);
+  if(min > 65535) min = 65535;
+  out[0] = LINK_TEL_FORMAT;
+  out[1] = sat(ver[0]); out[2] = sat(ver[1]); out[3] = sat(ver[2]);
+  out[4] = sat((unsigned)wifi_channel());
+  out[5] = sat(wifi_drops());
+  out[6] = (uint8_t)(min >> 8); out[7] = (uint8_t)min;
+  out[8] = (uint8_t)esp_reset_reason();
+  out[9] = sat(pic_link.bad_crc);
+  out[10] = sat(pic_link.repeats);
+  out[11] = sat(conn_failures());
+}
+
 #ifdef BENCH
 /* The bench (README.md): the PIC is the emulator's, on the other end of
  * the USB port. */
@@ -42,7 +64,8 @@ static const struct link_host host = {
 #else
   push_flags,
 #endif
-  kx_state                              /* the adoption key: its state and colours, for the PIC's LEDs */
+  kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
+  h_tel
 };
 
 #ifdef KX_PROOF

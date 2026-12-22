@@ -1453,6 +1453,25 @@ section, the link task twice on a list, seen under gdb on 2026-12-21); the
 proof runs it with `-icount 3` (`firmware-arm/emulator/tools/v1_reborn_pic.py`). A bridge that
 "does not answer 'R'" there is that, first.
 
+### A v1 Reborn's everyday functions (the PIC behind its bridge)
+
+What a Naboot rabbit and a Karotz do that the v1 behind its bridge did not,
+each proven in the v1 emulator (the native firmware built `LINK=esp`, the
+bridge's own `link.c` around a model of its Wi-Fi), each tool PASS or FAIL,
+from `firmware-arm/emulator`:
+
+```sh
+tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
+```
+
+- `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
+  channel, Wi-Fi losses, minutes up, why it started, the line's counters)
+  in every poll as `bt=`, none behind an older bridge; the poll after a
+  sound with every report; `eh=` once; a sound offered while asleep left
+  with the Terrier; a request longer than one payload in two writes. The
+  bridge's side of it (the twelve bytes in `S`) is the case `tel` of
+  `tools/v1-reborn-kx-proof.sh`, in QEMU.
+
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
 `firmware-arm/emulator/karotz/ota/` (usage in its Containerfile) boots the

@@ -34,6 +34,9 @@ static struct psk_conn *pc;             /* or this one, on the adoption key */
 static uint8_t pending[1024];
 static unsigned pending_len;
 static const char *TAG = "conn";
+static unsigned failures;               /* for the PIC's poll (main.c, h_tel) */
+
+unsigned conn_failures(void) { return failures; }
 
 /* The adoption key's state, the connection task's alone. */
 static int refused;                     /* handshakes the Terrier refused, in a row */
@@ -207,7 +210,7 @@ static void conn_task(void *arg)
     }
     xSemaphoreTake(lock, portMAX_DELAY);
     if(r.gen != gen) { if(t) esp_tls_conn_destroy(t); if(p) psk_close(p); }
-    else if(!ok) { if(t) esp_tls_conn_destroy(t); state = LINK_FAILED; ESP_LOGW(TAG, "%s:%u failed", r.host, r.port); }
+    else if(!ok) { if(t) esp_tls_conn_destroy(t); state = LINK_FAILED; failures++; ESP_LOGW(TAG, "%s:%u failed", r.host, r.port); }
     else {
       tls = t; pc = p;
       if(t && esp_tls_get_conn_sockfd(t, &fd) == ESP_OK) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);

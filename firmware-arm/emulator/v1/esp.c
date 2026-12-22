@@ -21,7 +21,8 @@
  * --esp-kx-at SECONDS STATE COLOURS (up to eight) says what 'S' answers
  * from then on, as the bridge's state (0 none, 1 waiting for its owner, 2
  * confirmed, 3 refused) and five colours of 0-7. --esp-old-s answers 'S'
- * as a bridge of LINK_VERSION 2 did, nine bytes.
+ * as a bridge of LINK_VERSION 2 did, nine bytes; --esp-s3 as one of
+ * version 3, twelve (no telemetry for the poll's bt=).
  *
  * --esp-tty PATH puts a real bridge on the line instead (2026-12-20): the
  * ESP32 built with BENCH (../../v1-esp32/build.sh --bench) speaks the line
@@ -80,7 +81,7 @@ static int  s_read(uint8_t *p, unsigned max, unsigned *n) { (void)p; (void)max; 
 static void s_none(void) {}
 static void s_tx(const uint8_t *p, unsigned n) { (void)p; (void)n; }
 static void s_log(uint8_t c) { board_uart_line(c); }
-static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL };
+static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL, NULL };
 
 static double now_s(void) { return (double)B.pic.cycles / CYCLES_HZ; }
 
@@ -154,12 +155,13 @@ static void h_tx(const uint8_t *p, unsigned n)
   memcpy(copy, p, n);
   /* --esp-old-s: the 'S' answer of a bridge of LINK_VERSION 2, its first
    * nine bytes under a CRC of their own. */
-  if(E.old_s && E.link.cmd == 'S' && n == 6 + 12) {
+  if(E.old_s && E.link.cmd == 'S' && n == 6 + 12 + LINK_TEL) {
     uint16_t crc = 0xFFFF;
-    copy[3] = 9; copy[4 + 6] = 2;
-    for(unsigned i = 1; i < 4 + 9; i++) crc = link_crc(crc, copy[i]);
-    copy[13] = (uint8_t)(crc >> 8); copy[14] = (uint8_t)crc;
-    n = 15;
+    unsigned k = (unsigned)E.old_s;     /* 9: LINK_VERSION 2; 12: 3 */
+    copy[3] = (uint8_t)k; copy[4 + 6] = k == 9 ? 2 : 3;
+    for(unsigned i = 1; i < 4 + k; i++) crc = link_crc(crc, copy[i]);
+    copy[4 + k] = (uint8_t)(crc >> 8); copy[5 + k] = (uint8_t)crc;
+    n = 6 + k;
   }
   if(E.corrupt && E.answers == E.corrupt) {
     copy[n / 2] ^= 0x10; E.corrupted++;
@@ -200,8 +202,23 @@ static int h_key(uint8_t colors[5])
   return E.kx[at].state;
 }
 
+/* What a bridge says of itself (LINK_TEL): its version 1.2.3, channel 11,
+ * the Wi-Fi lost as many times as --esp-wifi-down made it, the minutes
+ * since the start, a power-on, the line's own counters. */
+static void h_tel(uint8_t out[LINK_TEL])
+{
+  double t = now_s();
+  unsigned min = (unsigned)(t / 60);
+  out[0] = LINK_TEL_FORMAT; out[1] = 1; out[2] = 2; out[3] = 3;
+  out[4] = 11;
+  out[5] = (uint8_t)(E.down_at >= 0 && t >= E.down_at);
+  out[6] = (uint8_t)(min >> 8); out[7] = (uint8_t)min;
+  out[8] = 1;
+  out[9] = (uint8_t)E.link.bad_crc; out[10] = (uint8_t)E.link.repeats; out[11] = 0;
+}
+
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key
+  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key, h_tel
 };
 
 void esp_kx_at(double at, int state, const char *colors)

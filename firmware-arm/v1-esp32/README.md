@@ -85,7 +85,7 @@ never had a log one could read).
 
 | cmd | | answer |
 |---|---|---|
-| `S` | state | sta 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload: the serial number (6), the protocol's version, the signal (dBm), and since version 2 the Terrier's ring (bit 0 rung since the last `S`, bit 1 its session up) |
+| `S` | state | sta 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload: the serial number (6), the protocol's version, the signal (dBm), and since version 2 the Terrier's ring (bit 0 rung since the last `S`, bit 1 its session up), since version 3 the adoption key (its state, its colours), since version 4 twelve bytes of the bridge's own state (below) |
 | `O` | open: flags (bit 0: TLS), port (2), the server's name | at once; the connection is made behind |
 | `W` | write | 0, or why not |
 | `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
@@ -172,6 +172,16 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   PIC's connections); "confirmed" is kept in NVS.
 - **The page** shows the Wi-Fi's state, the line's counters and the PIC's
   log.
+- **What the bridge says of itself** (`LINK_VERSION` 4, `main/main.c`
+  `h_tel`): twelve bytes at the end of the `S` answer, which the PIC does
+  not read and sends on to the Terrier in every poll (`bt=`, after the
+  signal): their format (1), the bridge's version, the Wi-Fi channel, the
+  times the Wi-Fi was lost since the start, the minutes since the start,
+  why it started (`esp_reset_reason`), the line's frames with a wrong CRC,
+  its repeated commands, the connections that failed. So the rabbit's page
+  on the Terrier can say how its Wi-Fi is doing, where until now only the
+  bridge's own page could. An older PIC reads its twelve bytes of `S` and
+  nothing changes for it.
 
 QEMU's ESP32 has no Wi-Fi: this firmware is proven to build, and its
 protocol file is proven in the v1 emulator; its Wi-Fi, its pages and its
