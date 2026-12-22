@@ -100,6 +100,24 @@ int relay_ip4_input(struct pbuf *p, struct netif *inp)
     taskENTER_CRITICAL(&s_mux);
     ok = guard_packet(&s_guard, head, n);
     taskEXIT_CRITICAL(&s_mux);
+    /* Each new kind of packet from the cell said once, with its verdict:
+     * Lazare joined and nothing reached the Terrier, with no line to say
+     * where it stopped (2026-12-22). */
+    if (n >= 20 && (head[0] >> 4) == 4) {
+        static uint32_t seen[24];
+        static unsigned nseen;
+        unsigned ihl = (head[0] & 15) * 4;
+        uint16_t port = n >= ihl + 4 ? (uint16_t)(head[ihl + 2] << 8 | head[ihl + 3]) : 0;
+        uint32_t key = (uint32_t)head[19] << 24 ^ (uint32_t)head[9] << 16 ^ port ^ (ok ? 0x8000u : 0);
+        unsigned i;
+        for (i = 0; i < nseen && seen[i] != key; i++)
+            ;
+        if (i == nseen && nseen < 24) {
+            seen[nseen++] = key;
+            ESP_LOGI(TAG, "cell packet: proto %u to %u.%u.%u.%u port %u: %s", head[9],
+                     head[16], head[17], head[18], head[19], port, ok ? "passed" : "refused");
+        }
+    }
     if (ok)
         return 0;
     pbuf_free(p);                               /* eaten: never routed */
@@ -208,6 +226,10 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (id == IP_EVENT_STA_GOT_IP)
         s_sta_up = true;
+    else if (id == IP_EVENT_AP_STAIPASSIGNED) {
+        ip_event_ap_staipassigned_t *e = data;
+        ESP_LOGI(TAG, "dhcp: the cell's station got " IPSTR, IP2STR(&e->ip));
+    }
 }
 
 static void start_wifi(void)
@@ -221,6 +243,7 @@ static void start_wifi(void)
     esp_wifi_init(&cfg);
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_ip, NULL);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, on_ip, NULL);
     esp_wifi_set_mode(WIFI_MODE_APSTA);
 
     /* The rabbit's cell: its own name per relay, open (the Prism card knows
@@ -240,7 +263,10 @@ static void start_wifi(void)
      * moves nothing under the phone. */
     ap.ap.channel = 11;
     esp_wifi_set_config(WIFI_IF_AP, &ap);
-    esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    /* 802.11b alone: with g and n on, the cell's basic rates include OFDM
+     * ones a Prism 2.5 (b only) cannot meet, and Lazare never joined it,
+     * on channel 13 or 6 (2026-12-22; with b alone it joined in 3 s, and reached the Terrier). */
+    esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B);
 
     /* Its DHCP gives the relay as the only DNS (dns task below). */
     esp_netif_ip_info_t ipi;
@@ -312,6 +338,7 @@ static void dns_task(void *arg)
         size_t qend;
         if (n <= 0 || !dns_question(q, (size_t)n, name, sizeof name, &qt, &qend))
             continue;
+        ESP_LOGI(TAG, "dns: %s type %u asked", name, qt);
         uint32_t addrs[GUARD_MAX_ADDRS];
         int k;
         taskENTER_CRITICAL(&s_mux);
