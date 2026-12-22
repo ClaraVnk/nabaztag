@@ -50,6 +50,7 @@ static uint16_t get(void)
   uint16_t t0 = ticks();
   while(!PIR1bits.RC1IF) {
     timer_poll(); clrwdt();
+    oki_pump(1);                /* a sound playing as it arrives: one short step (oki.c) */
     if((uint8_t)(ticks() - t0) > wait) return 0x100;
   }
   wait = 3;

@@ -232,6 +232,9 @@ uint8_t sound_wanted(void);
 uint8_t sound_index(void);
 void    sound_begin(void);
 void    sound_byte(uint8_t c);
+#ifdef LINK_ESP
+void    sound_bytes(__data const uint8_t *p, uint8_t n);   /* the same, an answer's worth at once */
+#endif
 void    sound_end(uint8_t complete);
 void    sound_hold(void);                /* asleep: the sound offered is left with the Terrier */
 uint8_t sound_ready(void);               /* fetched, waiting for the ears to be still */
@@ -341,6 +344,20 @@ extern uint16_t snd_crc_net, snd_crc_oki, snd_crc_52;
 extern uint8_t  flash_read_op;
 void    oki_init(void);
 void    oki_play(uint16_t page, uint32_t length);   /* an Audi file from the serial flash */
+#ifdef LINK_ESP
+/* A sound played while it is still arriving (oki.c, sound.c; 2026-12-22). */
+extern uint8_t  flash_no_wait;             /* common/flash.c: a write returns while its page programs */
+uint8_t flash_idle(void);                  /* no page programming: the chip may be read */
+void    flash_read_open(uint16_t page, uint16_t offset);
+extern uint8_t  oki_streaming, oki_held;
+extern uint16_t oki_first, oki_dry, oki_lead;      /* sf= on the next poll */
+extern uint32_t oki_fed;                   /* data bytes taken from the flash for the chip so far */
+uint8_t oki_silent(void);                  /* the sound switch at the last start */
+uint8_t oki_stream_begin(uint16_t page);   /* the chip started, nothing fed yet; 0: the switch on silent */
+void    oki_stream_more(uint32_t n);       /* n more data bytes are in the flash */
+void    oki_pump(uint8_t where);           /* 0 the line is silent, 1 inside a read of the line, 2 the flash is busy */
+void    oki_stream_end(void);              /* everything is in: the rest played, the chip stopped */
+#endif
 
 /* --- app/update.c: a new image into the other slot, then the loader */
 void    update_init(void);

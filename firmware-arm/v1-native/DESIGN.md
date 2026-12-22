@@ -566,6 +566,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 | `bt=` | 26 (the bridge's build, since 2026-12-22) | with every poll, what the bridge said in its last `S` (its version 4): the signal in dBm (2, signed), then its twelve bytes as they are (`../v1-esp32/main/link.h`, `LINK_TEL`): format 01, the bridge's version (6), the Wi-Fi channel (2), the times the Wi-Fi was lost since its start (2), the minutes since its start (4), why it started (2, `esp_reset_reason`), the line's frames with a wrong CRC (2), its repeated commands (2), the connections that failed (2). Not sent behind a bridge that says none |
 | `cp=` | 2 (the bridge's build, since 2026-12-22) | what this build takes that an older one does not, a bit each: 01 a sound of up to 480,000 B (a minute), 02 the nose (frame 17), 04 the volume (frame 18), 08 a choreography (frame 19), 10 one played again and again under its sound, its ears by holes forward, 20 the restart (frame 1A). The Terrier sends none of them to a rabbit that does not say so |
 | `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
+| `sf=` | 10 (the bridge's build, since 2026-12-22) | with `sp=`, how the sound started: the wait from the fetch's start to the chip's start in ticks of 10.92 ms (4), the times the chip ran dry under it (2), and how much of the sound was in by then in units of 256 B (4; 0000: fetched whole first, the ears were turning or the build is `SOUND_WHOLE`) |
 
 ## 9. Risks, and what the emulator could not establish
 
@@ -679,7 +680,7 @@ minute, where the card's build keeps 60,000 (7.5 s); the poll says so
 (`cp=01`) and the Terrier cuts for the others. The sound is still fetched
 whole into the serial flash (1,819 of its pages at most) and then played:
 the PIC cannot hear the line while it feeds the OKI, so nothing is
-streamed. Measured in the emulator: 6.2 kB a second through the bridge at
+streamed (it is since the same evening: the next paragraph). Measured in the emulator: 6.2 kB a second through the bridge at
 115,200 baud (the line gives 10.9; the rest is the PIC taking each byte
 through the HTTP parser and the CRC, and the flash's page writes), so a
 sound starts 1.3 times its own length after it was offered: 9.5 s for
@@ -689,6 +690,38 @@ more than 60,000 B: 30 s more of a rabbit that hears nothing; they read
 0000. +56 B (26,464 to 26,520 B). Proof:
 `../emulator/tools/v1-reborn-long-sound-proof.sh`. What would shorten the
 wait: a faster line (the bridge and the PIC both at 230,400), not tried.
+
+A sound played while it arrives (2026-12-22, Lazare: a sound taken at
+22:45:17, then silence for as long as it lasted). What kept the fetch at
+6.2 kB a second was measured first: each byte took 62 microseconds through
+`http_byte`, `sound_byte` and a CRC whose 16-bit shifts are loops on this
+part, and each page waited for its own programming (up to 20 ms). A
+sound's body now goes an answer at a time through `sound_bytes` (the CRC
+on two bytes of RAM) and a page programs while the next bytes come
+(`flash_no_wait`): 8.5 kB a second in the emulator with every page 20 ms
+busy, more than the 8 the chip plays. The chip is then started behind the
+download (`oki_stream_begin`) once at least 8 KB are in and the pace
+measured since the fetch began says the rest will be in before the chip
+wants it (`lead_ok`, a tenth of margin), and fed through a ring of 256 B
+from wherever the firmware waits (`oki_pump`): between two reads of the
+line, inside one (8 bytes at a time: the receiver holds two bytes and a
+step must end within 174 microseconds), while a page programs (from the
+ring alone: the flash cannot be read). A slower line starts later by as
+much as it must (6.1 kB a second: 11.5 s for 30 s of sound, where it
+waited 39). If the chip still runs dry (the server stalls) it is neither
+stopped nor started again: left as it is, counted in `sf=`, fed again
+once the same rule holds; what the real chip puts out meanwhile was not
+heard. A connection lost under a sound: what came is played, `sp=03`.
+The ears still hold a sound back while they turn, and the switch on
+silent still fetches whole and says so. `sp=`'s wait count reads low for
+a sound played this way: the chip is offered bytes when it has room and
+is never waited for. A choreography that came with the sound starts with
+the chip and keeps its tenths from the main loop while the rest arrives
+(a step up to 29 ms late, an answer of the line being 21 ms long; no
+step of it runs inside a read of the line: tried, three bytes lost).
++5,282 B (27,818 to 33,100 B of the 40,960), 307 B of RAM; the card's
+build has none of it. Proof:
+`../emulator/tools/v1-reborn-stream-proof.sh`.
 
 The nose and the volume (2026-12-22), for the Terrier's API and the apps:
 frames 17 and 18 above, in the bridge's build, +350 B (26,520 to

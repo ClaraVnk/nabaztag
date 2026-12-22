@@ -229,6 +229,7 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--esp-lose") && i + 1 < argc) esp_set("lose", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-corrupt") && i + 1 < argc) esp_set("corrupt", atof(argv[++i]));
     else if(!strcmp(argv[i], "--esp-garble") && i + 1 < argc) esp_set("garble", atof(argv[++i]));
+    else if(!strcmp(argv[i], "--esp-stall") && i + 2 < argc) { esp_set("stall-at", atof(argv[i + 1])); esp_set("stall-for", atof(argv[i + 2])); i += 2; }
     else if(!strcmp(argv[i], "--esp-wifi-down") && i + 2 < argc) { esp_set("down-at", atof(argv[i + 1])); esp_set("down-for", atof(argv[i + 2])); i += 2; }
     else if(!strcmp(argv[i], "--esp-server-down") && i + 2 < argc) { esp_set("srv-down-at", atof(argv[i + 1])); esp_set("srv-down-for", atof(argv[i + 2])); i += 2; }
     else if(!strcmp(argv[i], "--bcast-deaf")) gw_set_bcast_deaf(1);
