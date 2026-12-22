@@ -1419,13 +1419,14 @@ before the rabbit is opened.
 
 #### A v1 Reborn's updates and restart, from the Terrier's page
 
-Design: `firmware-arm/v1-esp32/REBORN.md` 6. Three proofs, none on hardware:
+Design: `firmware-arm/v1-esp32/REBORN.md` 6. Four proofs, none on hardware:
 
 ```sh
 cd firmware-arm/emulator
 tools/v1-bridge-update-proof.sh                    # PASS v1-bridge-update, ~15 min after the builds
 tools/v1-reborn-update-proof.sh                    # PASS v1-reborn-update, ~6 min
 tools/v1-reborn-release-proof.sh --terrier ~/Projects/terrier  # PASS v1-reborn-release, ~2 min
+tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~5 min
 ```
 
 - `v1-bridge-update-proof.sh` (driver `v1_bridge_update_proof.py`, warren
@@ -1451,6 +1452,18 @@ tools/v1-reborn-release-proof.sh --terrier ~/Projects/terrier  # PASS v1-reborn-
   publishes, with keys of the proof's own, and the Terrier's `releases.py`
   taking it from files.
 
+- `v1-reborn-first-ota-proof.sh`: the PIC image a Reborn was written with
+  before 0.4.0 (built from its commit, loader included; default e7dd619,
+  Lazare's of 2026-12-22: v30, `cp=0F`) takes this tree's over the air
+  behind the bridge, under the rabbit's own key, and the new one tells the
+  bridge its key; under another key the old loader refuses and v30 runs
+  on. So: no PICkit for a rabbit whose key the Terrier holds.
+
+`V1_EMULATOR=<name>` gives these proofs an emulator image of their own:
+two checkouts proving at once build `nabaztag-v1-native` over each other,
+and one from before `K` does not answer it (2026-12-22, "v31 did not tell
+its key" twice).
+
 A release, each a draft to prove then publish (the Terrier takes only
 published, stable ones, within six hours or at "Check GitHub now" on its
 Admin page; nothing reaches a rabbit before its owner's click). Both
@@ -1465,13 +1478,23 @@ git tag v1-bridge-0.4.0 && git push origin v1-bridge-0.4.0      # workflow relea
 git tag v1-reborn-32 && git push origin v1-reborn-32            # workflow release-v1-reborn
 ```
 
-A rabbit's first PIC image that says `K` is written over ICSP with its own
-key (`LINK=esp sh firmware-arm/v1-native/build-rabbit.sh x x <key file>`;
-behind the bridge the network and the server are the bridge's), or taken
-over the network the older way by a rabbit whose key the Terrier already
-holds, while its bridge is still before 0.4.0 or right after (a PIC that
-tells no key is sent on). From then on nothing but the two signatures
-decides.
+A Reborn written before 0.4.0 (Lazare) gets its first PIC image that says
+`K` over the air, once, the older way: the Terrier is given the key that
+went into its EEPROM with the firmware (the file given to
+`build-rabbit.sh`, or `keys/test-rabbit.key` for a plain `make full`),
+
+```sh
+python3 -m terrier.v1native set-key <mac> 25 <64 hex digits>     # in the Terrier's container
+```
+
+and its owner chooses the version on its page: the PIC asks, its bridge
+(0.3.0, or 0.4.0 for a PIC that told no key) sends the request on, the
+Terrier serves the release's image under that key. From that image on the
+PIC tells its bridge the key, the bridge (0.4.0: from its own page, on
+the access point's side, or by USB, once) checks the two signatures, and
+the Terrier's copy of the key is no longer used. Only a rabbit whose key
+is lost needs the PICkit once more
+(`LINK=esp sh firmware-arm/v1-native/build-rabbit.sh x x <key file>`).
 
 The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
 "The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a

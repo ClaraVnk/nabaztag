@@ -92,4 +92,5 @@ PY
   podman run --rm -v "$OUT":"$OUT":z -v "$TERRIER/terrier":/terrier/terrier:z,ro docker.io/library/python:3.13-alpine \
     python3 "$OUT/take.py" "$OUT" $TAG || fail "the Terrier did not take the release ($OUT)"
 fi
-echo "PASS v1-reborn-release: both boards' images built without a rabbit's key, each signed Ed25519 + ML-DSA-65 and verified; other keys, a changed image, the bridge's domain refused${TERRIER:+; the Terrier's releases.py keeps them and refuses other keys and a changed image} ($OUT)"
+T=""; [ -z "$TERRIER" ] || T="; the Terrier takes them with releases.py and refuses other keys and a changed image"
+echo "PASS v1-reborn-release: both boards' images built without a rabbit's key, each signed Ed25519 + ML-DSA-65 and verified; other keys, a changed image, the bridge's domain refused$T ($OUT)"

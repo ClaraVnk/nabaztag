@@ -29,11 +29,14 @@
 #
 #   tools/v1-reborn-update-proof.sh   from firmware-arm/emulator, with podman
 #
-# V1_PORT overrides the warren's port (28196).
+# V1_PORT overrides the warren's port (28196); V1_EMULATOR the emulator
+# image's name (nabaztag-v1-native: two proofs of two checkouts at once
+# build it over each other, and one from before 'K' does not answer it).
 set -eu
 cd "$(dirname "$0")/.."
 PORT=${V1_PORT:-28196}
 OUT=$(mktemp -d)
+EMU=${V1_EMULATOR:-nabaztag-v1-native}
 NATIVE=$(cd ../v1-native && pwd)
 fail() { echo "FAIL: $*"; exit 1; }
 need() { grep -q -- "$2" "$1" || fail "$3 ($1)"; }
@@ -50,7 +53,7 @@ podman run --rm -v "$NATIVE":/src:z -w /src v1native-toolchain sh -c '
   python3 mkimage.py raw --app out/18f6525/app-31.hex --out out/18f6525/app-25-31.bin' \
   > "$OUT/build.log" 2>&1 || { cat "$OUT/build.log"; fail "the firmware does not build"; }
 sed 's/^/   /' "$OUT/build.log"
-podman build -q -t nabaztag-v1-native -f v1/Containerfile .. >/dev/null
+podman build -q -t "$EMU" -f v1/Containerfile .. >/dev/null
 
 FW="$OUT/fw"; mkdir -p "$FW" "$OUT/t"
 cp "$NATIVE/out/18f6525/full.hex" "$NATIVE"/out/18f6525/app-3[012].img "$NATIVE/out/18f6525/app-25-31.bin" "$FW/"
@@ -67,7 +70,7 @@ warren() {
 }
 wlog() { podman logs "$WNAME" > "$OUT/$1.warren" 2>&1 || true; }
 emu() {
-  podman run --rm --network host -v "$FW":/img:z nabaztag-v1-native \
+  podman run --rm --network host -v "$FW":/img:z "$EMU" \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --pic-flash /img/pic.bin \
     --warren 127.0.0.1 --port80 "$PORT" --slider 1 --esp "$@"
 }

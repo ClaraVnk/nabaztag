@@ -107,9 +107,9 @@ static void execute(struct link *l)
       break;
     case 'K':
       /* The PIC's board and the key its loader checks its images with
-       * (its EEPROM): the bridge hands it to the Terrier, wrapped under
-       * the adoption key, when the Terrier asks (upd.c). Before 2026-12-22
-       * that key reached the Terrier by a command typed on its host. */
+       * (its EEPROM): the bridge makes that check's HMAC for an image
+       * whose two signatures it checked itself (upd.c). Before 2026-12-22
+       * that key was typed on the Terrier's host, which signed. */
       if(l->len != 33) { answer(l, LINK_FAILED, NULL, 0); break; }
       if(h->pickey) h->pickey(l->payload[0], l->payload + 1);
       answer(l, 0, NULL, 0);

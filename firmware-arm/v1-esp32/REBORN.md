@@ -249,12 +249,12 @@ Why the bridge and not the PIC, measured on the PIC18LF6525:
 
 On the bridge the check was there already for its own images (`sig.c`):
 the PIC's costs it no new signature code. Measured in the proof's build
-(QEMU, v1-bridge-update-proof.sh): this whole section is +6,480 B of flash
-(835,632 to 842,112 B, 57% of the slot free); a 28 KB PIC image fetched and
+(QEMU, v1-bridge-update-proof.sh): this whole section is +6,512 B of flash
+(835,632 to 842,144 B, 57% of the slot free); a 28 KB PIC image fetched and
 checked in 0.97 s of the bridge's clock; the check's task uses 43 of its
 56 KB of stack for that second; the heap's low mark while the image is kept
 and checked is 90 KB (175 KB without). On the PIC: +342 B (27,630 to
-27,972 B, `K` and frame 1A).
+27,972 B, `K` and frame 1A; before the choreography loop of the same day).
 
 **The bridge asks; the Terrier never pushes** (`main/upd.c`). Inside its
 session on the adoption key, on the path the core already hands to the site
@@ -298,8 +298,9 @@ starts with `b` (`main/push.c`; the ring still carries no order, only
   the two signatures. The Terrier needs no key of any rabbit: `set-key`
   is not used for a Reborn any more.
 - A PIC that told no key is a build from before: its request goes out as
-  before, to a Terrier that holds its key (the way such a PIC gets its
-  first image that says `K`) or to a 404.
+  before, to a Terrier that holds its key or to a 404. That is how such
+  a PIC (Lazare's of 2026-12-22, v30) gets its first image that says `K`,
+  with no PICkit: tools/v1-reborn-first-ota-proof.sh.
 - **restart**: the bridge restarts 3 s later. The PIC is told apart, by
   frame 1A in its poll's answer (`cp=` bit 20), and restarts after that
   poll, never before its third answered one (a Terrier that said it with
