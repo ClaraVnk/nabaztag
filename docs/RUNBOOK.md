@@ -1502,8 +1502,7 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
   or two, over the breath, none once stopped. The volume (frame 18): the
   OKI's register 63 as said, the switch's own level with FF, silent on the
   switch still silent. The five LEDs for 20 s, with the frame the
-  Terrier's `/leds` makes (its test `tests/test_api_per_kind.py` holds the
-  same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
+  Terrier's `/leds` makes (the Terrier's own tests hold the same bytes). The warren's `--frames FROM TO HEX` gives any frame to the
   polls FROM to TO. About six minutes.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
