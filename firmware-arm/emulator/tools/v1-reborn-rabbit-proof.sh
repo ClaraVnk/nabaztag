@@ -27,7 +27,8 @@ MAC=0019dbdeadbe
 OUT=$(mktemp -d)
 chmod 755 "$OUT"
 fail() { echo "FAIL: $*"; exit 1; }
-cleanup() { podman rm -f $W $W-bridge $W-pic >/dev/null 2>&1 || true; }
+# the bridge lives in the warren's network: it goes first, or the warren stays
+cleanup() { for c in $W-pic $W-bridge $W; do podman rm -f $c >/dev/null 2>&1 || true; done; }
 cleanup
 trap cleanup EXIT
 
