@@ -91,6 +91,7 @@ never had a log one could read).
 | `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
 | `C` | close | |
 | `P` | open the set-up access point | |
+| `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL; empty: none set, the PIC keeps its own. The PIC asks `N` once when the bridge comes up |
 
 The code of the bridge's side is `main/link.c`, with no ESP32 in it: the v1
 emulator compiles the same file (`../emulator/v1/esp.c`). The PIC's side is
@@ -170,12 +171,37 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   inside a session on the key, whether the owner answered (`/vl/kx.jsp?s=1`,
   once after each start, every 10 s while pending, never beside one of the
   PIC's connections); "confirmed" is kept in NVS.
-- **The page** shows the Wi-Fi's state, the line's counters and the PIC's
+- **The pages** (`main/portal.c`) are Naboot's set-up pages for a v1: the
+  same style sheets, taken from `../pages` at build time
+  (`tools/mkstyle.py`), the same sections, in French or in English as the
+  browser asks. From the access point: the networks heard with what
+  protects each (WPA3, WPA2/WPA3, WPA2; WEP, WPA and 802.1X named as not
+  supported), or a typed name; the passphrase with its "show" button;
+  under "Advanced" the server, HTTPS, a fixed address (IP, mask, gateway,
+  DNS) in place of DHCP, a proxy, the serial number; a page for the
+  bridge's own update; "saved" and "error" pages. From either side, to
+  read only: the Wi-Fi's state, the adoption key's (none, waiting for its
+  owner, confirmed, refused: never the key, never its colours, which the
+  rabbit's LEDs alone show), the ring's, the line's counters, the PIC's
   log.
+- **The server** set on the page is told to the PIC (`N`), which opens it
+  and names it in its requests in place of its own.
+- **The server and the proxy need the head button**, as on Naboot since
+  its review of 2026-12-20: they change only while the access point is one
+  the PIC asked for (`P`: the head button held at power-on), not one the
+  bridge opened by itself for want of a network. Anybody can join an open
+  access point; only somebody with the rabbit in hand can aim it at
+  another server. Switching the proxy off asks nothing.
+- **The proxy** (an HTTP proxy's address and port) carries only what is
+  not the Terrier's, as Naboot's never carries its pinned host: the
+  exchange (`kx.jsp`), the session on the key, the key's state and the
+  ring go straight, always. What is left for it is a server that has no
+  `kx.jsp`: in the clear, the PIC's request with its server named in full
+  (`GET http://host:port/...`); with HTTPS, a `CONNECT` tunnel and the
+  handshake inside it, checked against the bundle as without a proxy.
 
-QEMU's ESP32 has no Wi-Fi: this firmware is proven to build, and its
-protocol file is proven in the v1 emulator; its Wi-Fi, its pages and its
-update have not run.
+QEMU's ESP32 has no Wi-Fi: its radio, its scan and its access point have
+not run. Its pages have, on its Ethernet (below).
 
 ## Proven in the emulator
 
@@ -220,8 +246,34 @@ Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 
 Measured there: 18 kB of stack for the exchange (ML-KEM-768's
 encapsulation; its task has 32 kB), 5 kB of heap. The real image (with
-the Wi-Fi and the ring) is 1,083,664 B. QEMU's times are not the
+the Wi-Fi and the ring) is 1,107,360 B (1,083,760 B before the
+set-up pages of 2026-12-22, + 23,600 B). QEMU's times are not the
 chip's: none is given.
+
+`../emulator/tools/v1-bridge-portal-proof.sh` (PASS on 2026-12-22): the
+same image in the same QEMU, its pages asked over HTTP, port 8080 standing
+for the access point's side (the address test itself is not run there)
+and a list for the scan:
+
+- the pages in French and in English, Naboot's style sheets byte for
+  byte, its sections in its order; a network's name escaped;
+- each field saved and read back after a cold start: a typed network, one
+  picked in the list, the passphrase (in NVS, never in a page), the serial
+  number (`S` gives it to the PIC), HTTPS, a fixed address (set at the
+  next start, the pages and a poll answered through it), the server (`N`
+  gives it to the PIC), the proxy;
+- a save, an image or the upgrade page from the house's side: 403;
+  malformed forms: 400, nothing saved;
+- a new server or a proxy with no `P` from the PIC: 403; after `P`: saved;
+- with the proxy set: a server with no kx.jsp is polled through it; a
+  Terrier's exchange, session and key state never are (the proof's proxy
+  writes down everything it is asked); with HTTPS it is asked for a tunnel
+  and sees a handshake begin;
+- the pages say the key waits, then that it is confirmed, and hold
+  neither the key nor a colour.
+
+`../emulator/tools/v1-bridge-portal-shots.sh` puts each page beside
+Naboot's, at a phone's width and a desktop's.
 
 `../emulator/tools/v1-ring-proof.sh` (PASS on 2026-12-21): the Terrier's
 ring (below) modelled by `--esp-ring-at`. Without a session the firmware

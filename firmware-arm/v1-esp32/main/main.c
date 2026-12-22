@@ -5,6 +5,7 @@
  * PIC gives an answer 300 ms. Connections are made by another task
  * (conn.c), the pages by the HTTP server's (portal.c).
  */
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/uart.h"
@@ -25,6 +26,15 @@ struct link pic_link;
 static int  h_wifi(void) { return wifi_state(); }
 static void h_serial(uint8_t sn[6]) { for(int i = 0; i < 6; i++) sn[i] = settings.sn[i]; }
 static int  h_rssi(void) { return wifi_rssi(); }
+/* 'N': the server the owner set on the page (portal.c), for the PIC to use
+ * in place of its own. */
+static unsigned h_server(char *name, unsigned max)
+{
+  unsigned n = (unsigned)strlen(settings.server);
+  if(n > max) return 0;
+  memcpy(name, settings.server, n);
+  return n;
+}
 #ifdef BENCH
 /* The bench (README.md): the PIC is the emulator's, on the other end of
  * the USB port. */
@@ -42,7 +52,8 @@ static const struct link_host host = {
 #else
   push_flags,
 #endif
-  kx_state                              /* the adoption key: its state and colours, for the PIC's LEDs */
+  kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
+  h_server
 };
 
 #ifdef KX_PROOF

@@ -96,6 +96,13 @@ static void execute(struct link *l)
       h->setup();
       answer(l, 0, NULL, 0);
       break;
+    case 'N':
+      /* The server's name set on the bridge's page, for the PIC to open
+       * and to put in its Host: header; empty: the PIC keeps its own. An
+       * older bridge answers 0xFF to this, with no payload either. */
+      n = h->server ? h->server((char *)out, 47) : 0;
+      answer(l, 0, out, n);
+      break;
     default:
       answer(l, 0xFF, NULL, 0);
       break;

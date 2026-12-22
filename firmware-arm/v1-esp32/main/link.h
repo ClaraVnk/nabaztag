@@ -43,6 +43,7 @@ struct link_host {
   void (*log)(uint8_t c);                               /* a byte of the PIC's log */
   int  (*ring)(void);                                   /* LINK_RUNG | LINK_LIVE; NULL: none */
   int  (*key)(uint8_t colors[5]);                       /* LINK_KEY_*, the colours 0-7 each; NULL: none */
+  unsigned (*server)(char *name, unsigned max);         /* 'N': the server set on the bridge's page, its length (no NUL); 0 or NULL: none */
 };
 
 struct link {

@@ -1,0 +1,8 @@
+# A headless Chromium for v1-bridge-portal-shots.sh: the bridge's set-up
+# pages beside Naboot's. Alpine, pinned.
+FROM docker.io/library/alpine:3.25
+RUN apk add --no-cache chromium nodejs npm font-noto font-noto-emoji && \
+    mkdir /b && cd /b && npm init -y >/dev/null && \
+    npm install --no-audit --no-fund puppeteer-core@23.11.1 >/dev/null
+ENV NODE_PATH=/b/node_modules CHROME=/usr/bin/chromium-browser
+WORKDIR /b

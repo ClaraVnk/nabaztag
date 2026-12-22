@@ -20,6 +20,8 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#include "esp_tls_private.h"            /* via_proxy: a handshake on a socket already open */
+#include "lwip/sockets.h"
 #include "bridge.h"
 #include "kx.h"
 
@@ -59,10 +61,15 @@ static int64_t ask_next;
 #define KX_TLS    settings.tls
 #endif
 
-static int send_all(const uint8_t *p, unsigned n)
+/* A plain request through the proxy names its server in full (RFC 9112,
+ * 3.2.2: "GET http://host:port/path"), as Naboot's httprequest writes it;
+ * the PIC wrote "GET /path". Set when such a connection opens, spent on the
+ * request's first bytes. */
+static char absolute[LINK_PAYLOAD + 24];
+
+static int send_raw(const uint8_t *p, unsigned n)
 {
   int tries = 0;
-  if(pc) return psk_write(pc, p, n);
   while(n) {
     int r = esp_tls_conn_write(tls, p, n);
     if(r > 0) { p += r; n -= (unsigned)r; continue; }
@@ -72,11 +79,70 @@ static int send_all(const uint8_t *p, unsigned n)
   return 0;
 }
 
+static int send_all(const uint8_t *p, unsigned n)
+{
+  if(pc) return psk_write(pc, p, n);
+  if(absolute[0]) {
+    int r = 0;
+    if(n > 4 && !memcmp(p, "GET /", 5)) {
+      r = send_raw((const uint8_t *)"GET ", 4) || send_raw((const uint8_t *)absolute, (unsigned)strlen(absolute));
+      p += 4; n -= 4;
+    }
+    absolute[0] = 0;
+    if(r) return -1;
+  }
+  return send_raw(p, n);
+}
+
 static void drop(void)
 {
   if(tls) { esp_tls_conn_destroy(tls); tls = NULL; }
   if(pc) { psk_close(pc); pc = NULL; }
   pending_len = 0;
+  absolute[0] = 0;
+}
+
+/* The proxy set on the bridge's page (Naboot's rules, its review of
+ * 2026-12-20): it carries only what is not the Terrier's. The exchange
+ * (kx.c), the session on the key (psk.c), the key's state and the ring
+ * (push.c) open their own connections and never come here; this is the
+ * one path left, a server that has no kx.jsp. Plain: the request goes to
+ * the proxy with its server named in full. TLS: a CONNECT tunnel, then the
+ * handshake inside it, checked against the bundle as without a proxy, so
+ * the proxy sees the name and the size of things, nothing else. */
+static esp_tls_t *via_proxy(const struct request *r, esp_tls_cfg_t *cfg)
+{
+  esp_tls_cfg_t plain = { .timeout_ms = cfg->timeout_ms, .is_plain_tcp = true };
+  esp_tls_t *t = esp_tls_init();
+  char b[LINK_PAYLOAD + 96];
+  int fd = -1, n = 0, k;
+  if(!t) return NULL;
+  if(!r->tls) {
+    if(esp_tls_conn_new_sync(settings.proxy, (int)strlen(settings.proxy), settings.proxy_port, &plain, t) != 1) goto fail;
+    return t;
+  }
+  if(esp_tls_plain_tcp_connect(settings.proxy, (int)strlen(settings.proxy), settings.proxy_port, &plain, t->error_handle, &fd) != ESP_OK) goto fail;
+  k = snprintf(b, sizeof(b), "CONNECT %s:%u HTTP/1.1\r\nHost: %s:%u\r\n\r\n", r->host, r->port, r->host, r->port);
+  if(send(fd, b, (size_t)k, 0) != k) goto fail;
+  /* the proxy's answer, to its blank line: "HTTP/1.x 200" or no tunnel */
+  for(;;) {
+    k = recv(fd, b + n, 1, 0);
+    if(k != 1 || n + 2 >= (int)sizeof(b)) goto fail;
+    b[++n] = 0;
+    if(n >= 4 && !memcmp(b + n - 4, "\r\n\r\n", 4)) break;
+  }
+  if(n < 12 || memcmp(b, "HTTP/1.", 7) || atoi(b + 9) != 200) { ESP_LOGW(TAG, "the proxy refuses the tunnel: %.12s", b); goto fail; }
+  /* esp_tls from its second step: the socket is there (esp_tls.c,
+   * esp_tls_low_level_conn, ESP_TLS_INIT's part done by hand) */
+  mbedtls_net_init(&t->server_fd);
+  t->is_tls = true;
+  t->sockfd = fd; fd = -1;
+  t->conn_state = ESP_TLS_CONNECTING;
+  if(esp_tls_conn_new_sync(r->host, (int)strlen(r->host), r->port, cfg, t) == 1) return t;
+fail:
+  if(fd >= 0) close(fd);
+  esp_tls_conn_destroy(t);
+  return NULL;
 }
 
 /* The exchange, when the rabbit has no key or the Terrier refused the one
@@ -202,14 +268,22 @@ static void conn_task(void *arg)
     else {
       if(r.tls) cfg.crt_bundle_attach = esp_crt_bundle_attach;
       else cfg.is_plain_tcp = true;
-      t = esp_tls_init();
-      ok = t && esp_tls_conn_new_sync(r.host, (int)strlen(r.host), r.port, &cfg, t) == 1;
+      if(settings.proxy[0]) {
+        t = via_proxy(&r, &cfg);
+        ok = t != NULL;
+        ESP_LOGI(TAG, "%s:%u through the proxy %s:%u%s", r.host, r.port, settings.proxy, settings.proxy_port, ok ? "" : ": failed");
+      } else {
+        t = esp_tls_init();
+        ok = t && esp_tls_conn_new_sync(r.host, (int)strlen(r.host), r.port, &cfg, t) == 1;
+      }
     }
     xSemaphoreTake(lock, portMAX_DELAY);
     if(r.gen != gen) { if(t) esp_tls_conn_destroy(t); if(p) psk_close(p); }
     else if(!ok) { if(t) esp_tls_conn_destroy(t); state = LINK_FAILED; ESP_LOGW(TAG, "%s:%u failed", r.host, r.port); }
     else {
       tls = t; pc = p;
+      absolute[0] = 0;
+      if(t && settings.proxy[0] && !r.tls) snprintf(absolute, sizeof(absolute), "http://%s:%u", r.host, r.port);
       if(t && esp_tls_get_conn_sockfd(t, &fd) == ESP_OK) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
       state = LINK_OPEN;
       if(pending_len && send_all(pending, pending_len)) { drop(); state = LINK_RESET; }

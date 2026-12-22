@@ -13,8 +13,8 @@
 #include "esp_netif.h"
 #include "bridge.h"
 
-struct settings settings;
-static volatile bool up;
+static volatile bool up, by_button;
+static esp_netif_t *nif;
 
 static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -33,8 +33,9 @@ void wifi_start(void)
   esp_eth_handle_t eth = NULL;
   esp_eth_mac_t *mac;
   esp_eth_phy_t *phy;
-  esp_netif_t *nif;
-  memcpy(settings.sn, sn, 6);
+  /* in the clear unless the page says otherwise: the proof's warren has
+   * no certificate */
+  settings_load(sn, false);
   esp_netif_init();
   esp_event_loop_create_default();
   nif = esp_netif_new(&ncfg);
@@ -46,6 +47,7 @@ void wifi_start(void)
     ESP_ERROR_CHECK(esp_eth_driver_install(&cfg, &eth));
   }
   esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
+  settings_static(nif);                 /* the page's fixed address, as wifi.c */
   esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip, NULL);
   esp_eth_start(eth);
 }
@@ -53,6 +55,30 @@ void wifi_start(void)
 int  wifi_state(void) { return up ? WIFI_UP : WIFI_JOINING; }
 int  wifi_rssi(void) { return 0; }
 bool wifi_setup_open(void) { return false; }
-void wifi_setup(void) {}
-void wifi_save(void) {}
+/* The PIC's 'P': there is no access point to open here, but the page's
+ * side that stands for it (portal.c, PROOF_AP_PORT) learns that the head
+ * button asked. */
+void wifi_setup(void) { by_button = true; }
+bool wifi_setup_by_button(void) { return by_button; }
 void wifi_tick(void) {}
+
+void wifi_addr(char out[16])
+{
+  esp_netif_ip_info_t ip;
+  out[0] = 0;
+  if(up && esp_netif_get_ip_info(nif, &ip) == ESP_OK) esp_ip4addr_ntoa(&ip.ip, out, 16);
+}
+
+/* No radio in QEMU: a list of the proof's own, one network of each kind
+ * the page must name, and a name the page must escape. */
+int wifi_scan(struct wifi_net *out, int max)
+{
+  static const struct wifi_net heard[] = {
+    { "Terrier", -48, SEC_WPA2_WPA3 }, { "Garenne-WPA3", -57, SEC_WPA3 }, { "Clapier", -63, SEC_WPA2 },
+    { "<b>&\"Lapin\"", -70, SEC_OPEN }, { "Vieux-WEP", -81, SEC_WEP }, { "Bureau-802.1X", -84, SEC_OTHER },
+  };
+  int n = (int)(sizeof(heard) / sizeof(heard[0]));
+  if(n > max) n = max;
+  memcpy(out, heard, (size_t)n * sizeof(heard[0]));
+  return n;
+}

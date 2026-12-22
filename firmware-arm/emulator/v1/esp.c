@@ -21,7 +21,8 @@
  * --esp-kx-at SECONDS STATE COLOURS (up to eight) says what 'S' answers
  * from then on, as the bridge's state (0 none, 1 waiting for its owner, 2
  * confirmed, 3 refused) and five colours of 0-7. --esp-old-s answers 'S'
- * as a bridge of LINK_VERSION 2 did, nine bytes.
+ * as a bridge of LINK_VERSION 2 did, nine bytes. --esp-server NAME is the
+ * server set on the bridge's page, which 'N' answers (none without it).
  *
  * --esp-tty PATH puts a real bridge on the line instead (2026-12-20): the
  * ESP32 built with BENCH (../../v1-esp32/build.sh --bench) speaks the line
@@ -55,6 +56,7 @@ static struct {
   int      live, rung;                  /* the session up (with --esp-ring-at), rings served */
   struct { double at; int state; uint8_t colors[5]; } kx[8];   /* --esp-kx-at */
   int      nkx, kx_said, old_s;
+  char     server[48];                  /* --esp-server: what 'N' answers */
   unsigned lose, corrupt, garble;       /* the Nth answer, the Nth command */
   unsigned answers, frames_in;
   int      fd, state;                   /* LINK_* of the connection */
@@ -80,7 +82,7 @@ static int  s_read(uint8_t *p, unsigned max, unsigned *n) { (void)p; (void)max; 
 static void s_none(void) {}
 static void s_tx(const uint8_t *p, unsigned n) { (void)p; (void)n; }
 static void s_log(uint8_t c) { board_uart_line(c); }
-static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL };
+static const struct link_host shadow_host = { s_wifi, s_serial, s_rssi, s_open, s_write, s_read, s_none, s_none, s_tx, s_log, NULL, NULL, NULL };
 
 static double now_s(void) { return (double)B.pic.cycles / CYCLES_HZ; }
 
@@ -200,9 +202,21 @@ static int h_key(uint8_t colors[5])
   return E.kx[at].state;
 }
 
+/* 'N': the server set on the bridge's page (--esp-server). */
+static unsigned h_server(char *name, unsigned max)
+{
+  unsigned n = (unsigned)strlen(E.server);
+  if(n > max) return 0;
+  memcpy(name, E.server, n);
+  if(n) board_log("esp: the page's server is %s", E.server);
+  return n;
+}
+
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key
+  h_wifi, h_serial, h_rssi, h_open, h_write, h_read, h_close, h_setup, h_tx, h_log, h_ring, h_key, h_server
 };
+
+void esp_server(const char *name) { snprintf(E.server, sizeof(E.server), "%s", name); }
 
 void esp_kx_at(double at, int state, const char *colors)
 {
