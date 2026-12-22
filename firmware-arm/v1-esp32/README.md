@@ -194,6 +194,18 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   on the Terrier can say how its Wi-Fi is doing, where until now only the
   bridge's own page could. An older PIC reads its twelve bytes of `S` and
   nothing changes for it.
+- **mDNS** (`main/mdns.c`, 2026-12-22). The bridge says its own name on
+  the house's network, "nabaztag-xxxx.local" (the xxxx of its access
+  point's name), as Naboot says "naboot.local": unasked when the network
+  comes up and every minute, and in answer to a question for it; so its
+  page is found without looking for an address on the router. And a server
+  named "something.local" (a Home Assistant add-on's) is found there too:
+  lwIP asks the group for a name that ends in ".local", and for no other.
+  The Terrier's name is never asked there; a ".local" server is the
+  house's, and whoever is on the house's network can answer for it, as for
+  any name the router serves (untick HTTPS for it: it has no certificate
+  of the bundle's). The adoption key's session is checked by the key
+  whatever answered.
 - **The server** set on the page is told to the PIC (`N`), which opens it
   and names it in its requests in place of its own.
 - **The server and the proxy need the head button**, as on Naboot since
