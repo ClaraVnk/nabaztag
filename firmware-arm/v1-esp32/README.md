@@ -61,7 +61,7 @@ small 3.3 V buck module fed from the 7v net, and J3 pin 1 left unconnected.
 
 - an ESP32-C3 board with 4 MB of flash, its 3V3 and GND pins and two GPIOs
   on a header (ESP32-C3 SuperMini, ESP32-C3-DevKitM-1, or the like);
-- a 470 µF electrolytic capacitor or larger, 6.3 V or more (Clara has 1000 µF 16 V: fine);
+- no capacitor so far: Lazare runs its bridge on J3 without one (2026-12-22); the bridge's start reason reaches the Terrier (`v1_bridge_boot`), and a brownout there would ask for 470 µF or more at the bridge;
 - four Dupont jumpers (female on the rabbit's side if J3 has its pins, a
   4-pin 2.54 mm header to solder if it has only holes).
 
@@ -91,7 +91,7 @@ never had a log one could read).
 | `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
 | `C` | close | |
 | `P` | open the set-up access point | |
-| `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL; empty: none set, the PIC keeps its own. The PIC asks `N` each time the bridge comes up: at its start, and again after the bridge restarted or lost its Wi-Fi |
+| `N` | the server's name set on the bridge's page (since 0.3.0) | the name, no NUL: the page's, or `terrier.cyberloutre.fr` when the owner named none (since 2026-12-22: an empty one left the PIC on its build's `p.nabaztag.com`); empty only from an older bridge, and then the PIC keeps its own. The PIC asks `N` each time the bridge comes up: at its start, and again after the bridge restarted or lost its Wi-Fi |
 
 The code of the bridge's side is `main/link.c`, with no ESP32 in it: the v1
 emulator compiles the same file (`../emulator/v1/esp.c`). The PIC's side is
@@ -391,7 +391,9 @@ the board is in the rabbit's head.
 
 ## To measure on the rabbit, before anything is soldered
 
-1. **Which end of J3 is pin 1.** On 2026-11-22, with Violet's 1.4b
+1. **Which end of J3 is pin 1.** Measured on Lazare (2026-12-22, Clara):
+   seen from the front, the numbering is reversed: it starts at 4 and goes
+   down to 1. On 2026-11-22, with Violet's 1.4b
    (`../v1-serial/README.md`), "pin 4" was high with short dips and "pin 3"
    low all the time: that is also what 3.3 V and GND look like, read from
    the other end. With a meter: pin 2 has continuity to the adapter's

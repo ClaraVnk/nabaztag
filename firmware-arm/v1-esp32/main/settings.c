@@ -27,12 +27,17 @@ void settings_load(const uint8_t sn[6], bool tls_default)
   memset(&settings, 0, sizeof(settings));
   memcpy(settings.sn, sn, 6);
   settings.tls = tls;                   /* a new bridge: nothing in NVS yet */
+  /* The Terrier unless the owner names another: an empty server left the
+   * PIC on its build's own, p.nabaztag.com, gone since 2011, and a new
+   * Reborn called it in a loop (Lazare, 2026-12-22). */
+  strlcpy(settings.server, DEFAULT_SERVER, sizeof(settings.server));
   if(nvs_open("bridge", NVS_READONLY, &h) != ESP_OK) return;
   str(h, "ssid", settings.ssid, sizeof(settings.ssid));
   str(h, "pass", settings.pass, sizeof(settings.pass));
   n = sizeof(settings.sn); nvs_get_blob(h, "sn", settings.sn, &n);
   nvs_get_u8(h, "tls", &tls); settings.tls = tls;
   str(h, "server", settings.server, sizeof(settings.server));
+  if(!settings.server[0]) strlcpy(settings.server, DEFAULT_SERVER, sizeof(settings.server));
   str(h, "ip", settings.ip, sizeof(settings.ip));
   str(h, "mask", settings.mask, sizeof(settings.mask));
   str(h, "gw", settings.gw, sizeof(settings.gw));
