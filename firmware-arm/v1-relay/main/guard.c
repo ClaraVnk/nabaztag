@@ -108,6 +108,13 @@ void guard_unbind(guard_t *g)
     g->pairing = true;
 }
 
+void guard_bind(guard_t *g, const uint8_t mac[6])
+{
+    memcpy(g->bound, mac, 6);
+    g->has_bound = true;
+    g->pairing = false;
+}
+
 void guard_setup(guard_t *g, bool on)
 {
     g->setup = on;

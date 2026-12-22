@@ -1,5 +1,10 @@
 # Setting up a Nabaztag v1 from a Raspberry Pi
 
+**With the ESP32-C3 relay (`../v1-relay`) none of this is needed**: since
+0.2.0 the relay joins the rabbit's ad hoc cell itself and writes its page
+(`sh ../v1-c3/c3.sh rabbit`). This script stays for a v1 on an open or WEP
+network of its own, without a relay.
+
 The first Nabaztag (2005) cannot be flashed by its owner: it is told where
 its network and its server are on its own setup page, which it serves on an
 **ad hoc** Wi-Fi cell that phones, tablets and Macs cannot join. A Raspberry

@@ -48,6 +48,9 @@ void guard_note_addr(guard_t *g, uint32_t addr);
 guard_join_t guard_join(guard_t *g, const uint8_t mac[6]);
 void guard_leave(guard_t *g, const uint8_t mac[6]);
 void guard_unbind(guard_t *g);   /* the button: forget, open the window */
+/* The relay set this rabbit up itself (v1setup.h): it is the one bound,
+ * whoever was before, and the window is closed. */
+void guard_bind(guard_t *g, const uint8_t mac[6]);
 
 /* The set-up cell (Clara, 2026-12-21: "le hotspot", as the Karotz and the
  * tag have): while it is up, one station at a time, never bound, which

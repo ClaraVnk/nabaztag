@@ -4,12 +4,15 @@ A v1's Wi-Fi card (Prism 2.5) knows open and WEP networks only; houses are
 WPA2/WPA3 now. The relay is an ESP32-C3 SuperMini beside the rabbit: a
 station of the house network, and a small access point of its own that the
 rabbit joins, with NAT between the two. **Nothing is flashed in the rabbit,
-no PICkit**: its Wi-Fi setup page is pointed once at the relay's cell. Works
-with Violet's 1.4b and 2.0b firmwares and with ours.
+no PICkit, no Raspberry Pi**: the relay points the rabbit's own setup page
+at its cell by itself (below, "The rabbit"). Works with Violet's 1.4b and
+2.0b firmwares and with ours.
 
-**Not run on an ESP32 yet.** The firmware builds (0 warnings), its rules are
-proven on the host (below); the radio, the NAT and the setup over USB wait
-for the boards.
+**On a real C3 since 2026-12-22** (0.1.0, Clara's): it joined the house,
+resolved the Terrier, and its set-up cell took a phone once at 8 dBm. The
+rabbit's set-up by the relay (0.2.0) is proven against Violet's firmwares
+in the emulator, not yet on a rabbit; the NAT under a rabbit's traffic
+waits for one too.
 
 ## Better than a MAC filter
 
@@ -45,29 +48,83 @@ sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
 ```
 
 `flash` writes the image `sh build.sh` leaves in out/ (a build output, not in git) if there is one, else the
-published release `v1-relay-0.1.0`, checked against its SHA-256 first. `wifi`
+published release `v1-relay-0.2.0`, checked against its SHA-256 first. `wifi`
 goes as Improv Wi-Fi, so a name or a password with spaces arrives whole
-(the plain line stops at the first space). Then `status`, `tx DBM`,
-`forget`, `host NAME` the same way. Its USB talk is tested against the
+(the plain line stops at the first space). Then `rabbit`, `status`,
+`tx DBM`, `forget`, `host NAME` the same way. `status` asked of a relay
+that has just started waits for it to join the house, and says so: opening
+the port used to restart the C3 (DTR dropped before RTS), and every
+`status` answered a relay two seconds old (2026-12-22). Its USB talk is tested against the
 relay's own parser: `sh ../v1-c3/test-usb.sh`. The same script flashes the bridge for our own firmware (`flash reborn`, ../v1-c3/c3.sh).
 
 **Or from a phone**, as the Karotz and the tag (Clara, 2026-12-21): on its
 first start, and for ten minutes after a short press on BOOT, the relay
 opens `terrier-reglage-XXXX` instead of the rabbit's cell; join it, the
-page opens by itself (network, password, server, transmit power), and once
-the house is joined the rabbit's cell comes back. On that cell a phone
+page opens by itself (network, password, server, transmit power, and the
+rabbit's set-up), and once the house is joined the rabbit's cell comes
+back. The page is dressed as the rabbits' own (`../pages/page_a.html`), in
+French or English after the phone's language; `sh test/page-shots.sh`
+photographs every state of it on the host, light and dark. On that cell a phone
 reaches the page, DHCP and DNS, nothing else, not even the Terrier
 (`guard_setup`, tested in `test/guard_test.c`); the house's side never
 sees the page. Held 3 s, BOOT still forgets the rabbit. The LED blinks
 twice a second while the set-up cell is up.
 
-The cell is `terrier-XXXX` (the relay's MAC suffix). Point the rabbit at it
-from its setup page (RUNBOOK, "Setting up a Nabaztag v1's Wi-Fi"), open
-network. The first rabbit that joins is bound.
+## The rabbit: set up by the relay
+
+A v1 is told its network on its own page, which it serves on an **ad hoc**
+cell (`nabaztagXX`, head held at power-on, belly blinking blue) that no
+phone or Mac joins. It took a Raspberry Pi and a USB dongle
+(`../v1-setup`). The relay does it itself (Clara, 2026-12-22: "le but
+c'est que les gens n'utilisent que le C3"):
+
+1. unplug the rabbit; plug it back in **with its head held down**: the
+   belly blinks blue; put the relay beside it;
+2. on the relay's page, "Régler le lapin" -- or a second short press on
+   BOOT while the set-up cell is up, or `sh ../v1-c3/c3.sh rabbit` on USB;
+3. the relay finds the cell, reads the rabbit's page, writes its server
+   (the relay's, `terrier.cyberloutre.fr:80` by default) and its network
+   (`terrier-XXXX`, open, DHCP), reads them back, then "Update and start".
+   The rabbit restarts and joins the relay's cell; it is the one bound.
+
+How: ESP-IDF has no IBSS mode, and an IBSS needs no association. The relay
+leaves the house for a minute, listens in promiscuous mode, and sends raw
+data frames with ToDS = FromDS = 0 and the cell's BSSID as address 3
+(`esp_wifi_80211_tx`, which takes non-QoS data frames from a station that
+is not connected: read in v5.4.1's `libnet80211.a`,
+`ieee80211_raw_frame_sanity_check`). Above them `main/ibss.c` has the least
+that asks a page: ARP, IPv4, one TCP connection. Its own, not a lwIP
+interface: the same bytes run on the host against the rabbit's 2005 TCP
+(the proof is of this code, not of Linux's), nothing of the house's lwIP
+sees 192.168.0.0/24 (many a house's own network), and every step counts
+what it sent, lost and repeated. `main/v1setup.c` is what is asked, in the
+order `../v1-setup/v1-setup.sh` did it by hand.
+
+**Nothing is written to what is not a Nabaztag**: the cell must be an open
+IBSS (never an access point) named `nabaztag` + the last byte of its
+sender's MAC; 192.168.0.1 must be that sender; the page must be Violet's
+("Nabaztag Manual Configuration") and show that MAC as its serial. Then
+read, write without starting ("Update"), read back, and only then "Update
+and start": a rabbit never starts on settings it did not show.
+
+Telemetry from the first version, on USB (`rabbit: ...` lines) and on the
+page: each step with its time, the channel and signal, every HTTP exchange
+(bytes, time, resends), frames sent, refused by the radio, received,
+repeated, and how it ended. While it runs the LED is lit with a short wink;
+the set-up cell may drop for a moment (the radio moves to channel 11, the
+rabbit's; a relay with no house network yet is there already).
+
+The cell is `terrier-XXXX` (the relay's MAC suffix). A rabbit set up some
+other way (the Pi, `../v1-setup`) is bound when it is the first to join.
 
 Other lines: `host NAME` (another Terrier), `tx DBM` (2-20, see Power),
-`forget`. The LED: steady, the rabbit is there; slow blink, house joined and
-no rabbit; fast blink, no house network.
+`forget`, `rabbit stop`. The LED: steady, the rabbit is there; slow blink,
+house joined and no rabbit; fast blink, no house network.
+
+**8 dBm by default** (`tx 20` for the old full power): at 20 dBm Clara's
+iPhone never associated with the set-up cell, and did at the first try at 8
+(2026-12-22). A SuperMini's antenna is badly matched; full power garbles
+its own frames. The bridge (`../v1-esp32`, the same board) does the same.
 
 ## Power
 
@@ -95,12 +152,34 @@ dimensions with calipers against the `.scad`'s first lines before printing.
 
 ## Proof
 
-`sh test/run.sh`: the rules on the host (Alpine, UBSan), 35 checks -- who
+`sh test/run.sh`: the rules on the host (Alpine, UBSan), 49 checks -- who
 joins, what is routed, what the DNS answers -- then the control: the same
-tests against a relay that routes everything must fail (11 route checks
-catch it). `build.sh` then checks in the ELF that `ip4_input` calls the
+tests against a relay that routes everything must fail (15 route checks
+catch it); then the gates of the rabbit's set-up (`test/setup_test.c`):
+what is taken for a rabbit's cell and page, and that nothing is sent to
+what is not. `build.sh` then checks in the ELF that `ip4_input` calls the
 guard (`objdump`), so the rules are on the path, not beside it.
 
-What only the boards will tell: that the Prism card joins an ESP32's cell
-(802.11b rates are on), the NAT under the rabbit's traffic, the current on
-J3, the LED and BOOT positions.
+`sh ../emulator/tools/v1-relay-setup-proof.sh` (dev VM, ~5 min): the
+set-up itself, `main/ibss.c` and `main/v1setup.c` built for the host,
+against **Violet's own firmware** in the v1 emulator (2.0b, and Lazare's
+1.4b), head held at power-on, its ad hoc cell as 802.11 frames
+(`../emulator/v1/air.c`). The relay finds the cell, reads, writes, reads
+back, starts; the rabbit restarts on `terrier-ab12`, takes an address and
+asks for the Terrier's name, after a power cut too. The same with one
+frame in five lost and one in five repeated. Controls: with ToDS set in
+the relay's frames the card drops them and the rabbit keeps its settings;
+a rabbit not in setup mode is sent nothing. (Found on the way: the
+emulator's card raised no Alloc event after a transmit, so Violet's
+firmware waited 340 ms per frame and the 1.4b's watchdog cut the page in
+the middle; fixed in `../emulator/v1/prism.c`.)
+
+What only a C3 beside a rabbit will tell: that `esp_wifi_80211_tx` puts
+these frames in the air and that the Prism card takes them (the emulator
+has no radio: no ACK, no rate, no loss but the one asked for); whether the
+card answers a station it has not seen beacon (after four ARP asks in vain
+the relay beacons as a joined station does, and the report says so); whether the
+C3 ACKs the rabbit's frames when not associated (the report counts the
+repeats it hears); that the soft-AP lets the channel move with a phone on
+it; then, as before, that the Prism card joins an ESP32's cell (802.11b
+rates are on), the NAT under the rabbit's traffic, the current on J3.

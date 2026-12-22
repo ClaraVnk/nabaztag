@@ -2,3 +2,4 @@ out/
 build/
 sdkconfig
 sdkconfig.old
+shots/

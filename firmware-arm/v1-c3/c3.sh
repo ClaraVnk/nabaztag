@@ -13,9 +13,12 @@
 #   sh firmware-arm/v1-c3/c3.sh setup                          # once
 #   sh firmware-arm/v1-c3/c3.sh flash violet|reborn            # writes the C3
 #   sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD"         # violet: the house's Wi-Fi
+#   sh firmware-arm/v1-c3/c3.sh rabbit                         # violet: the relay sets the rabbit up
 #
-# reborn takes its Wi-Fi from a phone instead: join the Nabaztag-xxxx network
-# it opens, its page asks. Then, violet: status, tx DBM, forget, host NAME.
+# Before "rabbit": unplug the rabbit, plug it back in with its head held
+# down (its belly blinks blue), the C3 beside it. reborn takes its Wi-Fi
+# from a phone instead: join the Nabaztag-xxxx network it opens, its page
+# asks. Then, violet: status, tx DBM, forget, host NAME.
 # No container, no ESP-IDF: setup puts esptool and pyserial in a Python
 # venv under ~/.cache/terrier-c3. flash writes what a local build left in
 # the mode's out/, else the published release, checked against its SHA-256
@@ -27,7 +30,7 @@ CACHE=$HOME/.cache/terrier-c3
 VENV=${TERRIER_C3_VENV:-$CACHE/venv}
 PY=$VENV/bin/python3
 RELEASES=https://github.com/ClaraVnk/nabaztag/releases/download
-RELAY_VER=0.1.0
+RELAY_VER=0.2.0
 BRIDGE_VER=0.2.0
 
 die() { echo "c3.sh: $*" >&2; exit 1; }
@@ -106,7 +109,7 @@ case "${1:-}" in
     if [ "$mode" = violet ]; then
       sleep 4                                   # esptool resets it; the relay starts
       "$PY" "$HERE/c3ctl.py" "$p" status || true
-      echo "next: sh $0 wifi \"YOUR-WIFI\" \"ITS-PASSWORD\""
+      echo "next: sh $0 wifi \"YOUR-WIFI\" \"ITS-PASSWORD\", then: sh $0 rabbit"
     else
       echo "next: on a phone, join the Wi-Fi Nabaztag-xxxx it opens; its page asks for your network"
     fi
@@ -117,11 +120,11 @@ case "${1:-}" in
     p=$(port) || exit 1
     "$PY" "$HERE/c3ctl.py" "$p" wifi "$2" "${3:-}"
     ;;
-  status|forget)
+  status|forget|rabbit)
     need_venv; p=$(port) || exit 1; "$PY" "$HERE/c3ctl.py" "$p" "$1" ;;
   tx|host)
     need_venv; [ $# -eq 2 ] || die "usage: sh $0 $1 VALUE"
     p=$(port) || exit 1; "$PY" "$HERE/c3ctl.py" "$p" "$1" "$2" ;;
   *)
-    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

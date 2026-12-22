@@ -1,0 +1,48 @@
+HTTP/1.0 200 OK
+Content-Type: text/html
+
+<html><head><title>Nabaztag Manual Configuration</title>
+<style type="text/css">
+<!--
+a:link, a:visited, a:active{
+	font-family:Verdana, Arial, Helvetica, sans-serif; 
+	color:#ffd0d0;
+	text-decoration : underline;
+}
+BODY, TD, P, INPUT  {
+	font-family : Verdana, Arial, Geneva, Sans-Serif;
+	font-size : 12px;
+}
+--></style>
+</head><body bgcolor=CC3366 text=FFFFFF><H2>Nabaztag Manual Configuration 2.0b</H2>
+<form method=GET name=form action="b.htm"><table border=0 cellpadding=2>
+<tr><td colspan=2>You are now connected to your Nabaztag.<br>Enter the information needed and click on Update and Start : your Nabaztag will restart with the new settings. <br><br>Vous êtes maintenant connecté à votre Nabaztag.<br> Une fois les informations entrées cliquez sur "Mettre à jour et Démarrer" et votre Nabaztag se connectera avec les nouveaux paramètres.<br><br></td></tr>
+<tr><td colspan=2><H3>General Info / Informations générales</H3></td></tr>
+<tr><td>Serial number / Num&eacute;ro de s&eacute;rie : </td><td>0019DB00BEEF</td></tr>
+<tr><td>Violet Platform / Plateforme Violet : </td><td>p.nabaztag.com:80</td></tr>
+<tr><td>Serial extension / Extension du num&eacute;ro de s&eacute;rie : </td><td>000000000000</td></tr>
+<tr><td colspan=2>&nbsp;</td></tr>
+<tr><td colspan=2><H3>Wifi parameters / Votre réseau wifi</H3></td></tr>
+<tr><td>SSID / Nom de votre r&eacute;seau sans fil : </td><td><input type=text name=k value=""><a href="d.htm"><br>Scan Wifi networks / Afficher la liste des réseaux sans fil</a></td></tr>
+<tr><td>WEP encryption ? / Réseau sécurisé en WEP ? : </td><td><select name=m ><option value=1>Yes / Oui</option><option value=2 selected>No / Non</option></select></td></tr>
+<tr><td>WEP key / Clef réseau WEP : </td><td><input type=text name=n value=""></td></tr>
+<tr><td colspan=2><i>Key syntax is hexadecimal (10 or 26 chars) or ascii (5 or 13 chars)<br>La clef Wep est une suite de caractères hexadécimaux (10 ou 26 caractères) ou de lettres (5 ou 13 lettres)</i></td></tr>
+<tr><td>Authentication / Authentification : </td><td><select name=l><option value=0 selected>OpenSystem / Ouvert</option><option value=1>SharedKey / Partagé</option></select></td></tr>
+<tr><td colspan=2>&nbsp;</td></tr>
+<tr><td colspan=2><input type=submit value="Update / Mettre à jour" name=y>&nbsp;&nbsp;<input type=submit value="Update and start / Mettre à jour et Démarrer" name=z></td></tr>
+<tr><td colspan=2>&nbsp;</td></tr>
+<tr><td colspan=2><H3>Internet connection / Etat de votre connexion</H3></td></tr>
+<tr><td>DHCP enabled ? / Vous utilisez un serveur DHCP ? : </td><td><select name=f ><option value=1 selected>Yes / Oui</option><option value=2>No / Non</option></select></td></tr>
+<tr><td colspan=2><i>If no, you must fill out the form below.<br>A compléter uniquement si vous n'êtes pas en DHCP :</i></td></tr>
+<tr><td>Local IP / Adresse IP : </td><td><input type=text name=g value=""></td></tr>
+<tr><td>Local mask / Masque de sous-réseau : </td><td><input type=text name=h value=""></td></tr>
+<tr><td>Local gateway / Passerelle par défaut : </td><td><input type=text name=i value=""></td></tr>
+<tr><td>Dns server / Serveur de DNS : </td><td><input type=text name=j value=""></td></tr>
+<tr><td colspan=2>&nbsp;</td></tr>
+<tr><td colspan=2><H3>Proxy server / Serveur Proxy</H3></td></tr>
+<tr><td>Http proxy enabled ? / Serveur proxy ? : </td><td><select name=c ><option value=1>Yes / Oui</option><option value=2 selected>No / Non</option></select></td></tr>
+<tr><td>Proxy IP / Adresse IP du proxy : </td><td><input type=text name=d value=""></td></tr>
+<tr><td>Proxy port / Port du proxy : </td><td><input type=text name=e value=""></td></tr>
+<tr><td colspan=2>&nbsp;</td></tr>
+<tr><td colspan=2><input type=submit value="Update / Mettre à jour" name=y>&nbsp;&nbsp;<input type=submit value="Update and start / Mettre à jour et Démarrer" name=z></td></tr>
+</table></form></body></html>

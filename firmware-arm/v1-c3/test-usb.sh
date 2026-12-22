@@ -14,10 +14,18 @@ gcc -std=gnu11 -Wall -O1 -o /tmp/fake fake_relay_usb.c
 fail=0
 out=$(python3 c3ctl.py $P wifi "Box de Clara" "mot de passe é") || fail=1
 echo "$out"
-echo "$out" | grep -q "house Box de Clara (up), pass-len 15" || { echo "FAIL: name or password not whole"; fail=1; }
+echo "$out" | grep -q "house Box de Clara (up).*pass-len 15" || { echo "FAIL: name or password not whole"; fail=1; }
 out=$(python3 c3ctl.py $P wifi "Box" "wrong") && { echo "FAIL: a refused join returned 0"; fail=1; }
 echo "$out" | grep -q "could not join" || { echo "FAIL: no reason given"; fail=1; }
-python3 c3ctl.py $P status | grep -q "^relay 0.1.0" || { echo "FAIL: status"; fail=1; }
+python3 c3ctl.py $P status | grep -q "^relay 0.2.0" || { echo "FAIL: status"; fail=1; }
+out=$(python3 c3ctl.py $P rabbit) || { echo "FAIL: rabbit did not end done"; fail=1; }
+echo "$out"
+[ "$(echo "$out" | grep -c "^rabbit")" = 4 ] || { echo "FAIL: the rabbit telemetry is not whole, or has the log noise in it"; fail=1; }
+echo "== a relay that has just started: status waits for the house, and says so"
+/tmp/fake 5 > /tmp/pty2 & sleep 0.5; P2=$(cat /tmp/pty2)
+out=$(python3 c3ctl.py $P2 wifi "Box" "ok"); echo "$out"
+echo "$out" | grep -q "still joining the house: waiting" || { echo "FAIL: no word of the wait"; fail=1; }
+echo "$out" | tail -1 | grep -q "house Box (up).*(1 address)" || { echo "FAIL: status answered the young relay (down)"; fail=1; }
 echo "== control: the plain line would have cut the name"
 printf "wifi Box de Clara x\n" | awk "{print \"sscanf %64s gives: \" \$2}"
 [ $fail = 0 ] && echo PASS || { echo FAILED; exit 1; }'

@@ -1,0 +1,25 @@
+HTTP/1.0 200 OK
+Content-Type: text/html
+
+<html><head><title>Nabaztag Manual Configuration</title></head><body bgcolor=CC3366 text=FFFFFF><H2>Nabaztag Manual Configuration 1.4b</H2><form method=GET action="b.htm"><table width=600>
+<tr><td align=right>Serial : </td><td>0019DB00BEEF<input type=hidden name=r value=1></td></tr>
+<tr><td colspan=2 align=right>&nbsp;</td></tr>
+<tr><td align=right>SSID : </td><td><input type=text name=k value=""><a href="d.htm">Scan Wifi networks</a></td></tr>
+<tr><td align=right>Authentication : </td><td><select name=l><option value=0 selected>OpenSystem</option><option value=1>SharedKey</option></select></td></tr>
+<tr><td align=right>Wep enabled : </td><td><input type=checkbox name=m></td></tr>
+<tr><td align=right>Key : </td><td><input type=text name=n value=""></td></tr>
+<tr><td colspan=2 align=right>Key syntax is hexadecimal (10 or 26 chars) or ascii (5 or 13 chars)</td></tr>
+<tr><td colspan=2 align=right>&nbsp;</td></tr>
+<tr><td align=right>Dhcp enabled : </td><td><input type=checkbox name=f checked></td></tr>
+<tr><td align=right>Local IP : </td><td><input type=text name=g value=""></td></tr>
+<tr><td align=right>Local mask : </td><td><input type=text name=h value=""></td></tr>
+<tr><td align=right>Local gateway : </td><td><input type=text name=i value=""></td></tr>
+<tr><td align=right>Dns server : </td><td><input type=text name=j value=""></td></tr>
+<tr><td colspan=2 align=right>&nbsp;</td></tr>
+<tr><td align=right>Http proxy enabled : </td><td><input type=checkbox name=c></td></tr>
+<tr><td align=right>Proxy IP : </td><td><input type=text name=d value=""></td></tr>
+<tr><td align=right>Proxy port : </td><td><input type=text name=e value=""></td></tr>
+<tr><td colspan=2 align=right>&nbsp;</td></tr>
+<tr><td align=right>Server name : </td><td>p.nabaztag.com:80</td></tr>
+<tr><td colspan=2 align=right><input type=submit value="Update" name=y><input type=submit value="Update and start" name=z></td></tr>
+</table></form></body></html>

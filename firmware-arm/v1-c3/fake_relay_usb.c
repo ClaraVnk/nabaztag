@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <time.h>
 static int fd;
 static char s_ssid[33], s_pass[65];
 static void improv_send(uint8_t type, const uint8_t *d, uint8_t n){
@@ -22,10 +23,19 @@ static void improv_rpc(const uint8_t *d, uint8_t n){
     improv_state(3);
     if(strcmp(s_pass,"wrong")){improv_state(4);}else{improv_error(3);improv_state(2);}
   } else improv_error(2);}
+/* JOIN_AT (argv[1], seconds): the house is "down" until then, as on a relay
+ * that has just started. */
+static time_t t0; static int join_at;
 static void line(char*l){
-  if(!strncmp(l,"status",6)){dprintf(fd,"relay 0.1.0: cell terrier-beef, house %s (up), pass-len %zu\n",s_ssid[0]?s_ssid:"-",strlen(s_pass));}
-  else if(l[0]) dprintf(fd,"wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | forget | status\n");}
-int main(void){
+  long up=(long)(time(NULL)-t0);
+  if(!strncmp(l,"status",6)){dprintf(fd,"relay 0.2.0: cell terrier-beef, house %s (%s), Terrier terrier.example.com (%d address), "
+    "rabbit none, 8 dBm, 0 packets refused, 0 joins refused, up %ld s, pass-len %zu\n",s_ssid[0]?s_ssid:"-",up>=join_at?"up":"down",up>=join_at,up,strlen(s_pass));}
+  else if(!strncmp(l,"rabbit",6)){dprintf(fd,"rabbit set-up: started (its head held at power-on, belly blinking blue)\n"
+    "rabbit: +0 ms  start: looking for a rabbit in setup mode (belly blinking blue), 120 s\nI (123) wifi: noise\n"
+    "rabbit: +1620 ms  find: cell nabaztagEF on channel 11, rabbit ..beef, -41 dBm, after 1 round\nrabbit set-up: done\n");}
+  else if(l[0]) dprintf(fd,"wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status\n");}
+int main(int argc,char**argv){
+  t0=time(NULL); join_at=argc>1?atoi(argv[1]):0;
   fd=posix_openpt(O_RDWR|O_NOCTTY); grantpt(fd); unlockpt(fd);
   printf("%s\n",ptsname(fd)); fflush(stdout);
   uint8_t buf[300]; size_t have=0;

@@ -16,6 +16,13 @@
  * and for ten minutes after a short press on BOOT, never otherwise; its
  * page sets the house network, and nothing on it reaches further than the
  * relay (guard_setup).
+ *
+ * And the relay sets the rabbit up itself (Clara, 2026-12-22: "le but
+ * c'est que les gens n'utilisent que le C3"): the rabbit's own setup page
+ * lives on an ad hoc cell that no phone or Mac joins, so the relay talks
+ * to it by hand (ibss.c) and writes it this cell and this server
+ * (v1setup.c), from the page's button, a second press on BOOT, or the
+ * "rabbit" line on USB.
  */
 #include <ctype.h>
 #include <stdint.h>
@@ -34,6 +41,7 @@
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/ringbuf.h"
 #include "freertos/task.h"
 #include "lwip/netdb.h"
 #include "lwip/netif.h"
@@ -44,13 +52,16 @@
 
 #include "dnsmsg.h"
 #include "guard.h"
+#include "page.h"
 #include "relay_hooks.h"
+#include "v1setup.h"
 
 #define TAG "relay"
-#define RELAY_VERSION "0.1.0"
+#define RELAY_VERSION "0.2.0"
 #define DEFAULT_HOST "terrier.cyberloutre.fr"
 #define LED_GPIO  8         /* the SuperMini's blue LED, lit low */
-#define BOOT_GPIO 9         /* its BOOT button: held 3 s, the rabbit is forgotten */
+#define BOOT_GPIO 9         /* its BOOT button: a press, the set-up cell; another, the
+                             * rabbit is set up; held 3 s, the rabbit is forgotten */
 #define PAIR_WINDOW_MS (10 * 60 * 1000)
 #define SETUP_WINDOW_MS (10 * 60 * 1000)
 
@@ -60,12 +71,22 @@ static esp_netif_t *s_ap, *s_sta;
 static struct netif *s_ap_lwip;
 static char s_ssid[33], s_pass[65], s_host[GUARD_NAME_LEN] = DEFAULT_HOST, s_cell[33];
 static volatile bool s_sta_up;
-static int8_t s_tx_dbm = 20;           /* "tx N": lower when fed by the rabbit (README) */
+/* 8 dBm unless told otherwise ("tx N", the page). At 20 a SuperMini's
+ * badly matched antenna garbles its own frames: Clara's iPhone never
+ * associated with the set-up cell (no AP_STACONNECTED at all), and did at
+ * the first try after "tx 8" (2026-12-22). The rabbit sits beside it. */
+#define TX_DBM_DEFAULT 8
+static int8_t s_tx_dbm = TX_DBM_DEFAULT;
 static TickType_t s_pair_until;
 static volatile bool s_setup;          /* the set-up cell is up instead of the rabbit's */
 static TickType_t s_setup_until;       /* 0: until a house network is set (first start) */
 static char s_setup_cell[33];
 static uint32_t s_ap_ip;
+/* The rabbit's set-up: 0 never run, 1 running, 2 ended (s_rabbit_rep). */
+static volatile int s_rabbit_run;
+static volatile bool s_rabbit_stop;
+static v1setup_report_t s_rabbit_rep;
+static char s_rabbit_log[3072];
 
 /* --- the rules, under the lock (the hook runs in lwIP's thread) ----------- */
 
@@ -136,7 +157,7 @@ static void save_bound(void)
 
 static void connect_house(void)
 {
-    if (!s_ssid[0])
+    if (!s_ssid[0] || s_rabbit_run == 1)        /* the radio is the rabbit's for now */
         return;
     wifi_config_t c = { 0 };
     strncpy((char *)c.sta.ssid, s_ssid, sizeof c.sta.ssid);
@@ -156,7 +177,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         s_sta_up = false;
         vTaskDelay(pdMS_TO_TICKS(2000));
-        connect_house();
+        if (s_rabbit_run != 1)                  /* the radio is the rabbit's for now */
+            connect_house();
     } else if (id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t *e = data;
         guard_join_t j;
@@ -213,6 +235,10 @@ static void start_wifi(void)
     ap.ap.authmode = WIFI_AUTH_OPEN;
     ap.ap.max_connection = 1;
     ap.ap.beacon_interval = 100;
+    /* Channel 11 while no house network moves it: where Violet's firmware
+     * puts its setup cell, so setting a rabbit up from a new relay's page
+     * moves nothing under the phone. */
+    ap.ap.channel = 11;
     esp_wifi_set_config(WIFI_IF_AP, &ap);
     esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
 
@@ -342,41 +368,67 @@ static bool from_setup(httpd_req_t *req)
     return a.sin6_addr.un.u32_addr[3] == s_ap_ip;
 }
 
-static void html(httpd_req_t *req, const char *v)
+static void to_browser(void *ctx, const char *text)
 {
-    for (; *v; v++) {
-        if (*v == '<') httpd_resp_sendstr_chunk(req, "&lt;");
-        else if (*v == '&') httpd_resp_sendstr_chunk(req, "&amp;");
-        else if (*v == '"') httpd_resp_sendstr_chunk(req, "&quot;");
-        else { char c[2] = { *v, 0 }; httpd_resp_sendstr_chunk(req, c); }
-    }
+    if (*text)
+        httpd_resp_sendstr_chunk(ctx, text);
+}
+
+/* French unless the browser asks for something else first. */
+static bool french(httpd_req_t *req)
+{
+    char l[8] = "fr";
+    httpd_req_get_hdr_value_str(req, "Accept-Language", l, sizeof l);
+    return !strncasecmp(l, "fr", 2);
+}
+
+static void view(page_view_t *v)
+{
+    memset(v, 0, sizeof *v);
+    v->version = RELAY_VERSION;
+    v->cell = s_cell;
+    v->ssid = s_ssid;
+    v->host = s_host;
+    v->house_up = s_sta_up;
+    v->tx_dbm = s_tx_dbm;
+    taskENTER_CRITICAL(&s_mux);
+    v->addrs = s_guard.n_addrs;
+    v->bound = s_guard.has_bound;
+    v->here = s_guard.has_bound && s_guard.stations && !s_guard.setup;
+    memcpy(v->rabbit, s_guard.bound, 6);
+    taskEXIT_CRITICAL(&s_mux);
+    v->run = s_rabbit_run;
+    v->end = s_rabbit_rep.end;
+    v->log = s_rabbit_log;
 }
 
 static esp_err_t page(httpd_req_t *req)
 {
-    char b[200];
+    page_view_t v;
     if (!from_setup(req))
         return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
+    view(&v);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_sendstr_chunk(req, "<!doctype html><meta name=viewport content='width=device-width'><title>Relais Nabaztag</title>"
-        "<style>body{font:16px sans-serif;max-width:34em;margin:1em auto;padding:0 1em}input{font:inherit;width:100%;margin:.2em 0 .8em}</style>"
-        "<h1>Relais Wi-Fi du Nabaztag v1</h1>");
-    snprintf(b, sizeof b, "<p>Version " RELAY_VERSION ". Réseau de la maison : %s. Lapin : %s.</p>",
-             s_sta_up ? "connecté" : (s_ssid[0] ? "pas joint" : "pas encore réglé"),
-             s_guard.has_bound ? "associé" : "pas encore venu");
-    httpd_resp_sendstr_chunk(req, b);
-    httpd_resp_sendstr_chunk(req, "<form method=post action=/wifi>Nom du réseau de la maison<input name=ssid maxlength=32 value=\"");
-    html(req, s_ssid);
-    httpd_resp_sendstr_chunk(req, "\">Mot de passe (vide : inchangé)<input name=pass type=password maxlength=64>"
-        "Serveur (vide : inchangé)<input name=host maxlength=63 placeholder=\"");
-    html(req, s_host);
-    snprintf(b, sizeof b, "\">Puissance d'émission, 2 à 20 dBm<input name=tx type=number min=2 max=20 value=%d>"
-             "<p><button>Enregistrer</button></form>", s_tx_dbm);
-    httpd_resp_sendstr_chunk(req, b);
-    httpd_resp_sendstr_chunk(req, "<p>Ensuite, le relais rejoint la maison et ce réseau de réglage disparaît. "
-        "Le lapin se règle sur le réseau ouvert « ");
-    html(req, s_cell);
-    httpd_resp_sendstr_chunk(req, " ».</p>");
+    page_main(to_browser, req, french(req), &v);
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+static esp_err_t state(httpd_req_t *req)
+{
+    page_view_t v;
+    if (!from_setup(req))
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
+    view(&v);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    page_state(to_browser, req, french(req), &v);
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+static esp_err_t note(httpd_req_t *req, int what)
+{
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    page_note(to_browser, req, french(req), what);
     return httpd_resp_sendstr_chunk(req, NULL);
 }
 
@@ -407,6 +459,7 @@ static bool field(const char *body, const char *name, char *out, size_t max)
 
 static void set_wifi(const char *ssid, const char *pass);
 static bool wait_house(int seconds);
+static bool rabbit_start(void);
 
 static void after_setup(void *arg)
 {
@@ -414,7 +467,7 @@ static void after_setup(void *arg)
     vTaskDelay(pdMS_TO_TICKS(1500));            /* the answer reaches the phone first */
     if (restart)
         esp_restart();                          /* a new Terrier: resolved afresh */
-    if (wait_house(30))
+    if (wait_house(30) && s_rabbit_run != 1)
         setup_cell(false, 0);                   /* joined: the rabbit's cell is back */
     vTaskDelete(NULL);
 }
@@ -449,20 +502,22 @@ static esp_err_t post_wifi(httpd_req_t *req)
         snprintf(s_host, sizeof s_host, "%s", host);
         save_str("host", s_host);
     }
-    httpd_resp_set_type(req, "text/plain; charset=utf-8");
-    if (new_host) {
-        httpd_resp_sendstr(req, "Enregistré. Le relais redémarre.");
-    } else if (ssid[0]) {
-        httpd_resp_sendstr(req, "Enregistré. Le relais rejoint la maison ; ce réseau de réglage disparaît quand c'est fait.");
-    } else {
-        return httpd_resp_sendstr(req, "Enregistré.");
-    }
+    if (!new_host && !ssid[0])
+        return note(req, PAGE_SAVED);
+    note(req, new_host ? PAGE_SAVED_RESTART : PAGE_SAVED_JOINING);
     if (ssid[0] && !pass[0] && !strcmp(ssid, s_ssid))
         snprintf(pass, sizeof pass, "%s", s_pass);   /* same network, password unchanged */
     if (ssid[0])
         set_wifi(ssid, pass);
     xTaskCreate(after_setup, "after", 3072, (void *)(intptr_t)new_host, 4, NULL);
     return ESP_OK;
+}
+
+static esp_err_t post_rabbit(httpd_req_t *req)
+{
+    if (!from_setup(req))
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
+    return note(req, rabbit_start() ? PAGE_RABBIT_STARTED : PAGE_RABBIT_BUSY);
 }
 
 /* Anything else a phone asks for when it joins ("is this the internet?"):
@@ -483,13 +538,218 @@ static void page_start(void)
     httpd_handle_t srv;
     static const httpd_uri_t get = { .uri = "/", .method = HTTP_GET, .handler = page };
     static const httpd_uri_t wifi = { .uri = "/wifi", .method = HTTP_POST, .handler = post_wifi };
+    static const httpd_uri_t st = { .uri = "/state", .method = HTTP_GET, .handler = state };
+    static const httpd_uri_t rabbit = { .uri = "/rabbit", .method = HTTP_POST, .handler = post_rabbit };
     cfg.stack_size = 6144;
     cfg.lru_purge_enable = true;
     if (httpd_start(&srv, &cfg) != ESP_OK)
         return;
     httpd_register_uri_handler(srv, &get);
     httpd_register_uri_handler(srv, &wifi);
+    httpd_register_uri_handler(srv, &st);
+    httpd_register_uri_handler(srv, &rabbit);
     httpd_register_err_handler(srv, HTTPD_404_NOT_FOUND, elsewhere);
+}
+
+/* --- the rabbit set up by the relay (v1setup.h) --------------------------- */
+
+static RingbufHandle_t s_air;
+static volatile bool s_air_on;
+static uint8_t s_sta_mac[6];
+static int s_tx_errors;
+
+static void rabbit_note(void *ctx, const char *l)
+{
+    size_t have = strlen(s_rabbit_log), n = strlen(l);
+    (void)ctx;
+    printf("rabbit: %s\n", l);
+    if (have + n + 2 < sizeof s_rabbit_log) {
+        memcpy(s_rabbit_log + have, l, n);
+        s_rabbit_log[have + n] = '\n';
+        s_rabbit_log[have + n + 1] = 0;
+    }
+}
+
+/* Promiscuous mode's callback, in the Wi-Fi task: what an ad hoc station
+ * would hear, queued for the set-up's task. Beacons and probe responses
+ * of ad hoc cells only (the house's access points' are not for it), and
+ * plain data frames between stations, for this one or for all. */
+static void air_cb(void *buf, wifi_promiscuous_pkt_type_t type)
+{
+    const wifi_promiscuous_pkt_t *p = buf;
+    const uint8_t *f = p->payload;
+    size_t n = p->rx_ctrl.sig_len;
+    void *item;
+    if (!s_air_on || n < 24 + 4)
+        return;
+    n -= 4;                                     /* the FCS */
+    if (n > IBSS_FRAME_MAX)
+        return;
+    if (type == WIFI_PKT_MGMT) {
+        if ((f[0] != 0x80 && f[0] != 0x50) || n < 36 || (f[34] & 3) != 2)
+            return;
+    } else if (type == WIFI_PKT_DATA) {
+        if (f[0] != 0x08 || (f[1] & 3) || (memcmp(f + 4, s_sta_mac, 6) && !(f[4] & 1)))
+            return;
+    } else {
+        return;
+    }
+    if (xRingbufferSendAcquire(s_air, &item, n + 1, 0) != pdTRUE)
+        return;                                 /* full: lost, as on the air */
+    *(int8_t *)item = (int8_t)p->rx_ctrl.rssi;
+    memcpy((uint8_t *)item + 1, f, n);
+    xRingbufferSendComplete(s_air, item);
+}
+
+static uint32_t air_now(void *ctx)
+{
+    (void)ctx;
+    return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
+
+static bool air_tx(void *ctx, const uint8_t *f, size_t n)
+{
+    /* From the station interface, its own MAC as the sender, the driver's
+     * sequence numbers: the radio waits for the rabbit's ACK and repeats. */
+    esp_err_t e = esp_wifi_80211_tx(WIFI_IF_STA, f, (int)n, true);
+    (void)ctx;
+    if (e != ESP_OK && s_tx_errors++ < 3) {
+        char l[64];
+        snprintf(l, sizeof l, "radio: esp_wifi_80211_tx refused a frame of %u bytes: 0x%x", (unsigned)n, e);
+        rabbit_note(NULL, l);
+    }
+    return e == ESP_OK;
+}
+
+static size_t air_rx(void *ctx, uint8_t *f, size_t max, uint32_t ms, int8_t *rssi)
+{
+    size_t n = 0;
+    TickType_t t = pdMS_TO_TICKS(ms);
+    (void)ctx;
+    uint8_t *item = xRingbufferReceive(s_air, &n, t ? t : 1);
+    if (!item)
+        return 0;
+    if (n < 2 || n - 1 > max) {
+        vRingbufferReturnItem(s_air, item);
+        return 0;
+    }
+    *rssi = (int8_t)item[0];
+    memcpy(f, item + 1, n - 1);
+    vRingbufferReturnItem(s_air, item);
+    return n - 1;
+}
+
+static bool air_channel(void *ctx, int ch)
+{
+    size_t n;
+    void *item;
+    (void)ctx;
+    if (esp_wifi_set_channel((uint8_t)ch, WIFI_SECOND_CHAN_NONE) != ESP_OK)
+        return false;
+    while ((item = xRingbufferReceive(s_air, &n, 0)) != NULL)
+        vRingbufferReturnItem(s_air, item);     /* what was heard on the old one */
+    return true;
+}
+
+static bool air_stopped(void *ctx)
+{
+    (void)ctx;
+    return s_rabbit_stop;
+}
+
+static void rabbit_task(void *arg)
+{
+    static const ibss_port_t port = { NULL, air_now, air_tx, air_rx, air_channel, rabbit_note, air_stopped };
+    static v1setup_report_t r;
+    v1setup_ask_t ask = { .port = 80, .find_ms = 120000 };
+    wifi_promiscuous_filter_t filter = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
+    wifi_second_chan_t second;
+    uint8_t primary = 0;
+    char l[200];
+    (void)arg;
+    snprintf(ask.cell, sizeof ask.cell, "%s", s_cell);
+    snprintf(ask.host, sizeof ask.host, "%s", s_host);
+    esp_wifi_get_mac(WIFI_IF_STA, s_sta_mac);
+    vTaskDelay(pdMS_TO_TICKS(1500));            /* the page's answer reaches the phone first */
+
+    /* The radio is the rabbit's until this ends: the house is left, and
+     * whoever is on the cell too if the cell has to move to channel 11. */
+    s_sta_up = false;
+    esp_wifi_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_wifi_get_channel(&primary, &second);
+    if (primary != 11)
+        esp_wifi_deauth_sta(0);
+    s_tx_errors = 0;
+    s_air = xRingbufferCreate(16384, RINGBUF_TYPE_NOSPLIT);
+    if (!s_air) {
+        rabbit_note(NULL, "no memory for the frames");
+        r.end = V1SETUP_STOPPED;
+        goto over;
+    }
+    esp_wifi_set_promiscuous_filter(&filter);
+    esp_wifi_set_promiscuous_rx_cb(air_cb);
+    s_air_on = true;
+    esp_wifi_set_promiscuous(true);
+    snprintf(l, sizeof l, "relay " RELAY_VERSION ", %d dBm, was on channel %u; the rabbit gets \"%s\" and %s:80",
+             s_tx_dbm, primary, ask.cell, ask.host);
+    rabbit_note(NULL, l);
+
+    v1setup_run(&port, s_sta_mac, &ask, &r);
+
+    s_air_on = false;
+    esp_wifi_set_promiscuous(false);
+    vTaskDelay(pdMS_TO_TICKS(100));             /* a callback still in the Wi-Fi task */
+    vRingbufferDelete(s_air);
+    s_air = NULL;
+over:
+    if (r.end == V1SETUP_DONE) {                /* this rabbit and no other, from now on */
+        taskENTER_CRITICAL(&s_mux);
+        guard_bind(&s_guard, r.rabbit);
+        taskEXIT_CRITICAL(&s_mux);
+        save_bound();
+    }
+    s_rabbit_rep = r;
+    s_rabbit_run = 2;
+    if (s_setup && s_ssid[0]) {
+        if (r.end == V1SETUP_DONE)
+            setup_cell(false, 0);               /* the rabbit's cell, for it to join */
+        else
+            s_setup_until = xTaskGetTickCount() + pdMS_TO_TICKS(SETUP_WINDOW_MS);   /* time to read why */
+    }
+    connect_house();
+    if (r.end == V1SETUP_DONE && !s_ssid[0]) {
+        rabbit_note(NULL, "the rabbit waits for the relay's cell: set the house network, the cell opens when it is joined");
+    } else if (r.end == V1SETUP_DONE) {
+        TickType_t t0 = xTaskGetTickCount();
+        bool here = false;
+        while (!here && xTaskGetTickCount() - t0 < pdMS_TO_TICKS(120000)) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            taskENTER_CRITICAL(&s_mux);
+            here = s_guard.stations && !s_guard.setup && !memcmp(s_guard.present, r.rabbit, 6);
+            taskEXIT_CRITICAL(&s_mux);
+        }
+        snprintf(l, sizeof l, here ? "the rabbit joined %s %lu s after its restart" : "the rabbit has not joined %s in %lu s",
+                 s_cell, (unsigned long)((xTaskGetTickCount() - t0) * portTICK_PERIOD_MS / 1000));
+        rabbit_note(NULL, l);
+    }
+    printf("rabbit set-up: %s\n", v1setup_end_name(r.end));
+    vTaskDelete(NULL);
+}
+
+/* False when one is already running. */
+static bool rabbit_start(void)
+{
+    if (s_rabbit_run == 1)
+        return false;
+    s_rabbit_log[0] = 0;
+    s_rabbit_stop = false;
+    s_rabbit_run = 1;
+    if (xTaskCreate(rabbit_task, "rabbit", 8192, NULL, 4, NULL) != pdPASS) {
+        s_rabbit_run = 0;
+        return false;
+    }
+    return true;
 }
 
 /* --- setup over USB: Improv Wi-Fi, and plain lines ------------------------ */
@@ -593,10 +853,10 @@ static void status_line(void)
     int addrs = s_guard.n_addrs, here = s_guard.stations;
     taskEXIT_CRITICAL(&s_mux);
     printf("relay %s: cell %s, house %s (%s), Terrier %s (%d address%s), rabbit %s%s, "
-           "%d dBm, %lu packets refused, %lu joins refused\n", RELAY_VERSION, s_cell,
+           "%d dBm, %lu packets refused, %lu joins refused, up %lu s\n", RELAY_VERSION, s_cell,
            s_ssid[0] ? s_ssid : "-", s_sta_up ? "up" : "down", s_host, addrs,
            addrs == 1 ? "" : "es", m, here ? " (here)" : "", s_tx_dbm, (unsigned long)dropped,
-           (unsigned long)refused);
+           (unsigned long)refused, (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS / 1000));
 }
 
 static void forget(void)
@@ -636,12 +896,19 @@ static void line(char *l)
             nvs_close(h);
         }
         printf("transmit power %d dBm\n", tx);
+    } else if (!strncmp(l, "rabbit stop", 11)) {
+        s_rabbit_stop = true;
+    } else if (!strncmp(l, "rabbit", 6)) {
+        /* Its telemetry follows on this line, "rabbit: ...", and ends with
+         * "rabbit set-up: <how it ended>". */
+        printf(rabbit_start() ? "rabbit set-up: started (its head held at power-on, belly blinking blue)\n"
+                              : "rabbit set-up: already running\n");
     } else if (!strncmp(l, "forget", 6)) {
         forget();
     } else if (!strncmp(l, "status", 6)) {
         status_line();
     } else if (l[0]) {
-        printf("wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | forget | status\n");
+        printf("wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status\n");
     }
 }
 
@@ -717,16 +984,26 @@ static void panel_task(void *arg)
         /* Set-up cell: two quick blinks a second. */
         if (s_setup)
             on = (t % 10) == 0 || (t % 10) == 2;
+        /* Setting the rabbit up: lit, with a short wink. */
+        if (s_rabbit_run == 1)
+            on = (t % 10) < 8;
         bool down = gpio_get_level(BOOT_GPIO) == 0;
-        if (!down && held >= 1 && held < 15)     /* a short press, released: the set-up cell */
-            setup_cell(true, SETUP_WINDOW_MS);
+        if (!down && held >= 1 && held < 15) {   /* a short press, released */
+            if (s_setup)
+                rabbit_start();                  /* the set-up cell is up: the rabbit's turn */
+            else
+                setup_cell(true, SETUP_WINDOW_MS);
+        }
         held = down ? held + 1 : 0;
         if (held == 30)                          /* held 3 s: the rabbit is forgotten */
             forget();
-        if (s_setup && s_setup_until && xTaskGetTickCount() > s_setup_until)
+        if (s_rabbit_run == 1) {
+            /* the cell stays as it is while the rabbit is being set up */
+        } else if (s_setup && s_setup_until && xTaskGetTickCount() > s_setup_until) {
             setup_cell(false, 0);                /* ten minutes, unused or done */
-        if (s_setup && !s_setup_until && s_sta_up)
+        } else if (s_setup && !s_setup_until && s_sta_up) {
             setup_cell(false, 0);                /* first start, set over USB meanwhile */
+        }
         gpio_set_level(LED_GPIO, on ? 0 : 1);
         t++;
         vTaskDelay(pdMS_TO_TICKS(100));

@@ -4,13 +4,23 @@
     c3ctl.py PORT wifi SSID [PASSWORD]   Improv Wi-Fi: spaces and any byte
                                             in the SSID or the password pass
     c3ctl.py PORT status|forget
+    c3ctl.py PORT rabbit                 the relay sets the rabbit up; its
+                                            telemetry until it ends
     c3ctl.py PORT tx DBM | host NAME
 
 The Wi-Fi goes as an Improv RPC rather than the plain "wifi" line, whose
 sscanf stops at the first space: a house network called "Box de Clara"
-would arrive as "Box". The port is opened with DTR and RTS low: on the C3's
-USB-Serial-JTAG, toggling them resets the chip (that is how esptool gets in).
+would arrive as "Box".
+
+The port's lines: on the C3's USB-Serial-JTAG, RTS high with DTR low is the
+reset (that is how esptool gets in). A port opens with both high, and
+dropping DTR first went through exactly that state: every command restarted
+the relay, and "status" answered a relay two seconds old, "house (down)",
+"0 addresses" (Clara's Mac, 2026-12-22). RTS is dropped first now. And
+"status" waits for a relay that has just started, whatever started it,
+and says so.
 """
+import re
 import sys
 import time
 
@@ -35,8 +45,12 @@ def rpc(cmd: int, *fields: bytes) -> bytes:
 def open_port(name: str) -> serial.Serial:
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = name, 115200, 0.2
-    s.dtr = s.rts = False
-    s.open()
+    s.rts = False                   # open() sets DTR (left high) then RTS:
+    s.open()                        # high/high -> DTR high, RTS low
+    try:
+        s.dtr = False               # -> low/low, never DTR low with RTS high
+    except OSError:
+        pass                        # a pty (test-usb.sh) has no such lines
     s.reset_input_buffer()
     return s
 
@@ -67,7 +81,7 @@ def wifi(s: serial.Serial, ssid: str, password: str) -> int:
             if kind == 0x01 and data:
                 print(STATES.get(data[0], f"state {data[0]}"))
                 if data[0] == 4:
-                    return line(s, "status")
+                    return status(s)
             elif kind == 0x02 and data and data[0]:
                 print(ERRORS.get(data[0], f"error {data[0]}"))
                 return 1
@@ -75,23 +89,74 @@ def wifi(s: serial.Serial, ssid: str, password: str) -> int:
     return 1
 
 
-def line(s: serial.Serial, text: str, wait: float = 3.0) -> int:
+def ask(s: serial.Serial, text: str, wait: float = 3.0) -> list[str]:
+    """Sends a line; the lines that came back (the ESP-IDF's own log left out)."""
     s.reset_input_buffer()
     s.write(text.encode() + b"\n")
-    buf, end, got = b"", time.time() + wait, False
+    buf, end, got = b"", time.time() + wait, []
     while time.time() < end:
         buf += s.read(256)
         while b"\n" in buf:
             ln, buf = buf.split(b"\n", 1)
             ln = ln.strip()
-            if ln and IMPROV not in ln:
-                print(ln.decode(errors="replace"))
-                got = True
+            if ln and IMPROV not in ln and not re.match(rb"(\x1b\[[0-9;]*m)?[IWE] \(\d+\) ", ln):
+                got.append(ln.decode(errors="replace"))
                 end = min(end, time.time() + 0.5)
+    return got
+
+
+def line(s: serial.Serial, text: str, wait: float = 3.0) -> int:
+    got = ask(s, text, wait)
+    for ln in got:
+        print(ln)
     if not got:
         print("no answer from the relay (is it the relay? sh c3.sh flash)")
         return 1
     return 0
+
+
+def status(s: serial.Serial) -> int:
+    """A relay takes about ten seconds to join the house after it starts:
+    asked before, it says "down". So a young relay is asked again."""
+    said, end = False, time.time() + 30
+    while True:
+        got = ask(s, "status")
+        if not got:
+            if time.time() < end - 20:          # still in its boot: ask again
+                time.sleep(1)
+                continue
+            print("no answer from the relay (is it the relay? sh c3.sh flash)")
+            return 1
+        last = next((g for g in reversed(got) if g.startswith("relay ")), got[-1])
+        m = re.search(r"house (.*) \((up|down)\), Terrier .* \((\d+) address.*, up (\d+) s", last)
+        young = m and m.group(1) != "-" and int(m.group(4)) < 25 and (m.group(2) == "down" or m.group(3) == "0")
+        if not young or time.time() > end:
+            print(last)
+            return 0
+        if not said:
+            print(f"the relay started {m.group(4)} s ago and is still joining the house: waiting for it")
+            said = True
+        time.sleep(1)
+
+
+def rabbit(s: serial.Serial) -> int:
+    """The relay sets the rabbit up (its head held at power-on): its
+    telemetry as it comes, until "rabbit set-up: <how it ended>"."""
+    s.reset_input_buffer()
+    s.write(b"rabbit\n")
+    buf, end = b"", time.time() + 400
+    while time.time() < end:
+        buf += s.read(256)
+        while b"\n" in buf:
+            ln, buf = buf.split(b"\n", 1)
+            t = ln.strip().decode(errors="replace")
+            if not t.startswith("rabbit"):
+                continue
+            print(t, flush=True)
+            if t.startswith("rabbit set-up: ") and "started" not in t:
+                return 0 if t.endswith(": done") else 1
+    print("the relay said nothing more in 400 s")
+    return 1
 
 
 def main(argv: list[str]) -> int:
@@ -102,7 +167,11 @@ def main(argv: list[str]) -> int:
     cmd = argv[2]
     if cmd == "wifi" and len(argv) >= 4:
         return wifi(s, argv[3], argv[4] if len(argv) > 4 else "")
-    if cmd in ("status", "forget"):
+    if cmd == "status":
+        return status(s)
+    if cmd == "rabbit":
+        return rabbit(s)
+    if cmd == "forget":
         return line(s, cmd)
     if cmd in ("tx", "host") and len(argv) == 4:
         return line(s, f"{cmd} {argv[3]}")

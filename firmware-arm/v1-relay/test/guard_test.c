@@ -77,6 +77,14 @@ int main(void)
     guard_leave(&g, rabbit);
     guard_unbind(&g);
     CHECK(guard_join(&g, other) == GUARD_BIND, "button: forgotten, the next station is bound");
+    guard_leave(&g, other);
+    guard_bind(&g, rabbit);
+    CHECK(guard_join(&g, other) == GUARD_REFUSE, "set-up: the rabbit the relay set up replaces the bound one");
+    CHECK(guard_join(&g, rabbit) == GUARD_ACCEPT, "set-up: and is taken when it comes");
+    guard_leave(&g, rabbit);
+    guard_unbind(&g);
+    guard_bind(&g, rabbit);
+    CHECK(guard_join(&g, other) == GUARD_REFUSE, "set-up: the window is closed, the first comer is not bound");
 
     /* --- what a station reaches ------------------------------------------- */
     guard_init(&g, relay);

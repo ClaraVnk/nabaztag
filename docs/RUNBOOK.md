@@ -1362,15 +1362,34 @@ Installing one (Mac, Linux or a Raspberry Pi, the C3 on USB):
     sh firmware-arm/v1-c3/c3.sh setup                  # once
     sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay
     sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
+    sh firmware-arm/v1-c3/c3.sh rabbit                 # the relay sets the rabbit up
+
+Before `rabbit`: unplug the rabbit, plug it back in with its head held down
+(belly blinking blue), the C3 beside it. The relay joins the rabbit's ad
+hoc setup cell by hand (no Pi, no dongle), checks it is a Nabaztag's, writes
+its server and its network (`terrier-XXXX`, open, DHCP), reads them back
+and starts it; its telemetry comes on the same line (`rabbit: ...`, ending
+`rabbit set-up: done` or the reason). The same from the relay's page
+("Régler le lapin") or a second short press on BOOT while the set-up cell
+is up. `status` on a relay that has just started waits for the house.
 
 Building and proving it:
 
-    sh firmware-arm/v1-relay/test/run.sh       # the rules on the host, and their control
+    sh firmware-arm/v1-relay/test/run.sh       # the rules and the set-up's gates on the host, and their control
     sh firmware-arm/v1-c3/test-usb.sh         # c3.sh's USB talk against the relay's parser
+    sh firmware-arm/v1-relay/test/page-shots.sh   # its page, every state, fr/en, light/dark (PNG)
     sh firmware-arm/v1-relay/build.sh          # the image (dev VM), with the hook check
     sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU)
+    cd firmware-arm/emulator && tools/v1-relay-setup-proof.sh   # dev VM, ~5 min, PASS/FAIL:
+    # the relay's own IBSS, ARP, TCP and set-up (built for the host) against
+    # Violet's 2.0b and 1.4b in setup mode (nabv1 --press 0 1 --air 47001 47002:
+    # the card's ad hoc cell as 802.11 frames on UDP), clean and with 20 % of
+    # the frames lost; controls: ToDS set is dropped, no setup mode = nothing sent
 
-Then the rabbit's setup page (above): network `terrier-XXXX`, open.
+2026-12-22, first run of 0.1.0 on a real C3: at 20 dBm an iPhone never
+associated with `terrier-reglage-XXXX`, at 8 dBm at the first try (8 is
+the default since 0.2.0, on the bridge too); and every `c3.sh status`
+restarted the relay (DTR dropped before RTS at the port's opening).
 
 ### A Nabaztag v1's serial log on a Raspberry Pi
 
