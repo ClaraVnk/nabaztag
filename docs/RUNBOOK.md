@@ -1470,7 +1470,7 @@ tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
   sound with every report; `eh=` once; a sound offered while asleep left
   with the Terrier; a request longer than one payload in two writes. The
   bridge's side of it (the twelve bytes in `S`) is the case `tel` of
-  `tools/v1-reborn-kx-proof.sh`, in QEMU.
+  `firmware-arm/emulator/tools/v1-reborn-kx-proof.sh`, in QEMU.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
