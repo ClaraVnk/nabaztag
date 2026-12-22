@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """A warren for the v1 Reborn's proof (v1-reborn-kx-proof.sh): what the
-Terrier does for a rabbit that adopts as a Karotz does, and what
-firmware-arm/v1-esp32/REBORN.md asks of it for a v1 behind its bridge.
+Terrier does for a rabbit that adopts as a Naboot with kx_commit does
+(adoption v3), and what firmware-arm/v1-esp32/REBORN.md asks of it for a v1
+behind its bridge.
 
     python3 v1_reborn_warren.py HTTP_PORT PSK_PORT [--terrier CHECKOUT]
 
 As the Terrier does today (its protocol.py, kx.py, xmpp.py; read, not
 guessed):
-  GET /vl/kx.jsp?m=<mac>&p=<64 hex>&hw=<kind>&e=<2368 hex>
-      the hybrid exchange: the rabbit's X25519 key and its ML-KEM-768
-      encapsulation key in; ours and the ciphertext out, "<64 hex> <2176
-      hex>". The key is HKDF-SHA-256(salt "nabaztag adoption v2", X25519
-      secret || ML-KEM secret, info "nabkx2" || rabbit pub || warren pub ||
-      SHA-256(ek) || SHA-256(ct)), 36 bytes: the key, then 15 bits of
-      colours. Kept as pending. 409 while a pending or confirmed key is
-      held for that MAC (first come, first kept); a rejected one is
-      replaced. 400 for an unusable ML-KEM key, never a downgrade.
+  GET /vl/kx.jsp?m=<mac>&p=<64 hex>&v=3&hw=<kind>
+      our X25519 key (64 hex), a fresh ML-KEM-768 encapsulation key (1184
+      raw bytes), then C = SHA-256("nabkx3 commit" || Nw), 32 raw bytes.
+      Nothing is kept yet. 409 while a pending or confirmed key is held
+      for that MAC (first come, first kept); a rejected one is replaced.
+  POST /vl/kx.jsp?m=<mac>&c=3, the ciphertext || Nr (1120 raw bytes)
+      "ok" || Nw. The key is HKDF-SHA-256(salt "nabaztag adoption v3",
+      X25519 secret || ML-KEM secret, info "nabkx3" || rabbit pub || warren
+      pub || SHA-256(ek) || SHA-256(ct) || Nr || Nw), 36 bytes: the key,
+      then 15 bits of colours. Kept as pending. 409 when no exchange waits
+      for that ciphertext.
   the PSK port
       TLS 1.3 only, an external PSK found by its identity, the rabbit's
       MAC: HKDF-SHA-256(salt "nabaztag tls v1", the key, info "nabtls
@@ -34,9 +37,16 @@ Terrier allows it for Naboot 1.2.1.7 and older), so a handshake that
 succeeds used psk_dhe_ke.
 
 The proof's own, on the plain port: /_proof/confirm?m=, /_proof/reject?m=
-(the owner's answer on the rabbit's page), /_proof/mode?kx=on|tamper|off
-(tamper: one bit of the ciphertext changed on its way to the rabbit, as a
-party in the middle would; off: a server without kx.jsp), /_proof/state.
+(the owner's answer on the rabbit's page), /_proof/state, and
+/_proof/mode?kx=
+  on         the exchange above
+  tamper     one bit of the rabbit's ciphertext changed on its way here, as
+             a party in the middle would
+  v2only     &v=3 answered as a warren that speaks v2 would: the ML-KEM
+             key and no commitment (the downgrade a party in the middle
+             would try, to grind the colours as v2 lets them)
+  badreveal  the answer reveals a nonce that is not the committed one
+  off        a server without kx.jsp
 
 X25519, ML-KEM-768 and HKDF are OpenSSL's, through `cryptography` -- not
 the bridge's TweetNaCl, mlkem-native and Mbed TLS -- so agreement means
@@ -46,6 +56,7 @@ from a checkout of its repository.
 import argparse
 import hashlib
 import json
+import os
 import socket
 import ssl
 import sys
@@ -71,20 +82,25 @@ class OpenSSL:
         self.h, self.ser, self.mlkem = hashes, serialization, mlkem
         self.priv, self.pub, self.hkdf = X25519PrivateKey, X25519PublicKey, HKDF
 
-    def offer(self, rabbit_pub: bytes, ek: bytes):
-        """(warren pub, ciphertext, key, colours), or None for an unusable key."""
-        try:
-            pk = self.mlkem.MLKEM768PublicKey.from_public_bytes(ek)
-        except ValueError:
-            return None
+    def offer(self, rabbit_pub: bytes):
+        """(what finish needs, warren pub, ML-KEM key, commitment)."""
         w = self.priv.generate()
         wpub = w.public_key().public_bytes(self.ser.Encoding.Raw, self.ser.PublicFormat.Raw)
         shared = w.exchange(self.pub.from_public_bytes(rabbit_pub))
-        ss, ct = pk.encapsulate()
-        info = b"nabkx2" + rabbit_pub + wpub + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest()
-        okm = self.hkdf(self.h.SHA256(), 36, b"nabaztag adoption v2", info).derive(shared + ss)
+        dk = self.mlkem.MLKEM768PrivateKey.generate()
+        ek = dk.public_key().public_bytes_raw()
+        nw = os.urandom(32)
+        return (shared, rabbit_pub, wpub, dk, ek, nw), wpub, ek, hashlib.sha256(b"nabkx3 commit" + nw).digest()
+
+    def finish(self, kept, ct: bytes, nr: bytes):
+        """(key, colours, our nonce)."""
+        shared, rabbit_pub, wpub, dk, ek, nw = kept
+        ss = dk.decapsulate(ct)
+        info = (b"nabkx3" + rabbit_pub + wpub + hashlib.sha256(ek).digest() + hashlib.sha256(ct).digest()
+                + nr + nw)
+        okm = self.hkdf(self.h.SHA256(), 36, b"nabaztag adoption v3", info).derive(shared + ss)
         bits = (okm[32] << 8) | okm[33]
-        return wpub, ct, okm[:32], [(bits >> (3 * (4 - i))) & 7 for i in range(5)]
+        return okm[:32], [(bits >> (3 * (4 - i))) & 7 for i in range(5)], nw
 
     def tls_psk(self, key: bytes) -> bytes:
         return self.hkdf(self.h.SHA256(), 32, b"nabaztag tls v1", b"nabtls psk").derive(key)
@@ -99,13 +115,17 @@ class Terrier:
         self.kx, self.mlkem = kx, mlkem
         self.name = "the Terrier's kx.py and mlkem.py"
 
-    def offer(self, rabbit_pub: bytes, ek: bytes):
-        if not self.mlkem.check_ek(ek):
-            return None
+    def offer(self, rabbit_pub: bytes):
         priv, wpub = self.kx.keypair()
-        secret, ct = self.mlkem.encaps(ek)
-        key, colors = self.kx.derive_hybrid(priv, rabbit_pub, rabbit_pub, wpub, secret, ek, ct)
-        return wpub, ct, key, colors
+        ek, dk = self.mlkem.keygen()
+        nw = os.urandom(self.kx.NONCE_LEN)
+        return (priv, rabbit_pub, wpub, dk, ek, nw), wpub, ek, self.kx.commitment(nw)
+
+    def finish(self, kept, ct: bytes, nr: bytes):
+        priv, rabbit_pub, wpub, dk, ek, nw = kept
+        key, colors = self.kx.derive_commit(priv, rabbit_pub, rabbit_pub, wpub, self.mlkem.decaps(dk, ct),
+                                            ek, ct, nr, nw)
+        return key, colors, nw
 
     def tls_psk(self, key: bytes) -> bytes:
         return self.kx.tls_psk(key)
@@ -124,8 +144,9 @@ def main():
     crypto = Terrier(a.terrier) if a.terrier else OpenSSL()
     lock = threading.Lock()
     keys = {}        # mac -> {"key", "colors", "state", "hw"}
+    offers = {}      # mac -> (what finish needs, hw): an exchange waiting for its ciphertext
     mode = {"kx": "on"}
-    seen = {"kx": 0, "kx_409": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
+    seen = {"kx": 0, "kx_409": 0, "kx_ct": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
             "held": 0, "answered": 0, "sounds": 0}
 
     def mac_of(q):
@@ -175,8 +196,8 @@ def main():
                 say("kx: asked, and this server has no kx.jsp: 404")
                 return self.send(404, b"no such endpoint")
             p = (q.get("p") or [""])[0].lower()
-            e = (q.get("e") or [""])[0].lower()
             hw = (q.get("hw") or [""])[0]
+            v = (q.get("v") or ["1"])[0]
             if mac is None or len(p) != 64 or any(c not in "0123456789abcdef" for c in p):
                 return self.send(400, b"kx.jsp wants m=<mac> and p=<64 hex digits>")
             with lock:
@@ -186,23 +207,49 @@ def main():
                     seen["kx_409"] += 1
                     say(f"kx: {mac} already has a {row['state']} key; refused (409)")
                     return self.send(409, f"this rabbit already has a {row['state']} key".encode())
-            try:
-                ek = bytes.fromhex(e)
-            except ValueError:
-                ek = b""
-            out = crypto.offer(bytes.fromhex(p), ek) if len(ek) == 1184 else None
-            if out is None:
-                say(f"kx: {mac} sent an unusable ML-KEM key, refused")
-                return self.send(400, b"unusable ML-KEM-768 key")
-            wpub, ct, key, colors = out
+            if v != "3":
+                # The Terrier still speaks v1 and v2 to the rabbits that do; the
+                # bridge never asks for them, and this warren has no other rabbit.
+                say(f"kx: {mac} asked for adoption v{v}: this proof's bridge asks for v3 only")
+                return self.send(400, b"adoption v3 only")
+            kept, wpub, ek, commit = crypto.offer(bytes.fromhex(p))
             with lock:
-                keys[mac] = {"key": key, "colors": colors, "state": "pending", "hw": hw}
-            say(f"kx: {mac} hw={hw} agreed a hybrid X25519+ML-KEM-768 key, colours "
-                + "".join(str(c) for c in colors) + " (" + " ".join(NAMES[c] for c in colors) + "), pending")
+                offers[mac] = (kept, hw)
+            if mode["kx"] == "v2only":
+                say(f"kx: {mac} hw={hw} asked for v3, answered as v2: the ML-KEM key, no commitment")
+                return self.send(200, wpub.hex().encode() + ek, "application/octet-stream")
+            say(f"kx: {mac} hw={hw} asked for adoption v3; ML-KEM-768 key and commitment sent")
+            self.send(200, wpub.hex().encode() + ek + commit, "application/octet-stream")
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            mac = mac_of(q)
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(n) if 0 < n <= 4096 else b""
+            if not u.path.endswith("/kx.jsp") or mac is None or q.get("c") != ["3"] or len(body) != 1088 + 32:
+                return self.send(400, b"kx.jsp wants m=<mac>&c=3 and the ciphertext with a 32-byte nonce")
+            with lock:
+                seen["kx_ct"] += 1
+                entry = offers.pop(mac, None)
+                row = keys.get(mac)
+                taken = row is not None and row["state"] in ("confirmed", "pending")
+            if entry is None or taken:
+                say(f"kx: {mac} sent a ciphertext no exchange was waiting for (409)")
+                return self.send(409, b"no exchange waiting for this ciphertext")
+            ct, nr = body[:1088], body[1088:]
             if mode["kx"] == "tamper":
                 ct = bytes([ct[0] ^ 1]) + ct[1:]
-                say("kx: one bit of the ciphertext changed on its way to the rabbit")
-            self.send(200, (wpub.hex() + " " + ct.hex()).encode())
+                say("kx: one bit of the ciphertext changed on its way from the rabbit")
+            key, colors, nw = crypto.finish(entry[0], ct, nr)
+            with lock:
+                keys[mac] = {"key": key, "colors": colors, "state": "pending", "hw": entry[1]}
+            say(f"kx: {mac} hw={entry[1]} agreed a hybrid X25519+ML-KEM-768 key (adoption v3, committed), colours "
+                + "".join(str(c) for c in colors) + " (" + " ".join(NAMES[c] for c in colors) + "), pending")
+            if mode["kx"] == "badreveal":
+                nw = os.urandom(32)
+                say("kx: revealing a nonce that is not the committed one")
+            self.send(200, b"ok" + nw)
 
         def proof(self, what, q, mac):
             with lock:
@@ -214,6 +261,7 @@ def main():
                     say(f"mode: kx {mode['kx']}")
                 elif what == "forget":
                     keys.clear()
+                    offers.clear()
                     say("every key forgotten")
                 body = {"seen": dict(seen), "backend": crypto.name, "keys": {
                     m: {"colors": "".join(str(c) for c in r["colors"]), "state": r["state"], "hw": r["hw"],

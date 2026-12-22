@@ -1,5 +1,6 @@
 #!/bin/sh
-# A Nabaztag v1 behind its ESP32-C3 bridge adopts as a Karotz does, and its
+# A Nabaztag v1 behind its ESP32-C3 bridge adopts as a Naboot rabbit does
+# (adoption v3: the warren commits to its nonce first), and its
 # polls then travel inside TLS 1.3 on the key it agreed
 # (../../v1-esp32/REBORN.md; main/kx.c, psk.c, conn.c). In Espressif's QEMU
 # for the ESP32-C3, whose OpenCores Ethernet stands for the Wi-Fi it does
@@ -7,8 +8,8 @@
 # PIC's line spoken to it on UART1 (v1_reborn_pic.py), a warren that does
 # what the Terrier does for the exchange and the PSK (v1_reborn_warren.py,
 # OpenSSL's primitives).
-#   adopt      no key: X25519 + ML-KEM-768 on kx.jsp (hw=v1reborn), the same
-#              colours on both sides, the key in NVS; the poll goes inside
+#   adopt      no key: X25519 + ML-KEM-768 on kx.jsp (v=3, hw=v1reborn), the
+#              same colours on both sides, the key in NVS; the poll goes inside
 #              TLS 1.3 PSK (psk_dhe_ke; the warren takes nothing else), held
 #              while the key is pending
 #   confirmed  the owner confirms: the poll's full answer and a 12,000 B
@@ -21,6 +22,9 @@
 #              fail, nothing goes in the clear
 #   tampered   one bit of the ciphertext changed on the way: two different
 #              keys, the session refused
+#   v2only     the offer comes without a commitment, as a v2 warren's or as
+#              somebody in the middle would send it: refused, no key kept
+#   badreveal  the nonce revealed is not the committed one: no key kept
 #   no-kx      a server without kx.jsp: spoken to as before
 # PASS or FAIL.
 #
@@ -70,8 +74,8 @@ podman run --rm --network container:$W -v "$PWD":/b:z,ro -v "$TOOLS":/t:z,ro -v 
 cat "$OUT/cases.log"
 podman logs $W > "$OUT/warren.log" 2>&1 || true
 [ $R -eq 0 ] || { echo "--- the warren ---"; tail -30 "$OUT/warren.log"; fail "see above ($OUT)"; }
-for c in adopt confirmed cut kept rejected lost tampered no-kx; do
+for c in adopt confirmed cut kept rejected lost tampered v2only badreveal no-kx; do
   grep -q "^ok $c:" "$OUT/cases.log" || fail "$c did not pass ($OUT)"
 done
 grep -q "plain: poll for 0019dbdeadbe, which has a key" "$OUT/warren.log" && fail "a poll of a rabbit with a key went in the clear"
-echo "PASS v1-reborn-kx: hybrid adoption key agreed and kept, polls inside TLS 1.3 PSK, held until confirmed; cut, rejected, lost, tampered and no-kx as they should ($OUT)"
+echo "PASS v1-reborn-kx: hybrid adoption key agreed by commit-then-reveal and kept, polls inside TLS 1.3 PSK, held until confirmed; cut, rejected, lost, tampered, v2only, badreveal and no-kx as they should ($OUT)"

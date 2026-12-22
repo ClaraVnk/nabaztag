@@ -155,8 +155,9 @@ ESP-IDF v5.4.1, for the ESP32-C3, built in a container (Rocky):
   `release-v1-bridge` builds, signs and leaves a draft release. A USB cable still writes anything: the owner's, by hand.
 - **The adoption key and the session** (0.3.0, not released; design in
   REBORN.md): at the PIC's first connection the bridge agrees a key with
-  the Terrier (`/vl/kx.jsp`, X25519 + ML-KEM-768, `hw=v1reborn`; the
-  Karotz client's exchange, `main/kx.c`), keeps it in NVS, and from then on
+  the Terrier (`/vl/kx.jsp`, X25519 + ML-KEM-768, `v=3`, `hw=v1reborn`:
+  Naboot's adoption v3, where the Terrier commits to its nonce before it
+  sees the rabbit's, `main/kx.c`), keeps it in NVS, and from then on
   makes every connection the PIC opens to its server inside TLS 1.3 on that
   key (`main/psk.c`: psk_dhe_ke only, identity = the serial number, the
   Terrier's port 5223), never in the clear again. A server that does not
@@ -188,14 +189,14 @@ on the other end with this machine's sockets to a warren:
   on the line in the middle;
 - the card build still polls through the emulated card.
 
-`../emulator/tools/v1-reborn-kx-proof.sh` (PASS on 2026-12-21): the
+`../emulator/tools/v1-reborn-kx-proof.sh` (PASS on 2026-12-22): the
 bridge's real image in Espressif's QEMU for the C3, its network QEMU's
 Ethernet (`main/proof_net.c`) since that QEMU has no Wi-Fi, a script as the
 PIC on its UART, and a warren that answers kx.jsp and the TLS port with the
 Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 <checkout>` the Terrier's own `kx.py`):
 
-- no key: the exchange, the same colours on both sides, the key in NVS,
+- no key: the exchange (adoption v3), the same colours on both sides, the key in NVS,
   the PIC's poll inside TLS 1.3 on it, held while the key is pending;
 - confirmed: the poll answered in full; a 12 kB sound read through the
   line, its SHA-256 the warren's;
@@ -204,10 +205,13 @@ Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 - a rejected key: three refusals, then a new exchange and other colours;
 - a key the warren kept and the bridge lost (409), a ciphertext changed on
   the way, and a warren that refuses: never a poll in the clear;
+- an offer without a commitment (v2's, which lets the colours be ground)
+  and a revealed nonce that is not the committed one: no key kept;
 - a server with no kx.jsp: polls as before.
 
-Measured there: 22.7 kB of stack for ML-KEM-768 (the exchange has a task
-of 32 kB). The real image (with the Wi-Fi) is 1,037,840 B. QEMU's times are not the
+Measured there: 18 kB of stack for the exchange (ML-KEM-768's
+encapsulation; its task has 32 kB), 5 kB of heap. The real image (with
+the Wi-Fi and the ring) is 1,082,192 B. QEMU's times are not the
 chip's: none is given.
 
 `../emulator/tools/v1-ring-proof.sh` (PASS on 2026-12-21): the Terrier's

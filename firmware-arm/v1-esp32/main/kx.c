@@ -1,6 +1,7 @@
 /*
- * kx.c -- see kx.h. The Karotz client's exchange (its kx.c, client 0.1.25),
- * with the key in NVS instead of a file and the request made by esp_tls.
+ * kx.c -- see kx.h. Naboot's adoption v3 (kx_commit), with the Karotz
+ * client's rules for keeping a key (its kx.c, client 0.1.25): the key in
+ * NVS instead of a file, the requests made by esp_tls.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,26 +38,30 @@ static int hkdf(uint8_t *out, size_t outlen, const char *salt, const uint8_t *ik
                       ikm, ikmlen, info, infolen, out, outlen);
 }
 
-static int derive_hybrid(const uint8_t priv[32], const uint8_t rabbit_pub[32],
+/* Adoption v3 (Naboot's kx_commit, ../docs/ADOPTION-KEY.md), the Terrier's
+ * kx.derive_commit: both nonces of the commit-then-reveal in the info,
+ * under a salt of its own. */
+static int derive_commit(const uint8_t priv[32], const uint8_t rabbit_pub[32],
                          const uint8_t warren_pub[32], const uint8_t mlkem_secret[32],
-                         const uint8_t *ek, size_t eklen, const uint8_t *ct, size_t ctlen,
-                         struct kx_key *k)
+                         const uint8_t *ek, const uint8_t *ct, const uint8_t rabbit_nonce[KX_NONCE],
+                         const uint8_t warren_nonce[KX_NONCE], struct kx_key *k)
 {
-  uint8_t ikm[64], info[6 + 64 + 64], okm[36], z = 0;
+  uint8_t ikm[64], info[6 + 64 + 64 + 2 * KX_NONCE], okm[36], z = 0;
   unsigned bits;
   int i;
   crypto_scalarmult(ikm, priv, warren_pub);
   for(i = 0; i < 32; i++) z |= ikm[i];
   if(!z) return -1;                     /* a low-order point (RFC 7748 6.1) */
   memcpy(ikm + 32, mlkem_secret, 32);
-  /* The transcript, as the Terrier's kx.py: both X25519 keys, the hashes
-   * of the ML-KEM key and ciphertext, so neither half is another
-   * exchange's. */
-  memcpy(info, "nabkx2", 6);
+  /* The transcript: both X25519 keys, the hashes of the ML-KEM key and
+   * ciphertext, then the rabbit's nonce and the warren's. */
+  memcpy(info, "nabkx3", 6);
   memcpy(info + 6, rabbit_pub, 32);
   memcpy(info + 38, warren_pub, 32);
-  if(mbedtls_sha256(ek, eklen, info + 70, 0) || mbedtls_sha256(ct, ctlen, info + 102, 0)
-     || hkdf(okm, sizeof(okm), "nabaztag adoption v2", ikm, sizeof(ikm), info, sizeof(info))) {
+  memcpy(info + 134, rabbit_nonce, KX_NONCE);
+  memcpy(info + 134 + KX_NONCE, warren_nonce, KX_NONCE);
+  if(mbedtls_sha256(ek, KX_MLKEM_EK, info + 70, 0) || mbedtls_sha256(ct, KX_MLKEM_CT, info + 102, 0)
+     || hkdf(okm, sizeof(okm), "nabaztag adoption v3", ikm, sizeof(ikm), info, sizeof(info))) {
     memset(ikm, 0, sizeof(ikm));
     return -1;
   }
@@ -152,14 +157,14 @@ static int unhex(uint8_t *out, const char *s, size_t n)
   return 0;
 }
 
-/* One GET, HTTP/1.0, the whole answer into resp (NUL-ended). The status,
- * or -1; *body is where the answer's body starts. */
-static int http_get(const char *host, uint16_t port, int tls, const char *req, char *resp, size_t max,
-                    char **body, size_t *bodylen)
+/* One request, HTTP/1.0, the whole answer into resp (NUL-ended). The
+ * status, or -1; *body is where the answer's body starts. */
+static int http(const char *host, uint16_t port, int tls, const char *req, size_t len, char *resp, size_t max,
+                char **body, size_t *bodylen)
 {
   esp_tls_cfg_t cfg = { .timeout_ms = 15000 };
   esp_tls_t *t = esp_tls_init();
-  size_t n = 0, len = strlen(req);
+  size_t n = 0;
   int st = -1, r;
   char *b;
   if(tls) cfg.crt_bundle_attach = esp_crt_bundle_attach;
@@ -182,7 +187,7 @@ static int http_get(const char *host, uint16_t port, int tls, const char *req, c
   }
   esp_tls_conn_destroy(t);
   resp[n] = 0;
-  b = strstr(resp, "\r\n\r\n");
+  b = strstr(resp, "\r\n\r\n");         /* the headers are text; the body may not be */
   if(n > 12 && !memcmp(resp, "HTTP/1.", 7) && b) {
     st = atoi(resp + 9);
     *body = b + 4;
@@ -193,20 +198,38 @@ static int http_get(const char *host, uint16_t port, int tls, const char *req, c
 
 struct job { const char *host; uint16_t port; int tls, result; SemaphoreHandle_t done; };
 
-#define REQ_MAX  (2 * KX_MLKEM_EK + 400)
-#define RESP_MAX (2 * KX_MLKEM_CT + 1024)
+/* The offer: the Terrier's X25519 key in hex, its ML-KEM key, its commitment. */
+#define OFFER    (64 + KX_MLKEM_EK + 32)
+#define REQ_MAX  (400 + KX_MLKEM_CT + KX_NONCE)
+#define RESP_MAX (OFFER + 1024)
 
+/* Adoption v3, as a Naboot with kx_commit runs it against the Terrier's
+ * kx.jsp (its protocol.py, _kx_offer_mlkem and _serve_kx_ct):
+ *
+ *   GET  kx.jsp?m=<mac>&p=<X25519, 64 hex>&v=3&hw=v1reborn
+ *        <- the Terrier's X25519 key (64 hex), its ML-KEM-768 key (1184
+ *           raw), C = SHA-256("nabkx3 commit" || Nw) (32 raw)
+ *   POST kx.jsp?m=<mac>&c=3, the ciphertext || Nr (1120 raw)
+ *        <- "ok" || Nw
+ *
+ * The Terrier commits to its nonce before it sees ours, and has our
+ * ciphertext and nonce before it reveals its own: whoever sits in the
+ * middle chooses last on neither side, so cannot grind an answer until
+ * the two sets of colours agree (v2 let them, in 32,768 tries on
+ * average). Only an answer with a commitment is taken, and only the
+ * committed nonce: no way down to v2. */
 static int exchange(const struct job *j)
 {
-  uint8_t priv[32], pub[32], warren[32], coins[64], ss[32];
+  uint8_t priv[32], pub[32], warren[32], coins[32], ss[32], commit[32], nr[KX_NONCE], sum[32];
   char hexpub[65], mac[13], *body = NULL;
   size_t bodylen = 0;
   struct kx_key n;
   int64_t t0 = esp_timer_get_time();
-  int st, r, at;
-  /* ek, dk, ct, the request and the answer: 10 KB, for the exchange only */
-  uint8_t *ek = malloc(KX_MLKEM_EK + KX_MLKEM_DK + KX_MLKEM_CT + REQ_MAX + RESP_MAX);
-  uint8_t *dk = ek + KX_MLKEM_EK, *ct = dk + KX_MLKEM_DK;
+  int st, r, at, i;
+  /* the Terrier's ML-KEM key, our ciphertext, a request and an answer: 5 KB,
+   * for the exchange only */
+  uint8_t *ek = malloc(KX_MLKEM_EK + KX_MLKEM_CT + REQ_MAX + RESP_MAX);
+  uint8_t *ct = ek + KX_MLKEM_EK;
   char *req = (char *)ct + KX_MLKEM_CT, *resp = req + REQ_MAX;
   if(!ek) return -1;
   if(!can_save()) {
@@ -216,43 +239,57 @@ static int exchange(const struct job *j)
   }
   esp_fill_random(priv, 32);
   crypto_scalarmult_base(pub, priv);
-  esp_fill_random(coins, sizeof(coins));
-  r = mlkem_keypair_derand(ek, dk, coins);
-  memset(coins, 0, sizeof(coins));
-  if(r) { ESP_LOGW(TAG, "the ML-KEM key pair failed"); st = -1; goto out; }
   hex(hexpub, pub, 32);
   kx_mac(mac);
-  at = snprintf(req, REQ_MAX, "GET /vl/kx.jsp?m=%s&p=%s&hw=" KX_HW "&e=", mac, hexpub);
-  hex(req + at, ek, KX_MLKEM_EK);
-  at += 2 * KX_MLKEM_EK;
-  snprintf(req + at, REQ_MAX - (size_t)at, " HTTP/1.0\r\nHost: %s\r\nUser-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION
-           "\r\nConnection: close\r\n\r\n", j->host);
-  ESP_LOGI(TAG, "X25519 and ML-KEM-768 key pairs made in %d ms, asking %s:%u%s",
-           (int)((esp_timer_get_time() - t0) / 1000), j->host, j->port, j->tls ? " (TLS)" : "");
-  st = http_get(j->host, j->port, j->tls, req, resp, RESP_MAX, &body, &bodylen);
-  /* "<64 hex> <2176 hex>": the Terrier's X25519 key, then its ML-KEM
-   * ciphertext. Without the ciphertext the exchange is refused rather
-   * than done in X25519 alone. */
-  if(st != 200 || bodylen < 64 + 1 + 2 * KX_MLKEM_CT || unhex(warren, body, 32) || body[64] != ' '
-     || unhex(ct, body + 65, KX_MLKEM_CT)) {
-    ESP_LOGW(TAG, "the exchange failed (HTTP %d, %u bytes)", st, (unsigned)bodylen);
+  at = snprintf(req, REQ_MAX, "GET /vl/kx.jsp?m=%s&p=%s&v=3&hw=" KX_HW " HTTP/1.0\r\nHost: %s\r\n"
+                "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\nConnection: close\r\n\r\n",
+                mac, hexpub, j->host);
+  ESP_LOGI(TAG, "asking %s:%u%s for adoption v3", j->host, j->port, j->tls ? " (TLS)" : "");
+  st = http(j->host, j->port, j->tls, req, (size_t)at, resp, RESP_MAX, &body, &bodylen);
+  /* Exactly the three parts. 64 digits alone (v1), or with the ML-KEM key
+   * and no commitment (v2), is a warren that does not speak v3 or somebody
+   * who would rather we did not: refused. */
+  if(st != 200 || bodylen != OFFER || unhex(warren, body, 32)) {
+    ESP_LOGW(TAG, "no adoption v3 offer (HTTP %d, %u bytes)", st, (unsigned)bodylen);
     if(st == 200) st = -1;
     goto out;
   }
-  r = mlkem_dec(ss, ct, dk);
-  if(!r) r = derive_hybrid(priv, pub, warren, ss, ek, KX_MLKEM_EK, ct, KX_MLKEM_CT, &n);
-  memset(ss, 0, sizeof(ss));
+  memcpy(ek, body + 64, KX_MLKEM_EK);
+  memcpy(commit, body + 64 + KX_MLKEM_EK, 32);
+  esp_fill_random(coins, sizeof(coins));
+  esp_fill_random(nr, sizeof(nr));
+  r = mlkem_enc_derand(ct, ss, ek, coins);      /* refuses a key that fails FIPS 203's modulus check */
+  memset(coins, 0, sizeof(coins));
+  if(r) { ESP_LOGW(TAG, "the Terrier's ML-KEM key is unusable"); st = -1; goto out; }
+  at = snprintf(req, REQ_MAX, "POST /vl/kx.jsp?m=%s&c=3 HTTP/1.0\r\nHost: %s\r\n"
+                "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\nContent-Type: application/octet-stream\r\n"
+                "Content-Length: %d\r\nConnection: close\r\n\r\n", mac, j->host, KX_MLKEM_CT + KX_NONCE);
+  memcpy(req + at, ct, KX_MLKEM_CT);
+  memcpy(req + at + KX_MLKEM_CT, nr, KX_NONCE);
+  st = http(j->host, j->port, j->tls, req, (size_t)at + KX_MLKEM_CT + KX_NONCE, resp, RESP_MAX, &body, &bodylen);
+  if(st != 200 || bodylen != 2 + KX_NONCE || memcmp(body, "ok", 2)) {
+    ESP_LOGW(TAG, "the ciphertext was not taken (HTTP %d, %u bytes)", st, (unsigned)bodylen);
+    st = -1;
+    goto out;
+  }
+  /* The reveal against the commitment: another nonce is another's answer. */
+  memcpy(resp, "nabkx3 commit", 13);
+  memmove(resp + 13, body + 2, KX_NONCE);
+  r = mbedtls_sha256((const uint8_t *)resp, 13 + KX_NONCE, sum, 0);
+  for(i = 0; i < 32; i++) r |= sum[i] ^ commit[i];
+  if(r) { ESP_LOGW(TAG, "the Terrier revealed a nonce it had not committed to: no key"); st = -1; goto out; }
+  r = derive_commit(priv, pub, warren, ss, ek, ct, nr, (const uint8_t *)resp + 13, &n);
   /* Saved before it is used: the Terrier keeps this key from now on. */
   if(r || save(&n)) { ESP_LOGW(TAG, "the key could not be made or kept"); st = -1; goto out; }
   key = n;
   memset(&n, 0, sizeof(n));
   st = 0;
-  ESP_LOGI(TAG, "hybrid key agreed in %d ms, colours %d%d%d%d%d -- waiting for the owner; stack left %u B",
+  ESP_LOGI(TAG, "hybrid key agreed (adoption v3, committed) in %d ms, colours %d%d%d%d%d -- waiting for the owner; stack left %u B",
            (int)((esp_timer_get_time() - t0) / 1000), key.colors[0], key.colors[1], key.colors[2],
            key.colors[3], key.colors[4], (unsigned)uxTaskGetStackHighWaterMark(NULL));
 out:
   memset(priv, 0, sizeof(priv));
-  memset(dk, 0, KX_MLKEM_DK);
+  memset(ss, 0, sizeof(ss));
   free(ek);
   return st;
 }

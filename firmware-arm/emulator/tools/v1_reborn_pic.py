@@ -213,8 +213,10 @@ def main():
         fail("adopt", f"the poll: status {st}, {raw!r}", b)
     if not re.search(r"psk: TLSv1\.3, TLS1-3-\S+, identity " + MAC, b.since()):
         fail("adopt", "no TLS 1.3 session on the key in the bridge's log", b)
+    if "adoption v3, committed" not in b.since() or w["seen"]["kx"] != 1 or w["seen"]["kx_ct"] != 1:
+        fail("adopt", f"not one adoption v3 exchange: {w['seen']}", b)
     stack = re.search(r"stack left (\d+) B", b.since())
-    ok("adopt", f"hybrid key agreed, colours {row['colors']} on both sides; the poll went inside TLS 1.3 "
+    ok("adopt", f"hybrid key agreed by adoption v3 (committed), colours {row['colors']} on both sides; the poll went inside TLS 1.3 "
        f"on that key and was held (pending); kx stack left {stack.group(1) if stack else '?'} B")
     first = row
 
@@ -299,6 +301,33 @@ def main():
     ok("tampered", f"one bit of the ciphertext changed on the way: the two sides hold different keys "
        f"(colours {colours(b)} on the rabbit, {row['colors']} on the page), and the session is refused")
     b.stop()
+
+    # --- no way down to v2, and no nonce but the committed one ---------------
+    for case, mode, said, what in (
+            ("v2only", "v2only", "no adoption v3 offer",
+             "an answer without a commitment (v2, where the colours can be ground) is refused"),
+            ("badreveal", "badreveal", "revealed a nonce it had not committed to",
+             "a nonce that is not the committed one is refused")):
+        warren("forget")
+        warren(f"mode?kx={mode}")
+        plain_before = warren("state")["seen"]["plain_polls"]
+        shutil.copy(f"{OUT}/flash-fresh.bin", flash)
+        b = Bridge(f"start-{case}", flash)
+        b.up()
+        b.case()
+        st, raw = b.get(POLL)
+        w = warren("state")
+        if st != FAILED or said not in b.since() or colours(b) is not None \
+                or w["seen"]["plain_polls"] != plain_before:
+            fail(case, f"status {st}, the bridge's colours {colours(b)}, {w['seen']}", b)
+        b.stop()
+        # cold again: nothing was kept
+        b = Bridge(f"start-{case}-2", flash)
+        b.up()
+        if not b.wait_log("proof: bridge .* key none", 5):
+            fail(case, "the bridge kept a key", b)
+        ok(case, f"{what}: no key kept by the bridge, its poll fails, none goes in the clear")
+        b.stop()
 
     # --- a server that has no exchange: as before ----------------------------
     warren("forget")

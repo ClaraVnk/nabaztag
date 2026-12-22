@@ -1389,9 +1389,11 @@ The adoption key and the TLS 1.3 PSK session of a "v1 Reborn"
 the same QEMU with its Ethernet as the network, a script as the PIC and a
 warren speaking the Terrier's kx.jsp and TLS port (image
 `python:3.13-alpine`, pulled; `cryptography` installed in it at each run):
-the hybrid exchange, the key kept over a power cut, polls and a sound
-inside TLS, a cut sound, a rejected key, 409, a tampered answer, and a
-server without kx.jsp. About four minutes after the first build.
+the hybrid exchange (adoption v3, commit-then-reveal, as Naboot's
+`kx_commit`), the key kept over a power cut, polls and a sound inside TLS,
+a cut sound, a rejected key, 409, a tampered ciphertext, an offer without
+a commitment, a nonce that is not the committed one, and a server without
+kx.jsp. About six minutes after the first build.
 `--terrier` runs the warren on a Terrier checkout's own `kx.py`:
 
 ```sh

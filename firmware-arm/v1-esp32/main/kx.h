@@ -1,15 +1,17 @@
 /*
  * kx.h -- the adoption key of a v1 whose Wi-Fi is this bridge ("v1 Reborn",
- * ../REBORN.md): the exchange a Karotz runs, done here because the PIC
- * cannot.
+ * ../REBORN.md): the exchange a Naboot rabbit runs (adoption v3,
+ * kx_commit), done here because the PIC cannot.
  *
- * One X25519 and one ML-KEM-768 exchange against the Terrier's
- * /vl/kx.jsp?m=&p=&hw=v1reborn&e=; HKDF-SHA-256 over both secrets (salt
- * "nabaztag adoption v2", info "nabkx2" || rabbit pub || warren pub ||
- * SHA-256(ek) || SHA-256(ct)) gives 36 bytes: the key, then 15 bits shown
- * as five colours of 0-7, which the owner compares with the Terrier's page.
- * TLS 1.3 then runs on a PSK derived from the key (salt "nabaztag tls v1",
- * info "nabtls psk"), the rabbit's serial number as its identity.
+ * One X25519 and one ML-KEM-768 exchange against the Terrier's kx.jsp
+ * (v=3, hw=v1reborn), a nonce from each side, the Terrier's committed
+ * before it sees ours. HKDF-SHA-256 over both secrets (salt "nabaztag
+ * adoption v3", info "nabkx3" || rabbit pub || warren pub || SHA-256(ek) ||
+ * SHA-256(ct) || rabbit nonce || warren nonce) gives 36 bytes: the key,
+ * then 15 bits shown as five colours of 0-7, which the owner compares with
+ * the Terrier's page. TLS 1.3 then runs on a PSK derived from the key
+ * (salt "nabaztag tls v1", info "nabtls psk"), the rabbit's serial number
+ * as its identity.
  */
 #ifndef KX_H
 #define KX_H
@@ -19,11 +21,13 @@
 
 #define KX_HW           "v1reborn"      /* what kx.jsp is told this rabbit is */
 #define KX_MLKEM_EK     1184
-#define KX_MLKEM_DK     2400
 #define KX_MLKEM_CT     1088
-/* The exchange's task. mlkem-native's key pair and decapsulation take
- * 22.7 KB of stack on the C3 (measured in the proof, 2026-12-21: 1,300 B
- * left of 24 KB; the "kx:" line says what is left). */
+#define KX_NONCE        32
+/* The exchange's task. mlkem-native's encapsulation and the two requests
+ * take 18 KB of stack on the C3 (measured in the proof, 2026-12-22: 14,048 B
+ * left; the "kx:" line says what is left). With the key pair and the
+ * decapsulation of the first cut, where the rabbit sent the ML-KEM key, it
+ * was 22.7 KB. */
 #define KX_STACK        (32 * 1024)
 
 struct kx_key {
