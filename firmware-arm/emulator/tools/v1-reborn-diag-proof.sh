@@ -81,7 +81,7 @@ echo "== 2. bt= on every poll"
 run tel esp 100 "" --esp-wifi-down 62 10
 N=$(polls tel); B=$(grep -c 'p3.jsp.*&bt=[0-9A-F]\{26\}[& ]' "$OUT/tel.warren" || true)
 [ "$N" -ge 6 ] && [ "$N" -eq "$B" ] || { tail -5 "$OUT/tel.warren"; fail "tel: $B of $N polls carry bt="; }
-grep -q "p3.jsp.*st=00.*&bt=$(bt 0 0)000000 " "$OUT/tel.warren" \
+grep -q "p3.jsp.*st=00.*&bt=$(bt 0 0)000000[& ]" "$OUT/tel.warren" \
   || { grep -m2 REQUEST "$OUT/tel.warren"; fail "tel: the first poll's bt= is not $(bt 0 0)000000"; }
 LAST=$(grep 'p3.jsp' "$OUT/tel.warren" | tail -1 | sed -E 's/.*&bt=([0-9A-F]+).*/\1/')
 [ "$(echo "$LAST" | cut -c1-20)" = "$(bt 1 1)" ] || fail "tel: after the Wi-Fi was lost, the last bt= is $LAST, wanted $(bt 1 1) then the line's counters"
