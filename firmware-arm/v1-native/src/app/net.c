@@ -699,7 +699,10 @@ uint8_t net_state(void) { return state; }
 /* the same two as the card's (sound.c, main.c): an ESP build that no longer
  * linked, 2026-12-21 */
 uint8_t net_idle(void) { return t.st == T_CLOSED || t.st == T_FIN_WAIT; }
-void net_poll_now(void) { if(state == NET_READY) timer = ticks() - POLL_INTERVAL; }
+/* Three intervals back: with the Terrier's session up the polls are that
+ * far apart, and "now" was 20 s later (the sound after a sound, a press;
+ * seen in v1-reborn-presses-proof.sh, 2026-12-22). */
+void net_poll_now(void) { if(state == NET_READY) timer = ticks() - POLL_INTERVAL * 3; }
 /* The card's and the stack's reports in the EEPROM have nothing to say
  * here: the bridge has a page for its own state, and for this log. */
 void net_report(void) {}
@@ -721,6 +724,17 @@ static void key_seen(void)
   }
 }
 
+/* The set-up access point, asked of the bridge: the button held at the
+ * start, or three presses. */
+static uint8_t setup_asked(void)
+{
+  if(!esp_setup_wanted) return 0;
+  esp_setup_wanted = 0;
+  esp_cmd('P', 0);
+  log_line("esp: set-up asked");
+  return 1;
+}
+
 /* The bridge is asked, never heard unasked: its state once a second until
  * the Wi-Fi is up, then, a connection open, what came in. */
 void net_poll(void)
@@ -731,7 +745,7 @@ void net_poll(void)
     if(age < MS_TO_TICKS(1000)) return;
     timer = ticks();
     if(esp_cmd('S', 0)) return;
-    if(esp_setup_wanted) { esp_setup_wanted = 0; esp_cmd('P', 0); log_line("esp: set-up asked"); return; }
+    if(setup_asked()) return;
     if(esp_status) return;
     for(i = 0; i < 6; i++) our_mac[i] = tx[i];      /* the rabbit's serial number is the bridge's to keep */
     key_seen();                                     /* a key kept from before: its colours at once */
@@ -741,6 +755,7 @@ void net_poll(void)
     return;
   }
   if(t.st == T_CLOSED) {
+    if(setup_asked()) { state = NET_DOWN; return; }     /* three presses (input.c): the Wi-Fi goes to its page */
     if(update_wanted()) { log_line("http: image"); http_open(REQ_IMAGE); return; }
     if(sound_wanted()) { log_line("http: sound"); http_open(REQ_SOUND); return; }
     /* The Terrier's ring (the bridge's MQTT session, v1-esp32/main/push.c):

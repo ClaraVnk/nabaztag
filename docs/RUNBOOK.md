@@ -1463,6 +1463,7 @@ from `firmware-arm/emulator`:
 ```sh
 tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
 tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
+tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1480,6 +1481,12 @@ tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
   poll; never with the Wi-Fi down, never asleep. The emulator's
   `--esp-server-down AT SECONDS` takes the server away (0 seconds: for
   good). About fifteen minutes.
+
+- `v1-reborn-presses-proof.sh`: the head button. With the Terrier's ring
+  live (polls 30 s apart) a click, a double click and a long press are each
+  in a poll opened within a second, once; three presses in a row ask the
+  bridge for its access point and tell the Terrier nothing, with and
+  without the ring. About six minutes.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 

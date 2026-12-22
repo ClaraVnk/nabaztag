@@ -319,6 +319,7 @@ the board is in the rabbit's head.
 | The LEDs | What it means |
 |---|---|
 | the base blue | no Wi-Fi: the bridge is not on the network (wrong password, out of range, or its access point is open) |
+| the base blue after three presses on the head | the bridge's access point is open for ten minutes: its page is at the address the README gives above |
 | the nose and the belly blinking violet, the base breathing green | the Wi-Fi is up and the Terrier has not answered for two minutes (as a Naboot rabbit) |
 | the base breathing in its colour | all is well |
 
