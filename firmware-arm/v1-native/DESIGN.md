@@ -437,8 +437,10 @@ come 64 at a time across page boundaries (`slot_seek`/`slot_next`).
 
 ### 7.4 The application's side (`src/app/update.c`)
 
-The poll's answer may carry our frame 10 (section 8). A version above ours
-and not `skip_ver` is fetched as soon as the poll's connection is closed:
+The poll's answer may carry our frame 10 (section 8). A version other than
+ours (older too: no anti-rollback, testers go back; the Terrier sends frame
+10 only for the version the owner chose on the page, 2026-12-21) and not
+`skip_ver` is fetched as soon as the poll's connection is closed:
 `GET /vl/v1/fw?sn=<MAC>&v=<ours>&b=<board>`, same TCP client, the body sent
 to `update_byte()` instead of the frame parser. The first 64 bytes are the
 header (checked: magic, format, board, length); the target slot's header
@@ -467,6 +469,7 @@ the application at 0x2000 (27 328 B, 427 rows) follows the table:
 | 5. a corrupt row | a byte of the application flipped in the PIC's flash | "PIC differs from B", B copied again, v31 polls |
 | 5. a corrupt slot | the same, and a byte of slot B's image flipped | B fails its HMAC; "fall back to A", A copied, v30 polls |
 | 6. a broken image | v33 never clears the watchdog | installed, then a watchdog reset every 512 ms; the loader counts five boots, "never confirmed", `skip_ver` = 33, falls back to A, v30 polls |
+| 7. back to an older version | on v31, frame 10 offers v30 (the owner's choice); v31 offered to v31 is ignored | v30 fetched, installed, confirmed |
 
 Nothing was written to the PIC's flash in runs 1 and 3 (the emulator counts
 every erase and block write). The seed and each HMAC check cost about 10 s
@@ -535,7 +538,7 @@ meaning; ours start at 0x10:
 
 | Frame | Body | What the rabbit does |
 |---|---|---|
-| 10 update | version (2, big-endian) | fetches `/vl/v1/fw` when newer than its own and not refused before (7.4). **Implemented.** The Terrier must serve `GET /vl/v1/fw?sn=&v=&b=` with the `app-N.img` made by `mkimage.py image --key <this rabbit's key>` for the board `b=` asks (0x25 or 0x27), `Content-Length` set, and keep one key per rabbit (32 bytes, generated at ICSP time with the owner, entered on the rabbit's page). The Terrier side is the private repository and is not changed here |
+| 10 update | version (2, big-endian) | fetches `/vl/v1/fw` when not its own and not refused before (7.4); older too. **Implemented.** The Terrier must serve `GET /vl/v1/fw?sn=&v=&b=` with the `app-N.img` made by `mkimage.py image --key <this rabbit's key>` for the board `b=` asks (0x25 or 0x27), `Content-Length` set, and keep one key per rabbit (32 bytes, generated at ICSP time with the owner, entered on the rabbit's page). The Terrier side is the private repository and is not changed here |
 | 11 ears | left, right (2 x 1 byte, 0-16 holes from the top) | moves one ear then the other, as `ears.c` does; a hand's turn is reported with the next poll in `sd=` as Violet's program did (`parse_sd`). **Since 2026-12-16 the places are the wheel's**: at each start, once a poll is answered (or after 20 s without: the first poll says why the rabbit started, so a restart an ear causes is seen), an ear turns forward until its gap goes by (a hole more than a second after the last; the hole after the gap is place 15, two before upright, Violet's `EARS_OFFZERO` and the Terrier's `nabv1.HOME`), then goes where frame 11 says, upright without one. An ear with no hole for 3 s while looking is left alone until the next start; a stall on a later order sends it looking again. An ear driven at three restarts in a row is never driven again (one restart until then: an unplugged rabbit would have lost an ear); `FE` for an ear forgets that and tries it again (the Terrier does not send it yet) |
 | 12 leds | 5 LEDs x 1 byte (bits: R, G, B), a duration (1) | sets the TLC5922; the diagnostic LEDs (section 3) resume after the duration |
 | 13 sound | index (1), length (3) | `GET /vl/v1/snd?sn=&i=` into the sound region (page 1000 on), then plays it through the OKI. Since 2026-12-16: played from the main loop once the ears are still and no connection is open (the play holds the loop: an ear started before it turned on, uncounted); not fetched when the same answer carries frame 14 (asleep: the Terrier keeps it and offers it again); and the poll after a played sound goes at once, so the Terrier's queue comes out one sound after the other |

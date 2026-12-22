@@ -73,7 +73,22 @@ check "the Wi-Fi settings were kept" "grep -q 'ssid=\"Terrier\"' /usr/etc/conf/w
 check "the voice settings were kept" "grep -q lang=fr /usr/etc/conf/voice.conf"
 check "the adoption key was kept" "cmp -s /usr/etc/conf/terrier/key $T/key.before"
 check "the client's settings were kept" "cmp -s /usr/etc/conf/terrier/settings $T/settings.before"
-check "the client the Terrier sent was kept" "cmp -s /usr/etc/conf/terrier/terrier-karotz $T/client.before"
+# The rabbit's client is kept unless the image brings a newer one, which
+# S50terrier puts in its place (since 2026-11-25). 1.0.2 to 1.0.3 is that case:
+# 0.1.31 over 1.0.2's own; the check said "kept" only, and failed (2026-12-21).
+cver() { "$1" --version 2> /dev/null | head -n 1 | awk '{print $2}'; }
+cnewer() {
+    awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+        for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 1 }'
+}
+C=/usr/etc/conf/terrier/terrier-karotz; I=/usr/karotz/terrier/terrier-karotz
+echo "LIVE: client before $(cver $T/client.before), image's $(cver $I), now $(cver $C)"
+if cnewer "$(cver $I)" "$(cver $T/client.before)"; then
+    check "the image's newer client replaced the rabbit's" "cmp -s $C $I"
+else
+    check "the client the Terrier sent was kept" "cmp -s $C $T/client.before"
+fi
 check "the client runs again" "running terrier-karotz"
 check "the controller runs again" "running controller"
 check "the new /usr is in place" "[ -x /usr/etc/init.d/S50terrier ] && [ -n \"\$(ls /usr/bin)\" ]"

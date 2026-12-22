@@ -181,6 +181,7 @@ void conn_open(int want_tls, uint16_t port, const char *host)
   if(port == 80) r.port = PROOF_HTTP_PORT;           /* the proof's warren has ports of its own */
 #endif
   strlcpy(r.host, host, sizeof(r.host));
+  push_host(host);                      /* the Terrier the rabbit polls: its broker */
 #ifdef BENCH
   /* On the bench the rabbit is the emulator's, its server the bench's
    * warren, whatever name the PIC asked for (logged on the page). */

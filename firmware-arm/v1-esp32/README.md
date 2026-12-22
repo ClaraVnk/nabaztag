@@ -85,7 +85,7 @@ never had a log one could read).
 
 | cmd | | answer |
 |---|---|---|
-| `S` | state | sta 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload: the serial number (6), the protocol's version, the signal (dBm) |
+| `S` | state | sta 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload: the serial number (6), the protocol's version, the signal (dBm), and since version 2 the Terrier's ring (bit 0 rung since the last `S`, bit 1 its session up) |
 | `O` | open: flags (bit 0: TLS), port (2), the server's name | at once; the connection is made behind |
 | `W` | write | 0, or why not |
 | `R` | read, at most payload[0] bytes | sta 0 open (the payload may be empty), 1 connecting, 2 closed by the server, 3 failed, 4 broken, 5 no Wi-Fi |
@@ -105,10 +105,11 @@ Measured on the 18LF6525 (application: 40,960 B):
 
 | build | flash | RAM |
 |---|---|---|
-| card (`make`) | 40,430 B | 2,362 B |
-| bridge (`make LINK=esp`) | 24,358 B | 2,174 B |
+| card (`make`) | 40,840 B | 2,368 B |
+| bridge (`make LINK=esp`) | 24,894 B | 2,182 B |
 
-16,072 B of flash come back. The card build is unchanged by this work.
+15,946 B of flash come back (measured 2026-12-21, the ring included). The
+card build is unchanged by the bridge's work.
 
 The rabbit's serial number, the MAC it gives the Terrier, is the bridge's
 to keep: its own MAC, or the old card's typed into its page, so the rabbit
@@ -208,6 +209,36 @@ Terrier's bytes (OpenSSL's ML-KEM-768 and TLS 1.3, or with `--terrier
 Measured there: 22.7 kB of stack for ML-KEM-768 (the exchange has a task
 of 32 kB). The real image (with the Wi-Fi) is 1,037,840 B. QEMU's times are not the
 chip's: none is given.
+
+`../emulator/tools/v1-ring-proof.sh` (PASS on 2026-12-21): the Terrier's
+ring (below) modelled by `--esp-ring-at`. Without a session the firmware
+polls every 10 s as before; with one, every 30 s, and a ring at 40 s makes
+a poll start 7 ms later, also with an answer lost and one corrupted.
+
+## The Terrier's ring
+
+The PIC polls the Terrier every 10 s: it cannot hold a session (about 4 KB
+of RAM, no TLS). The bridge can (`main/push.c`, version 0.3.0): it keeps
+one MQTT session in TLS 1.3 with the Terrier's broker (port 8883, the
+V4's), subscribed to `v1/<serial>/ring`. When something waits for the
+rabbit (a sound, asleep or awake, the ears, the base's colour) the Terrier
+publishes there; the ring carries nothing. The PIC, idle, asks `S` four
+times a second while the session is up (every 5 s otherwise), sees the
+ring in the answer's ninth byte and polls at once; with the session up it
+polls every 30 s instead of 10. What it receives is the same poll answer
+as ever. No session (no account, no broker, an old bridge): it polls as
+before.
+
+The account, asked for by the bridge alone: `POST /api/device/v1/claim`
+with a code of its own, then `/api/device/v1/token` every 5 s until the
+token comes. Granted at once when the claim comes from the address the
+rabbit polled from in the last ten minutes (the bridge carries those
+polls: same house); otherwise the owner accepts it on the rabbit's page,
+which also shows whether the session is up and can forget the bridge. The
+token lets `v1/<serial>/ring` in and `v1/<serial>/state` out, nothing
+else. The Terrier's name is the one the PIC connects to, kept in NVS. The
+bridge's page shows the session's state. The Terrier's side is its
+v1push module (private repository).
 
 ## On the bench, before the rabbit is opened
 

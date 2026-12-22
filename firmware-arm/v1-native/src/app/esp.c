@@ -21,7 +21,8 @@
  *
  *   'S'  state: 0 Wi-Fi up, 1 joining, 2 waiting to be set up; payload
  *        the serial number (6: the bridge's MAC, or the one given to it),
- *        its firmware version, the signal
+ *        its firmware version, the signal, and since version 2 the
+ *        Terrier's ring (bit 0: poll now, bit 1: its session is up)
  *   'O'  open: flags (1: TLS), port (2), the server's name
  *   'W'  write
  *   'R'  read: at most payload[0] bytes; status ESP_OPEN .. ESP_NO_WIFI

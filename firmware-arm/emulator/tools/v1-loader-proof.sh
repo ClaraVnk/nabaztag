@@ -15,7 +15,9 @@
 #   5. a corrupt PIC row: reinstalled from the slot; a corrupt slot on top:
 #      fall back to the other slot;
 #   6. an image that never feeds the watchdog (v33): after LS_MAX_TRIES boots
-#      the loader falls back to v30.
+#      the loader falls back to v30;
+#   7. back to an older version: on v31, the owner chooses v30; it is taken,
+#      installed and polls (no anti-rollback), and v31 offered to v31 is not.
 #
 #   tools/v1-loader-proof.sh          from firmware-arm/emulator, on a machine
 #                                     with podman (the dev VM, never HAOS)
@@ -40,6 +42,7 @@ echo "== build"
 podman build -q -t v1native-toolchain -f "$NATIVE/Containerfile" "$NATIVE" >/dev/null
 podman run --rm -v "$NATIVE":/src:z -w /src v1native-toolchain sh -c '
   make clean >/dev/null && make >/dev/null && make size &&
+  make app image APP_VERSION=30 >/dev/null &&
   make app image APP_VERSION=31 >/dev/null &&
   make app image APP_VERSION=32 KEY=keys/wrong.key | grep ^image &&
   make app image APP_VERSION=33 APP_TAG=33-broken APP_DEFS=-DAPP_BROKEN >/dev/null &&
@@ -51,7 +54,7 @@ HMAC30=$(grep -E '^image: board 0x25 version 30 ' "$OUT/build.log" | tail -1 | s
 podman build -q -t nabaztag-v1-native -f v1/Containerfile .. >/dev/null
 
 FW="$OUT/fw"; mkdir -p "$FW"
-cp "$NATIVE/out/18f6525/full.hex" "$NATIVE"/out/18f6525/app-3[123]*.img "$FW/"
+cp "$NATIVE/out/18f6525/full.hex" "$NATIVE"/out/18f6525/app-3[0123]*.img "$FW/"
 WARREN=
 warren() {
   [ -z "$WARREN" ] || { podman rm -f "v1warren-$PORT" >/dev/null 2>&1 || true; wait "$WARREN" 2>/dev/null || true; }
@@ -200,4 +203,24 @@ need "$L" 'uart: nabv1 native 30' "v30 did not come back"
 need "$L" 'uart: poll 1 done' "v30 did not poll after the fallback"
 echo "   v33 booted $(grep -c 'uart: nabv1 native 33' "$L") times, $(grep -c 'watchdog:' "$L") watchdog resets, then A: v30 polls at $(ms_of "$L" 'uart: poll 1 done') ms"
 
-echo "PASS v1-loader: seed, update, bad signature, $CUTS power cuts, corrupt row, corrupt slot, broken image ($OUT)"
+echo "== 7. back to an older version: v30 chosen on v31"
+restore s2
+warren --offer 31 --image /img/app-31.img
+emu --seconds 16 > "$OUT/run7a.log" 2>&1 || true
+L="$OUT/run7a.log"; healthy "$L"
+need "$L" 'uart: nabv1 native 31' "v31 did not run"
+none "$L" 'uart: update: v31 offered' "its own version was taken as an update"
+restore s2
+warren --offer 30 --image /img/app-30.img
+emu --seconds 45 > "$OUT/run7.log" 2>&1 || true
+L="$OUT/run7.log"; healthy "$L"
+need "$L" 'uart: update: v30 offered' "an older version was not taken"
+need "$L" 'uart: update: written, rebooting' "the slot was not completed"
+need "$L" 'uart: L: installed' "the loader did not install v30"
+need "$L" 'uart: nabv1 native 30' "v30 did not start"
+need "$L" 'uart: update: image confirmed' "v30 did not confirm itself"
+[ "$(grep -c 'uart: L: installed' "$L")" = 1 ] || fail "the loader installed more than v30 (a stale pending slot)"
+[ "$(grep -c 'uart: nabv1 native 31' "$L")" = 1 ] || fail "v31 came back after v30 was installed"
+echo "   v31 -> v30 installed and confirmed; v31 not offered to itself"
+
+echo "PASS v1-loader: seed, update, bad signature, $CUTS power cuts, corrupt row, corrupt slot, broken image, back to an older version ($OUT)"

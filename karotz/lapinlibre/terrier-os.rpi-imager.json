@@ -12,16 +12,16 @@
   },
   "os_list": [
     {
-      "name": "Terrier OS 1.0.2 (Karotz, beta)",
+      "name": "Terrier OS 1.0.3 (Karotz, beta)",
       "devices": ["karotz"],
       "description": "For a Karotz (Nabaztag v3), not a Raspberry Pi: LapinLibre with WPA3, built for Le Terrier. Set the Wi-Fi in the OS customisation (or in lapinlibre.txt on the key), then plug the key into the Karotz.",
-      "url": "https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-1.0.2/terrier-os-1.0.2.img.xz",
+      "url": "https://github.com/ClaraVnk/nabaztag/releases/download/terrier-os-1.0.3/terrier-os-1.0.3.img.xz",
       "init_format": "cloudinit",
-      "release_date": "2026-12-10",
+      "release_date": "2026-12-21",
       "extract_size": 67108864,
-      "extract_sha256": "adbac5f0398e831ebf33f958e0404a401a721a9ddc21f2ad0b834b413ddbbe1e",
-      "image_download_size": 24744496,
-      "image_download_sha256": "d7433845e5962dfd633616cc52141ad25badd68958d3225efa82bb2e70d36df2"
+      "extract_sha256": "1f20d91af1b3dd6c076060e603a7ee8b42c9c7393d573585ffbf94079edff2d7",
+      "image_download_size": 24741208,
+      "image_download_sha256": "b655e84f708d8f56821140602dcf1cff74c985e6bf74dd1a5f2317cc83da90ba"
     }
   ]
 }

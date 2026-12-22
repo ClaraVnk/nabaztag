@@ -674,6 +674,8 @@ void net_rx(uint16_t len)
 /* --- the clock ----------------------------------------------------------- */
 
 #ifdef LINK_ESP
+static uint16_t ring_at;
+static uint8_t live;
 void net_init(void) { state = NET_DOWN; timer = ticks(); }
 uint8_t net_state(void) { return state; }
 /* the same two as the card's (sound.c, main.c): an ESP build that no longer
@@ -705,7 +707,19 @@ void net_poll(void)
   if(t.st == T_CLOSED) {
     if(update_wanted()) { log_line("http: image"); http_open(REQ_IMAGE); return; }
     if(sound_wanted()) { log_line("http: sound"); http_open(REQ_SOUND); return; }
-    if(age < POLL_INTERVAL) return;
+    /* The Terrier's ring (the bridge's MQTT session, v1-esp32/main/push.c):
+     * asked four times a second while idle and the session up, a few bytes
+     * on the wire; every 5 s otherwise, to learn that it came up. Rung,
+     * the poll goes now; with the session up the polls may be three times
+     * rarer, as anything new rings (Clara, 2026-12-21). */
+    if((uint16_t)(ticks() - ring_at) >= (live ? MS_TO_TICKS(250) : MS_TO_TICKS(5000))) {
+      ring_at = ticks();
+      if(!esp_cmd('S', 0) && esp_len > 8) {
+        live = tx[8] & 2;
+        if(tx[8] & 1) { log_line("esp: rung"); age = POLL_INTERVAL * 3; }
+      }
+    }
+    if(age < (live ? POLL_INTERVAL * 3 : POLL_INTERVAL)) return;
     log_s("http: connect "); log_str(net_server); log_nl();
     connects++;
     http_open(REQ_POLL);

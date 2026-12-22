@@ -8,7 +8,7 @@ if(KX_PROOF)
 else()
   set(NET "wifi.c")
 endif()
-idf_component_register(SRCS "main.c" "link.c" "${NET}" "conn.c" "portal.c" "ota.c" "sig.c" "kx.c" "psk.c"
+idf_component_register(SRCS "main.c" "link.c" "${NET}" "conn.c" "portal.c" "ota.c" "sig.c" "kx.c" "psk.c" "push.c"
                             "../../upstream/tweetnacl/tweetnacl.c"
                             "../../vendor/mldsa-native/mldsa_native.c"
                             "../../vendor/mlkem-native/mlkem_native.c"

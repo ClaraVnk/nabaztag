@@ -36,7 +36,12 @@ static int  line_read(uint8_t *p, unsigned n) { return uart_read_bytes(PORT, p, 
 #endif
 
 static const struct link_host host = {
-  h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log
+  h_wifi, h_serial, h_rssi, conn_open, conn_write, conn_read, conn_close, wifi_setup, h_tx, portal_log,
+#ifdef BENCH
+  NULL                                  /* the bench's PIC talks to the bench's warren: no ring */
+#else
+  push_flags
+#endif
 };
 
 #ifdef KX_PROOF
@@ -106,6 +111,9 @@ void app_main(void)
 #endif
   conn_start();
   portal_start();
+#ifndef BENCH
+  push_start();
+#endif
 
   link_init(&pic_link, &host);
 #ifdef BENCH

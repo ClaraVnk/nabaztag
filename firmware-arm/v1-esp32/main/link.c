@@ -59,7 +59,8 @@ static void execute(struct link *l)
       h->serial(out);
       out[6] = LINK_VERSION;
       out[7] = (uint8_t)h->rssi();
-      answer(l, (uint8_t)h->wifi(), out, 8);
+      out[8] = (uint8_t)(h->ring ? h->ring() : 0);
+      answer(l, (uint8_t)h->wifi(), out, 9);
       break;
     case 'O':
       if(l->len < 4) { answer(l, LINK_FAILED, NULL, 0); break; }
