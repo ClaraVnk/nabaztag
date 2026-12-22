@@ -19,6 +19,11 @@
 # down (its belly blinks blue), the C3 beside it. reborn takes its Wi-Fi
 # from a phone instead: join the Nabaztag-xxxx network it opens, its page
 # asks. Then, violet: status, tx DBM, forget, host NAME.
+#
+# The board is an ESP32-C3 SuperMini unless told: BOARD=xiao before "flash
+# violet" writes the relay built for Seeed's XIAO ESP32C3 (../v1-relay
+# README, "Which board"); nothing else changes, the other commands are the
+# same on both. Its antenna goes on first.
 # No container, no ESP-IDF: setup puts esptool and pyserial in a Python
 # venv under ~/.cache/terrier-c3. flash writes what a local build left in
 # the mode's out/, else the published release, checked against its SHA-256
@@ -32,6 +37,8 @@ PY=$VENV/bin/python3
 RELEASES=https://github.com/ClaraVnk/nabaztag/releases/download
 RELAY_VER=0.2.0
 BRIDGE_VER=0.2.0
+BOARD=${BOARD:-supermini}
+case "$BOARD" in supermini|xiao) ;; *) echo "c3.sh: BOARD=$BOARD: supermini or xiao" >&2; exit 1 ;; esac
 
 die() { echo "c3.sh: $*" >&2; exit 1; }
 
@@ -75,10 +82,18 @@ fetch() {
 images() {
   case "$1" in
     violet)
-      if [ -f "$FW/v1-relay/out/v1-relay-full.bin" ]; then d=$FW/v1-relay/out
-      else d=$(fetch "v1-relay-$RELAY_VER" v1-relay-full.bin) || exit 1; fi
-      echo "0x0 $d/v1-relay-full.bin" ;;
+      # The relay's image is the board's: v1-relay-full.bin in out/ for the
+      # SuperMini, v1-relay-xiao-full.bin in out-xiao/ for the XIAO.
+      if [ "$BOARD" = xiao ]; then f=v1-relay-xiao-full.bin; o=$FW/v1-relay/out-xiao
+      else f=v1-relay-full.bin; o=$FW/v1-relay/out; fi
+      if [ -f "$o/$f" ]; then d=$o
+      else d=$(fetch "v1-relay-$RELAY_VER" "$f") || {
+             [ "$BOARD" = xiao ] && echo "c3.sh: the XIAO's image is in no release yet: build it, BOARD=xiao sh $FW/v1-relay/build.sh" >&2
+             exit 1; }
+      fi
+      echo "0x0 $d/$f" ;;
     reborn)
+      [ "$BOARD" = supermini ] || die "BOARD=$BOARD is for the relay (flash violet); the bridge is the SuperMini's"
       if [ -f "$FW/v1-esp32/out/v1-bridge.bin" ]; then d=$FW/v1-esp32/out; app=v1-bridge.bin
       else app=v1-bridge-$BRIDGE_VER.bin
            d=$(fetch "v1-bridge-$BRIDGE_VER" bootloader.bin partition-table.bin ota_data_initial.bin "$app") || exit 1; fi
@@ -102,7 +117,7 @@ case "${1:-}" in
     mode=${2:-}
     p=$(port) || exit 1
     args=$(images "$mode") || exit 1
-    echo "writing the $mode image to $p"
+    echo "writing the $mode image ($BOARD) to $p"
     # shellcheck disable=SC2086
     "$PY" -m esptool --chip esp32c3 --port "$p" --baud 460800 write_flash -z $args \
       || die "esptool failed: hold BOOT while plugging the C3 in, then run this again"
@@ -126,5 +141,5 @@ case "${1:-}" in
     need_venv; [ $# -eq 2 ] || die "usage: sh $0 $1 VALUE"
     p=$(port) || exit 1; "$PY" "$HERE/c3ctl.py" "$p" "$1" "$2" ;;
   *)
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

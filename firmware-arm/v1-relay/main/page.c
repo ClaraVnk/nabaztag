@@ -162,9 +162,13 @@ void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v)
     out(ctx, v->run == 2 ? (good ? " class=ok>" : " class=e>") : ">");
     out(ctx, says);
     out(ctx, T("</p><p style=color:var(--mut);font-size:12px>Pendant le réglage, ce réseau peut se couper un instant : "
-               "revenez sur cette page. La lumière du relais reste presque fixe tant qu'il travaille.</p><pre id=log>",
+               "revenez sur cette page.",
                "</p><p style=color:var(--mut);font-size:12px>During the set-up this network may drop for a moment: "
-               "come back to this page. The relay's light stays almost steady while it works.</p><pre id=log>"));
+               "come back to this page."));
+    if (v->light)               /* a XIAO has none: the page does not send one looking for it */
+        out(ctx, T(" La lumière du relais reste presque fixe tant qu'il travaille.",
+                   " The relay's light stays almost steady while it works."));
+    out(ctx, "</p><pre id=log>");
     esc(out, ctx, v->log);
     out(ctx, "</pre></fieldset>");
 

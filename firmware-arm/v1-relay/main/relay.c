@@ -50,18 +50,20 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include "board.h"
 #include "dnsmsg.h"
 #include "guard.h"
 #include "page.h"
+#include "panel.h"
 #include "relay_hooks.h"
 #include "v1setup.h"
 
 #define TAG "relay"
 #define RELAY_VERSION "0.2.0"
 #define DEFAULT_HOST "terrier.cyberloutre.fr"
-#define LED_GPIO  8         /* the SuperMini's blue LED, lit low */
-#define BOOT_GPIO 9         /* its BOOT button: a press, the set-up cell; another, the
-                             * rabbit is set up; held 3 s, the rabbit is forgotten */
+/* The light and the BOOT button are the board's (board.h). BOOT: a press,
+ * the set-up cell; another, the rabbit is set up; held 3 s, the rabbit is
+ * forgotten. */
 #define PAIR_WINDOW_MS (10 * 60 * 1000)
 #define SETUP_WINDOW_MS (10 * 60 * 1000)
 
@@ -427,6 +429,7 @@ static void view(page_view_t *v)
     v->run = s_rabbit_run;
     v->end = s_rabbit_rep.end;
     v->log = s_rabbit_log;
+    v->light = BOARD_HAS_LIGHT;
 }
 
 static esp_err_t page(httpd_req_t *req)
@@ -880,10 +883,16 @@ static void status_line(void)
     int addrs = s_guard.n_addrs, here = s_guard.stations;
     taskEXIT_CRITICAL(&s_mux);
     printf("relay %s: cell %s, house %s (%s), Terrier %s (%d address%s), rabbit %s%s, "
-           "%d dBm, %lu packets refused, %lu joins refused, up %lu s\n", RELAY_VERSION, s_cell,
+           "%d dBm, %lu packets refused, %lu joins refused, up %lu s", RELAY_VERSION, s_cell,
            s_ssid[0] ? s_ssid : "-", s_sta_up ? "up" : "down", s_host, addrs,
            addrs == 1 ? "" : "es", m, here ? " (here)" : "", s_tx_dbm, (unsigned long)dropped,
            (unsigned long)refused, (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS / 1000));
+#if !BOARD_HAS_LIGHT
+    /* No light on this board: what it would say, in words. */
+    printf(", no light on a %s: %s", BOARD_NAME,
+           panel_words(panel_state(s_sta_up, here, s_setup, s_rabbit_run == 1)));
+#endif
+    printf("\n");
 }
 
 static void forget(void)
@@ -992,29 +1001,20 @@ static void usb_task(void *arg)
 
 static void panel_task(void *arg)
 {
-    gpio_reset_pin(LED_GPIO);
-    gpio_set_direction(LED_GPIO, GPIO_MODE_OUTPUT);
-    gpio_reset_pin(BOOT_GPIO);
-    gpio_set_direction(BOOT_GPIO, GPIO_MODE_INPUT);
-    gpio_pullup_en(BOOT_GPIO);
+    gpio_reset_pin(BOARD_LED_GPIO);
+    gpio_set_direction(BOARD_LED_GPIO, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(BOARD_BOOT_GPIO);
+    gpio_set_direction(BOARD_BOOT_GPIO, GPIO_MODE_INPUT);
+    gpio_pullup_en(BOARD_BOOT_GPIO);
     int held = 0, t = 0;
     for (;;) {
         /* Steady: the rabbit is here. Slow blink: house joined, no rabbit.
-         * Fast blink: no house network. */
-        bool on;
-        if (!s_sta_up)
-            on = (t % 2) == 0;
-        else if (s_guard.stations)
-            on = true;
-        else
-            on = (t % 10) == 0;
-        /* Set-up cell: two quick blinks a second. */
-        if (s_setup)
-            on = (t % 10) == 0 || (t % 10) == 2;
-        /* Setting the rabbit up: lit, with a short wink. */
-        if (s_rabbit_run == 1)
-            on = (t % 10) < 8;
-        bool down = gpio_get_level(BOOT_GPIO) == 0;
+         * Fast blink: no house network. Two quick blinks a second: the
+         * set-up cell. Lit with a short wink: setting the rabbit up
+         * (panel.c). On a board with no light the same goes to a pad for
+         * an LED of one's own, and `status` says it in words (board.h). */
+        bool on = panel_lit(panel_state(s_sta_up, s_guard.stations, s_setup, s_rabbit_run == 1), t);
+        bool down = gpio_get_level(BOARD_BOOT_GPIO) == 0;
         if (!down && held >= 1 && held < 15) {   /* a short press, released */
             if (s_setup)
                 rabbit_start();                  /* the set-up cell is up: the rabbit's turn */
@@ -1031,7 +1031,7 @@ static void panel_task(void *arg)
         } else if (s_setup && !s_setup_until && s_sta_up) {
             setup_cell(false, 0);                /* first start, set over USB meanwhile */
         }
-        gpio_set_level(LED_GPIO, on ? 0 : 1);
+        gpio_set_level(BOARD_LED_GPIO, on ? BOARD_LED_LIT : !BOARD_LED_LIT);
         t++;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -1052,5 +1052,8 @@ void app_main(void)
     if (!s_ssid[0])
         setup_cell(true, 0);                    /* first start: until it is set */
     xTaskCreate(panel_task, "panel", 3072, NULL, 3, NULL);
+    ESP_LOGI(TAG, "board %s: %s GPIO%d, BOOT on GPIO%d", BOARD_NAME,
+             BOARD_HAS_LIGHT ? "its light on" : "no light of its own, an LED of yours on",
+             BOARD_LED_GPIO, BOARD_BOOT_GPIO);
     status_line();
 }

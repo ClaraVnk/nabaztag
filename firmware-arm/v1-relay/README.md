@@ -1,7 +1,8 @@
 # A Nabaztag v1's Wi-Fi relay (ESP32-C3)
 
 A v1's Wi-Fi card (Prism 2.5) knows open and WEP networks only; houses are
-WPA2/WPA3 now. The relay is an ESP32-C3 SuperMini beside the rabbit: a
+WPA2/WPA3 now. The relay is an ESP32-C3 board beside the rabbit (a
+SuperMini, or Seeed's XIAO ESP32C3: "Which board" below): a
 station of the house network, and a small access point of its own that the
 rabbit joins, with NAT between the two. **Nothing is flashed in the rabbit,
 no PICkit, no Raspberry Pi**: the relay points the rabbit's own setup page
@@ -13,6 +14,73 @@ resolved the Terrier, and its set-up cell took a phone once at 8 dBm. The
 rabbit's set-up by the relay (0.2.0) is proven against Violet's firmwares
 in the emulator, not yet on a rabbit; the NAT under a rabbit's traffic
 waits for one too.
+
+## Which board
+
+Two boards, the same chip (ESP32-C3 with 4 MB of flash and its own USB),
+one image each. `BOARD=xiao` in front of the build, the flash and the
+box's scripts chooses the second; without it everything is the SuperMini's,
+as before.
+
+| | ESP32-C3 SuperMini | Seeed Studio XIAO ESP32C3 |
+|---|---|---|
+| build | `sh build.sh` | `BOARD=xiao sh build.sh` |
+| write | `sh ../v1-c3/c3.sh flash violet` | `BOARD=xiao sh ../v1-c3/c3.sh flash violet` |
+| light | a blue LED (GPIO8) | none; the state in words, and pad D10 for an LED of one's own |
+| BOOT | GPIO9, beside the USB-C | GPIO9, at the far end, marked B |
+| antenna | on the board | none on the board: the one in the bag, on its U.FL socket |
+| size | 22.6 x 18.1 mm | 21 x 17.8 mm |
+| EU declaration of conformity | none found | published by Seeed |
+
+**Why the XIAO**: it is a board one can buy with a paper. Seeed publishes
+an EU declaration of conformity for it, under the Radio Equipment
+Directive 2014/53/EU and RoHS 2011/65/EU (EN 300 328 V2.2.2 for the radio,
+EN IEC 62368-1 for safety, among the standards listed):
+[SKU 113991054](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/113991054-EUDOC.pdf)
+(one board, signed in 2022) and
+[SKU 102010572](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/102010572-EUDOC.pdf)
+(the pack of three, signed in 2024). The SuperMini is sold unbranded by
+many makers; no such declaration was found for it. The SuperMini stays the
+default: it is the board the relay was proven on (Lazare, 2026-12-22).
+
+**The radio is left as the board's maker tested it.** The declaration is
+for the board as Seeed sells it: its own antenna, Espressif's radio
+settings. The relay sets no country, adds no channel, and never asks for
+more than ESP-IDF's stock 20 dBm: it starts at 8 dBm and `tx` goes from 2
+to 20, the same on both boards (`main/relay.c`, nothing in `main/board.h`
+touches the radio). An antenna with more gain than the one in the bag is
+outside that paper. The declaration is the board's; whoever sells a relay
+in a box answers for the whole of it.
+
+**The XIAO's antenna is not optional.** The board has none of its own: its
+radio goes to the small round U.FL socket between the two buttons and
+nowhere else (Seeed's schematic, v1.3). Press the supplied antenna's plug
+onto it before the first power-on; without it the relay reaches almost
+nothing. Nothing is to be set in the relay for it.
+
+**No light on a XIAO.** Its one LED is the battery charger's; the chip
+drives none (same schematic). What the SuperMini's LED says is said in
+words instead:
+
+- on the relay's page, the Status box (house joined or not, server found,
+  rabbit here or away), as on the SuperMini;
+- at the end of the `status` line on USB, one of the LED's five states:
+  `no light on a xiao: house joined, no rabbit`, or `no house network`,
+  `rabbit here`, `set-up cell up`, `setting the rabbit up`;
+- a press on BOOT is answered by `terrier-reglage-XXXX` showing up in the
+  phone's Wi-Fi list a few seconds later.
+
+For whoever wants a light all the same, the SuperMini's blinks also go to
+pad D10 (GPIO10): an LED and its resistor (330 ohms or so) between the 3V3
+and D10 pads, which are side by side, the LED's long leg to 3V3. Nothing
+needs soldering for the relay to work. D10 and not D8, where the
+SuperMini's LED is: GPIO8 is a strapping pin, and on a XIAO it is an open
+pad. The rabbit's own lights were not used for this: the relay carries the
+rabbit's traffic to the Terrier untouched, and lighting them would mean
+answering in the Terrier's place.
+
+The wrong image on a board does no harm: it starts (same chip, same BOOT
+pin) and blinks a pad that has no LED.
 
 ## Better than a MAC filter
 
@@ -43,12 +111,14 @@ repository's root (Python 3 is all it needs; no container, no ESP-IDF):
 
 ```
 sh firmware-arm/v1-c3/c3.sh setup                  # once
-sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay
+sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay (a XIAO: BOARD=xiao in front)
 sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
 ```
 
 `flash` writes the image `sh build.sh` leaves in out/ (a build output, not in git) if there is one, else the
-published release `v1-relay-0.2.0`, checked against its SHA-256 first. `wifi`
+published release `v1-relay-0.2.0`, checked against its SHA-256 first. A
+XIAO's image is built here for now (`BOARD=xiao sh build.sh`, in out-xiao/):
+release 0.2.0 has none, and `flash` says so. `wifi`
 goes as Improv Wi-Fi, so a name or a password with spaces arrives whole
 (the plain line stops at the first space). Then `rabbit`, `status`,
 `tx DBM`, `forget`, `host NAME` the same way. `status` asked of a relay
@@ -68,7 +138,8 @@ photographs every state of it on the host, light and dark. On that cell a phone
 reaches the page, DHCP and DNS, nothing else, not even the Terrier
 (`guard_setup`, tested in `test/guard_test.c`); the house's side never
 sees the page. Held 3 s, BOOT still forgets the rabbit. The LED blinks
-twice a second while the set-up cell is up.
+twice a second while the set-up cell is up (a XIAO has no LED: "Which
+board").
 
 ## The rabbit: set up by the relay
 
@@ -119,12 +190,15 @@ other way (the Pi, `../v1-setup`) is bound when it is the first to join.
 
 Other lines: `host NAME` (another Terrier), `tx DBM` (2-20, see Power),
 `forget`, `rabbit stop`. The LED: steady, the rabbit is there; slow blink,
-house joined and no rabbit; fast blink, no house network.
+house joined and no rabbit; fast blink, no house network. On a XIAO the
+`status` line says it in words.
 
 **8 dBm by default** (`tx 20` for the old full power): at 20 dBm Clara's
 iPhone never associated with the set-up cell, and did at the first try at 8
 (2026-12-22). A SuperMini's antenna is badly matched; full power garbles
 its own frames. The bridge (`../v1-esp32`, the same board) does the same.
+A XIAO starts at 8 dBm too, until one is measured with its own antenna:
+lower than the board may do, never higher.
 
 ## Power
 
@@ -150,6 +224,27 @@ colour. `sh box/render.sh` writes the three STLs; `sh box/preview.sh` the
 picture, rendered with EEVEE on the dev VM's GPU. Check the board's
 dimensions with calipers against the `.scad`'s first lines before printing.
 
+**A XIAO's box**: `BOARD=xiao sh box/render.sh` (and `box/preview.sh` the
+same way). Its places are read in Seeed's own board file (KiCad, v1.3):
+the USB-C in the middle of one short side, BOOT, the antenna socket and
+RESET in a row at the other end; a hole for BOOT, none for a light. Two
+shapes, after where the antenna goes (40 x 20 mm, flexible, sticky back,
+80 mm of cable, as Seeed sells it for this board; measure the one in the
+bag):
+
+- **inside**, the default: 69.4 x 26.7 x 12.2 mm. A bay past the board's
+  far end; the antenna is stuck under the lid there, between four corner
+  marks, clear of the board's copper, its cable coiled in the bay. Nothing
+  hangs out.
+- **outside**, `BOARD=xiao ANTENNA=slot sh box/render.sh`: 29.9 x 21.5 x
+  12.2 mm. The cable leaves by a notch in the far wall, laid in before the
+  lid closes; the antenna is stuck beside the box.
+
+Not in Seeed's file, so to measure before printing: the PCB's thickness
+(1.2 mm taken, the USB-C's opening made 0.6 mm taller for it) and the
+height of the antenna's plug once on its socket (2.5 mm allowed). The
+SuperMini's box is unchanged: the same facets as before, compared.
+
 ## Proof
 
 `sh test/run.sh`: the rules on the host (Alpine, UBSan), 49 checks -- who
@@ -157,7 +252,10 @@ joins, what is routed, what the DNS answers -- then the control: the same
 tests against a relay that routes everything must fail (15 route checks
 catch it); then the gates of the rabbit's set-up (`test/setup_test.c`):
 what is taken for a rabbit's cell and page, and that nothing is sent to
-what is not. `build.sh` then checks in the ELF that `ip4_input` calls the
+what is not; then the light of each board (`test/panel_test.c`): its
+blinks, tick by tick, against the lines `main/relay.c` had before there
+were two boards, its pins, its words, the page's sentence about the light;
+and a blink moved by one tick must be caught. `build.sh` then checks in the ELF that `ip4_input` calls the
 guard (`objdump`), so the rules are on the path, not beside it.
 
 `sh ../emulator/tools/v1-relay-setup-proof.sh` (dev VM, ~5 min): the
@@ -173,6 +271,38 @@ a rabbit not in setup mode is sent nothing. (Found on the way: the
 emulator's card raised no Alloc event after a transmit, so Violet's
 firmware waited 340 ms per frame and the 1.4b's watchdog cut the page in
 the middle; fixed in `../emulator/v1/prism.c`.)
+
+`sh ../emulator/tools/v1-relay-board-proof.sh` (dev VM, ~10 min with the
+two builds): **each board's image, the one that is flashed**, in
+Espressif's QEMU for the ESP32-C3, watched from outside with gdb. The
+SuperMini's is the witness: its light on GPIO8, its `status` line ending
+as it always did. The XIAO's: the same five blinks on GPIO10 (D10), no
+other pin touched, GPIO8 left alone, its state in words at the end of
+`status`. On both, BOOT read on GPIO9: a short press asks for the set-up
+cell, a second for the rabbit's set-up, three seconds forget the rabbit.
+Control: the SuperMini's image held to the XIAO's pins and words fails.
+That QEMU has no radio, no USB console and no real pins: the script steps
+over the Wi-Fi's start and says so
+(`../emulator/tools/v1_relay_board_gdb.py`), and what it sees is the
+firmware's call at the GPIO driver's door, not a level on a pad. It
+tells the two images apart; it cannot tell the two boards apart.
+
+### What only a XIAO will tell
+
+Nothing here has run on a XIAO yet. For the first one:
+
+- that it starts and joins the house with its antenna on (the image, the
+  chip and the flash are the SuperMini's, but no XIAO has been written);
+- how far it reaches at 8 dBm with Seeed's antenna, in the box (antenna
+  under the lid) and out of it, and whether a phone joins the set-up cell
+  at 8 and at 20 dBm: the SuperMini's trouble at 20 was its antenna's;
+- that BOOT, a very small button here, answers a paper clip through the
+  lid's hole, and that the hole falls on BOOT and not on RESET;
+- that an LED between 3V3 and D10 blinks as the SuperMini's;
+- that the box fits: the PCB's thickness, the plug's height, the bay for
+  80 mm of cable;
+- the rabbit's side, as for the SuperMini below (it was proven on Lazare
+  with a SuperMini, not with a XIAO).
 
 What only a C3 beside a rabbit will tell: that `esp_wifi_80211_tx` puts
 these frames in the air and that the Prism card takes them (the emulator
