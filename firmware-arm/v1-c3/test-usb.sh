@@ -26,6 +26,11 @@ echo "== a relay that has just started: status waits for the house, and says so"
 out=$(python3 c3ctl.py $P2 wifi "Box" "ok"); echo "$out"
 echo "$out" | grep -q "still joining the house: waiting" || { echo "FAIL: no word of the wait"; fail=1; }
 echo "$out" | tail -1 | grep -q "house Box (up).*(1 address)" || { echo "FAIL: status answered the young relay (down)"; fail=1; }
+echo "== a XIAO, which has no light: its status line says the state in words, and status still waits"
+RELAY_TAIL=", no light on a xiao: house joined, no rabbit" /tmp/fake 5 > /tmp/pty3 & sleep 0.5; P3=$(cat /tmp/pty3)
+out=$(python3 c3ctl.py $P3 wifi "Box" "ok"); echo "$out"
+echo "$out" | grep -q "still joining the house: waiting" || { echo "FAIL: no word of the wait (xiao)"; fail=1; }
+echo "$out" | tail -1 | grep -q "house Box (up).*(1 address).*no light on a xiao: house joined, no rabbit$" || { echo "FAIL: the state in words did not come whole"; fail=1; }
 echo "== control: the plain line would have cut the name"
 printf "wifi Box de Clara x\n" | awk "{print \"sscanf %64s gives: \" \$2}"
 [ $fail = 0 ] && echo PASS || { echo FAILED; exit 1; }'

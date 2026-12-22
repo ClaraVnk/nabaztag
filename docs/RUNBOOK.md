@@ -1354,15 +1354,33 @@ configuration pages, or save and restore them, before it is tried again.
 ### A Nabaztag v1 on a WPA2/WPA3 network: the ESP32-C3 relay
 
 `firmware-arm/v1-relay/` (README.md there). Nothing flashed in the rabbit:
-an ESP32-C3 SuperMini beside it joins the house network and offers the
+an ESP32-C3 board beside it joins the house network and offers the
 rabbit a cell of its own, which reaches the Terrier and nothing else.
+
+Two boards (`firmware-arm/v1-relay/main/board.h`; the README's "Which
+board"): the ESP32-C3 SuperMini, the default, the one proven on a rabbit;
+and Seeed's XIAO ESP32C3, the one with an EU declaration of conformity
+(RED 2014/53/EU:
+[SKU 113991054](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/113991054-EUDOC.pdf),
+[SKU 102010572](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/102010572-EUDOC.pdf)).
+`BOARD=xiao` in front of a command is the XIAO; nothing in front, the
+SuperMini. A XIAO has no antenna of its own (plug the supplied one on its
+U.FL socket first) and no light (its state is at the end of `status`, in
+words). The radio's settings are the same on both and stay inside the
+board's stock ones: no country set, 8 dBm by default, never above 20.
 
 Installing one (Mac, Linux or a Raspberry Pi, the C3 on USB):
 
     sh firmware-arm/v1-c3/c3.sh setup                  # once
-    sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay
+    sh firmware-arm/v1-c3/c3.sh flash violet           # writes the relay (SuperMini)
+    BOARD=xiao sh firmware-arm/v1-c3/c3.sh flash violet   # or: on a XIAO, its antenna on
     sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
     sh firmware-arm/v1-c3/c3.sh rabbit                 # the relay sets the rabbit up
+
+The XIAO's image is in no release yet (0.2.0 has the SuperMini's only):
+build it first, `BOARD=xiao sh firmware-arm/v1-relay/build.sh` on the dev
+VM, which leaves it in out-xiao/ beside the SuperMini's out/ (build
+outputs, not in git); `flash` takes it from there.
 
 Before `rabbit`: unplug the rabbit, plug it back in with its head held down
 (belly blinking blue), the C3 beside it. The relay joins the rabbit's ad
@@ -1375,16 +1393,32 @@ is up. `status` on a relay that has just started waits for the house.
 
 Building and proving it:
 
-    sh firmware-arm/v1-relay/test/run.sh       # the rules and the set-up's gates on the host, and their control
-    sh firmware-arm/v1-c3/test-usb.sh         # c3.sh's USB talk against the relay's parser
+    sh firmware-arm/v1-relay/test/run.sh       # the rules, the set-up's gates and each board's light on the host, and their controls
+    sh firmware-arm/v1-c3/test-usb.sh         # c3.sh's USB talk against the relay's parser (a XIAO's status line too)
     sh firmware-arm/v1-relay/test/page-shots.sh   # its page, every state, fr/en, light/dark (PNG)
-    sh firmware-arm/v1-relay/build.sh          # the image (dev VM), with the hook check
-    sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU)
+    sh firmware-arm/v1-relay/build.sh          # the image (dev VM), with the hook and board checks; BOARD=xiao: the XIAO's
+    sh firmware-arm/v1-relay/box/render.sh   # the box's STLs; box/preview.sh its picture (GPU); BOARD=xiao [ANTENNA=slot]: the XIAO's
+    cd firmware-arm/emulator && tools/v1-relay-board-proof.sh   # dev VM, ~10 min with the two builds (--no-build: 2 min), PASS/FAIL:
+    # both boards' images, as flashed, in Espressif's QEMU for the C3 under gdb
+    # (tools/v1_relay_board_gdb.py): the light's pin (GPIO8, the witness; GPIO10
+    # on a XIAO) and no other, the five blinks, BOOT on GPIO9 and what a press
+    # asks for, the status line; control: the SuperMini's image held to the
+    # XIAO's fails. No radio there: the Wi-Fi's start is stepped over, and
+    # nothing is learnt about the XIAO's antenna
     cd firmware-arm/emulator && tools/v1-relay-setup-proof.sh   # dev VM, ~5 min, PASS/FAIL:
     # the relay's own IBSS, ARP, TCP and set-up (built for the host) against
     # Violet's 2.0b and 1.4b in setup mode (nabv1 --press 0 1 --air 47001 47002:
     # the card's ad hoc cell as 802.11 frames on UDP), clean and with 20 % of
     # the frames lost; controls: ToDS set is dropped, no setup mode = nothing sent
+
+2026-12-23: the production image does not start by itself in that QEMU
+(esp_develop_9.0.0_20240606). It waits for ever in
+`adc2_init_code_calibration`, a constructor the Wi-Fi's PHY links in, run
+before `app_main`: QEMU has no SAR ADC (seen with gdb attached). The board
+proof returns from it; the bridge's proofs never met it because their
+build puts QEMU's Ethernet in the Wi-Fi's place. Nothing has run on a real
+XIAO yet: the README's "What only a XIAO will tell" is the list for the
+first one.
 
 2026-12-22, first run of 0.1.0 on a real C3: at 20 dBm an iPhone never
 associated with `terrier-reglage-XXXX`, at 8 dBm at the first try (8 is

@@ -62,6 +62,9 @@ project brings them back:
     setup page itself and lets it reach the Terrier only. Nothing to open,
     nothing to flash in the rabbit; set up from a phone. Proven on Lazare on
     22 December 2026. A box to print in 3D is in `firmware-arm/v1-relay/box/`.
+    The board is an ESP32-C3 SuperMini, or Seeed's XIAO ESP32C3, which has an
+    EU declaration of conformity (`BOARD=xiao`; not yet run on a real one:
+    [which board](firmware-arm/v1-relay/README.md#which-board)).
   - **Reborn: our own firmware** (`firmware-arm/v1-native/`, in C for its
     PIC18), written once with a PICkit over ICSP, and the ESP32-C3 *inside*
     the rabbit on its J3 serial header, in place of the Wi-Fi card

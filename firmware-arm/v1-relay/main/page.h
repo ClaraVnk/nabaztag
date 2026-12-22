@@ -21,6 +21,7 @@ typedef struct {
     int  run;                   /* the rabbit's set-up: 0 never, 1 running, 2 ended */
     int  end;                   /* v1setup_end_t, when ended */
     const char *log;            /* its telemetry */
+    bool light;                 /* the board has a light to speak of (board.h) */
 } page_view_t;
 
 typedef void (*page_out_t)(void *ctx, const char *text);

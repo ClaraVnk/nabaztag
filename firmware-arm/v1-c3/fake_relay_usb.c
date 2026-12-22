@@ -29,7 +29,9 @@ static time_t t0; static int join_at;
 static void line(char*l){
   long up=(long)(time(NULL)-t0);
   if(!strncmp(l,"status",6)){dprintf(fd,"relay 0.2.0: cell terrier-beef, house %s (%s), Terrier terrier.example.com (%d address), "
-    "rabbit none, 8 dBm, 0 packets refused, 0 joins refused, up %ld s, pass-len %zu\n",s_ssid[0]?s_ssid:"-",up>=join_at?"up":"down",up>=join_at,up,strlen(s_pass));}
+    "rabbit none, 8 dBm, 0 packets refused, 0 joins refused, up %ld s, pass-len %zu%s\n",s_ssid[0]?s_ssid:"-",up>=join_at?"up":"down",up>=join_at,up,strlen(s_pass),
+    /* RELAY_TAIL: what a board with no light adds to the line (relay.c, status_line) */
+    getenv("RELAY_TAIL")?getenv("RELAY_TAIL"):"");}
   else if(!strncmp(l,"rabbit",6)){dprintf(fd,"rabbit set-up: started (its head held at power-on, belly blinking blue)\n"
     "rabbit: +0 ms  start: looking for a rabbit in setup mode (belly blinking blue), 120 s\nI (123) wifi: noise\n"
     "rabbit: +1620 ms  find: cell nabaztagEF on channel 11, rabbit ..beef, -41 dBm, after 1 round\nrabbit set-up: done\n");}
