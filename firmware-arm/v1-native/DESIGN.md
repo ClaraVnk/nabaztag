@@ -545,6 +545,8 @@ meaning; ours start at 0x10:
 | 14 sleep | until (2: minutes) | the LEDs off for that long (4 minutes at most; the Terrier says it again at each poll of the night), and the sound offered in the same answer left with the Terrier. The polls go on |
 | 15 config | server name, SSID, key, language, flags (TLV) | written to the configuration page (both copies); takes effect at the next boot |
 | 16 confirm | none | the Terrier saw this version: the application confirms the loader's state now instead of at the first answered poll (optional; the first poll already does it) |
+| 17 nose | mode (1): 0 off, 1 a flash every two seconds, 2 two | the bridge's build only (`cp=` bit 02): the top LED in violet over the breath, as a tag's nose says something waits; not over ordered LEDs, the key's colours, "no server", nor asleep. Kept until told otherwise; the Terrier says it with every answer |
+| 18 volume | the OKI's attenuation for the sounds (1): 03 to 0F, FF the switch's own | the bridge's build only (`cp=` bit 04): register 63 at each sound, where a v1 had its three-position switch only; the switch on silent still silences. Kept in RAM; the Terrier says it with every answer |
 
 The request keeps Violet's shape (`sn`, `v`, `st`, `tc`, `sd`) so that the
 Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
@@ -685,3 +687,10 @@ more than 60,000 B: 30 s more of a rabbit that hears nothing; they read
 0000. +56 B (26,464 to 26,520 B). Proof:
 `../emulator/tools/v1-reborn-long-sound-proof.sh`. What would shorten the
 wait: a faster line (the bridge and the PIC both at 230,400), not tried.
+
+The nose and the volume (2026-12-22), for the Terrier's API and the apps:
+frames 17 and 18 above, in the bridge's build, +350 B (26,520 to
+26,870 B). The steps of register 63 between 03 and 0F were not heard on a
+rabbit: the Terrier spreads 100 to 0 % evenly over them
+(`v1native.volume_att`), to correct by ear. The five LEDs of the API are
+frame 12, as it was. Proof: `../emulator/tools/v1-reborn-api-proof.sh`.

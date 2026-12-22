@@ -111,6 +111,13 @@ static void oki_ms(uint8_t ms)
  * positions are 03 now, and 00 (the jingle's "loud") stays out. */
 static const __code uint8_t att[3] = { 0x0F, 0x03, 0x03 };
 static uint8_t oki_level;       /* the switch at the last start: 0 silent, 1 normal, 2 loud */
+#ifdef LINK_ESP
+/* The volume the owner set on the Terrier (frame 18, 2026-12-22): the
+ * value of register 63 for the sounds, 03 (the loudest we ever play, the
+ * switch's own) to 0F; FF: none set. A v1 had its three-position switch
+ * and nothing else. The switch on silent still silences. */
+uint8_t oki_att = 0xFF;
+#endif
 
 void oki_init(void)
 {
@@ -186,7 +193,12 @@ void oki_play(uint16_t page, uint32_t length)
   if(oki_level == 0) { log_line("oki: silent (sound switch)"); oki_last = 2; return; }
   /* The program's VOL, as Violet's 0x1FBC writes it: the attenuation, the
    * ADPCM volume, and 45 <- 00 as long as nothing plays (0x1F9A). */
-  oki_wr(0x63, att[oki_level]); oki_wr(0x39, 0x05); oki_wr(0x45, 0x00);
+#ifdef LINK_ESP
+  oki_wr(0x63, oki_att <= 0x0F ? oki_att : att[oki_level]);
+#else
+  oki_wr(0x63, att[oki_level]);
+#endif
+  oki_wr(0x39, 0x05); oki_wr(0x45, 0x00);
   flash_read(page, 8, &rate, 1);
   rate = rate == 0x1F ? 3 : rate == 0x7D ? 7 : 6;
   log_s("oki: play "); log_dec((uint16_t)length); log_s(" B rate "); log_dec(rate); log_nl();

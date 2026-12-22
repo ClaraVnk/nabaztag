@@ -100,6 +100,15 @@ static uint16_t served_at, blink_at;
 #else
 #define NOSERVER 0
 #endif
+#ifdef LINK_ESP
+/* The nose (frame 17, 2026-12-22), as a tag's says "something waits for
+ * you": the top LED in violet over whatever shows, a flash every two
+ * seconds, or two. Not over LEDs the Terrier ordered, the key's colours,
+ * "no server", nor asleep. */
+uint8_t nose_mode;
+static uint8_t  nose_step;
+static uint16_t nose_at;
+#endif
 static void show(uint16_t on)
 {
   net_leds = on;                        /* the network's LEDs, back after an order */
@@ -318,6 +327,14 @@ void main(void)
       blink_at = ticks();
       noserver ^= 3;
       show(noserver == 1 ? NOSERVER_ON | LED_BOT_G : LED_BOT_G);
+    }
+    if((uint16_t)(ticks() - nose_at) > MS_TO_TICKS(250)) {
+      uint16_t on = leds & ~(LED_TOP_R | LED_TOP_B);
+      nose_at = ticks();
+      nose_step = (nose_step + 1) & 7;
+      if(nose_mode && !ordered && !KEYED && !noserver && !net_slept && net_leds == LED_REST
+         && (nose_step == 0 || (nose_step == 2 && nose_mode == 2))) on |= LED_TOP_R | LED_TOP_B;
+      if(on != leds && !ordered && !KEYED && !noserver) { leds = on; leds_set(on); }
     }
 #endif
     if(KEYED) ;

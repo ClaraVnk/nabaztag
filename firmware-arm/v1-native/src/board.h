@@ -277,6 +277,8 @@ uint8_t ears_busy(void);
 #define ESP_NO_WIFI     5
 extern uint8_t net_tx[340];
 extern uint8_t esp_status, esp_len, esp_setup_wanted;
+extern uint8_t nose_mode;               /* main.c: frame 17 */
+extern uint8_t oki_att;                 /* oki.c: frame 18 */
 extern uint8_t net_slept;               /* net.c: the last answered poll said asleep */
 uint8_t esp_cmd(uint8_t cmd, uint8_t len);
 #endif

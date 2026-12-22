@@ -424,8 +424,9 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       /* the bridge's Wi-Fi, as its last 'S' said it (key_seen) */
       if(bt_have) { puts_code("&bt="); for(i = 0; i < BT_LEN; i++) put_hex_upper(bt[i]); }
       /* what this build takes that an older one does not, a bit each
-       * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c) */
-      puts_code("&cp=01");
+       * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c), 02 the nose (frame 17),
+       * 04 the volume (frame 18) */
+      puts_code("&cp=07");
 #endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */
@@ -580,6 +581,10 @@ static void http_byte(uint8_t c)
       }
       if(t.ftype == 0x15) config_frame_byte(c, t.flen == 1);   /* ours: settings, TLV */
       if(t.ftype == 0x16 && t.flen == 1) leds_rest(c);         /* ours: the base's breathing colour */
+#ifdef LINK_ESP
+      if(t.ftype == 0x17 && t.flen == 1) nose_mode = c;        /* ours: the nose, 0 off, 1 blinking, 2 twice */
+      if(t.ftype == 0x18 && t.flen == 1) oki_att = c;          /* ours: the volume, the OKI's attenuation; FF the switch's own */
+#endif
       if(t.ftype == 0x11) {                         /* ours: the ears' places, left then right */
         if(t.flen == 2) t.word = c;
         else if(t.flen == 1) ears_goto((uint8_t)t.word, c);
