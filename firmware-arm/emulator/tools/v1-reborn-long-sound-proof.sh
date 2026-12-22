@@ -67,7 +67,7 @@ at() { grep -m1 "$2" "$OUT/$1.log" | sed -E 's/^\[ *([0-9]+) ms\].*/\1/'; }
 played() {
   f="$OUT/t/$2"; size=$(wc -c < "$f"); data=$((size - 16))
   crc=$(python3 -c 'import binascii, sys; print("%04X" % binascii.crc_hqx(open(sys.argv[1], "rb").read()[16:], 0xFFFF))' "$f")
-  grep -q 'p3.jsp.*&cp=0[13579BDF]' "$OUT/$1.warren" || fail "$1: the poll does not say it takes long sounds (cp= bit 01)"
+  grep -q 'p3.jsp.*&cp=[0-9A-F][13579BDF]' "$OUT/$1.warren" || fail "$1: the poll does not say it takes long sounds (cp= bit 01)"
   a=$(at "$1" 'uart: http: sound'); b=$(at "$1" 'uart: sound: in'); c=$(at "$1" 'uart: sound: playing'); d=$(at "$1" 'uart: oki: done')
   [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] || { grep 'uart: sound\|uart: http\|uart: oki' "$OUT/$1.log" | tail -8; fail "$1: the sound was not fetched and played"; }
   o=$(grep 'oki: fifo of .* ms from start to stop' "$OUT/$1.log" | tail -1)
