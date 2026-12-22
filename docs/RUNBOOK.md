@@ -1507,7 +1507,7 @@ tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
 
 The bridge's set-up pages (`firmware-arm/v1-esp32/main/portal.c`) are
 Naboot's for a v1: its style sheets taken from `firmware-arm/pages` at
-build time (`tools/mkstyle.py`), its sections, in French or English by
+build time (`firmware-arm/v1-esp32/tools/mkstyle.py`), its sections, in French or English by
 Accept-Language. Proven on the same QEMU image, where port 8080 stands for
 the access point's side and a list for the scan (no radio there):
 
