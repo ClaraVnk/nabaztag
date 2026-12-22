@@ -13,7 +13,9 @@ on every answer offers the first one waiting (frame 13, its length) and
 each GET /vl/v1/snd takes one out. --asleep-polls FROM TO: frame 14 in the
 answers to those polls, as the Terrier says the night at each poll.
 --ears-from POLL LEFT RIGHT: frame 11 says these places from that poll on
-(an ear order in the same answer as a sound).
+(an ear order in the same answer as a sound). --sound-at POLL offers --sound
+in that poll's answer instead of the second; --sound-cut BYTES closes the
+connection that far into it.
 """
 import argparse
 import socket
@@ -25,6 +27,8 @@ p.add_argument("--offer", type=int, default=0, help="frame 10: the version offer
 p.add_argument("--image", help="the file GET /vl/v1/fw serves")
 p.add_argument("--leds", help="frame 12 in the second answer: five LEDs (bits R1 G2 B4, top first) and seconds, as 1,2,4,3,7,3")
 p.add_argument("--sound", help="frame 13 in the second answer: an Audi file, served at GET /vl/v1/snd")
+p.add_argument("--sound-at", type=int, default=2, help="the poll whose answer offers --sound (2: before the ears have found their homes)")
+p.add_argument("--sound-cut", type=int, default=0, help="GET /vl/v1/snd sends that many bytes of --sound and closes: a connection lost under a sound")
 p.add_argument("--asleep", type=int, default=0, help="frame 14 in the third answer: asleep for MINUTES")
 p.add_argument("--config", nargs=2, metavar=("SERVER", "SSID"), help="frame 15 in the third answer")
 p.add_argument("--rest", type=int, help="frame 16 with every answer: the base's breathing colour (bits R1 G2 B4)")
@@ -55,8 +59,7 @@ if a.leds:
     v = [int(x) for x in a.leds.split(",")]
     ONCE += bytes([0x12, 0, 0, 6] + v[:6])
 SOUND = open(a.sound, "rb").read() if a.sound else b""
-if SOUND:
-    ONCE += bytes([0x13, 0, 0, 4, 1]) + len(SOUND).to_bytes(3, "big")
+OFFER = bytes([0x13, 0, 0, 4, 1]) + len(SOUND).to_bytes(3, "big") if SOUND else b""
 THIRD = b""
 if a.asleep:
     THIRD += bytes([0x14, 0, 0, 2]) + a.asleep.to_bytes(2, "big")
@@ -106,6 +109,8 @@ while True:
         if mine:
             polls = 1 if "st=00" in first else polls + 1
             more = ONCE if polls == 2 else THIRD if polls == 3 else b""
+            if polls == a.sound_at:
+                more += OFFER
             if a.asleep_polls and a.asleep_polls[0] <= polls <= a.asleep_polls[1]:
                 more += bytes([0x14, 0, 0, 2, 0, 1])
             for lo, hi, hx in a.frames:
@@ -119,6 +124,9 @@ while True:
         ctype = b"text/html;charset=ISO-8859-1"
     head = (b"HTTP/1.0 200 OK\r\nContent-Type: " + ctype + b"\r\n"
             b"Content-Length: %d\r\n\r\n" % len(body))
+    if "/vl/v1/snd" in first and a.sound_cut:
+        body = body[:a.sound_cut]
+        print("SOUND cut at", len(body), flush=True)
     try:
         c.sendall(head + body)
     except OSError as e:

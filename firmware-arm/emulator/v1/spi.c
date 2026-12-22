@@ -69,6 +69,7 @@ int flash_ready(void) { return 1; }
  * native firmware writes a fetched sound a page at a time from inside the
  * network's receive (2026-12-20): instant writes hid what that costs. */
 static uint64_t busy_cycles, busy_until;
+static unsigned long flash_busy_reads;    /* reads of the main memory while a page programmed */
 void spi_flash_busy(unsigned ms) { busy_cycles = (uint64_t)ms * CYCLES_HZ / 1000; }
 
 static unsigned addr_bytes(uint8_t op)
@@ -145,6 +146,10 @@ static uint8_t flash_byte(uint8_t in)
       break;
     case 0x68: case 0xE8:                               /* continuous array read */
       out = mem[fc.page][fc.byte];
+      /* A page programming: the main memory cannot be read (the AT45DB
+       * answers its status only). Zeros here, and counted, so a firmware
+       * that reads then is heard and seen. */
+      if(B.pic.cycles < busy_until) { out = 0x00; if(fc.n == na + nd + 2) flash_busy_reads++; }
       if(++fc.byte == page_size) { fc.byte = 0; fc.page = (fc.page + 1) % PAGES; }
       break;
     case 0x54: case 0xD4: out = buf[0][fc.byte]; fc.byte = (fc.byte + 1) % page_size; break;
@@ -193,6 +198,19 @@ static unsigned long fifo_in, fifo_lost, fifo_dry;
 static int fifo_fed;
 static unsigned fifo_low;                /* the least it held when a refill came, once it had been half full */
 static int fifo_primed;
+/* What the chip was given, to hold against the file (a sound played while
+ * it arrives, 2026-12-22): the CRC-16/CCITT-FALSE of the bytes written to
+ * register 01 since the start, and when the first of them came. */
+static uint16_t fed_crc;
+
+static void fed_add(uint8_t b)
+{
+  fed_crc = (uint16_t)((fed_crc >> 8) | (fed_crc << 8));
+  fed_crc ^= b;
+  fed_crc ^= (uint8_t)fed_crc >> 4;
+  fed_crc ^= (uint16_t)(fed_crc << 12);
+  fed_crc ^= (uint16_t)((fed_crc & 0xFF) << 5);
+}
 
 void spi_oki_fifo(unsigned depth) { fifo_depth = depth; }
 
@@ -253,6 +271,8 @@ static uint8_t oki_byte(uint8_t in)
   if(fifo_depth && oki_reg == 0x01) {
     if(fifo_level > fifo_depth / 2) fifo_primed = 1;
     if(oki_n == 2 && fifo_primed && fifo_level < fifo_low) fifo_low = fifo_level;
+    if(!fifo_in) board_log("oki: first sample");
+    fed_add(in);
     fifo_in++; fifo_fed = 1;
     if(fifo_level >= fifo_depth) fifo_lost++; else fifo_level++;
   }
@@ -294,10 +314,13 @@ static void oki_release(void)
       if((oki_first & 1) && !(oki_regs[0x33] & 1)) {
         fifo_level = 0; fifo_fed = 0; fifo_at = fifo_start = B.pic.cycles;
         fifo_in = fifo_lost = fifo_dry = 0; fifo_low = fifo_depth; fifo_primed = 0;
+        fed_crc = 0xFFFF;
       }
       if(!(oki_first & 1) && (oki_regs[0x33] & 1))
         board_log("oki: fifo of %u: %lu bytes in, %lu lost on a full fifo, empty %lu time(s), %lu ms from start to stop, %u bytes left at the leanest refill",
                   fifo_depth, fifo_in, fifo_lost, fifo_dry, us(B.pic.cycles - fifo_start) / 1000, fifo_low);
+      if(!(oki_first & 1) && (oki_regs[0x33] & 1))
+        board_log("oki: fed crc %04X, %lu read(s) of the serial flash while it programmed", fed_crc, flash_busy_reads);
     }
     oki_regs[oki_reg] = oki_first;
     oki_set[oki_reg] = 1;
