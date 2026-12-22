@@ -1464,6 +1464,7 @@ from `firmware-arm/emulator`:
 tools/v1-reborn-diag-proof.sh      # PASS v1-reborn-diag
 tools/v1-reborn-noserver-proof.sh  # PASS v1-reborn-noserver
 tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
+tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
 ```
 
 - `v1-reborn-diag-proof.sh`: the bridge's own state (version, signal,
@@ -1487,6 +1488,13 @@ tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
   in a poll opened within a second, once; three presses in a row ask the
   bridge for its access point and tell the Terrier nothing, with and
   without the ring. About six minutes.
+
+- `v1-reborn-long-sound-proof.sh`: a sound of more than 7.5 s. 30 s and
+  59.9 s fetched whole through the bridge (the second with an answer lost
+  and one corrupted on the line) and played without a gap in the OKI's
+  FIFO, in their own time, the CRC of what came in `sc=`; 60.1 s refused
+  and never fetched; `cp=01` in the polls. It prints the fetch's pace
+  (6.2 kB a second on 2026-12-22). About ten minutes.
 
 ### Terrier OS's install, run on a simulated flash (the ground of its update)
 
