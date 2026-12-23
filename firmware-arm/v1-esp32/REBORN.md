@@ -328,6 +328,49 @@ with the MQTT session up, the restart itself (QEMU's warm restart is not
 the chip's: the proof's build stops and is started again), and the PIC and
 the bridge restarting together on a rabbit.
 
+## 6. A serial number typed after a first adoption
+
+A bridge starts under its own MAC and adopts at the PIC's first poll. Its
+owner may then type the label's serial number on the page (to keep a
+rabbit already adopted under it): for the Terrier that is another rabbit,
+and the first one stayed, nobody's, on a pending key nobody would ever
+confirm (Lazare, 2026-12-22: adopted as the bridge's MAC at 21:14:58, as
+the label's number at 21:15:55; the first row was deleted by hand).
+
+- **The bridge** (`main/kx.c`): when a new key replaces one agreed under
+  another serial number that its owner never confirmed, the old one is
+  kept apart in NVS (`was`). Once the new serial number has its key, the
+  bridge says so inside a session on it (`main/conn.c`, `tell_moved`),
+  between the PIC's connections:
+
+      GET /vl/p3.jsp?m=<new>&was=<old>&wt=<64 hex>
+
+  `wt` = HMAC-SHA-256(the old serial number's adoption key, "nabv1 moved"
+  || old (6 bytes) || new (6 bytes)). On the poll's path because that is
+  what the Terrier's core already hands to its site: nothing changes in
+  the core. Any HTTP answer ends it (`gone` or `kept`) and `was` is
+  erased; no session or a cut answer, and it is said again a minute later.
+  A key the bridge knows confirmed is never kept apart: nothing is said
+  of that rabbit.
+- **The Terrier's site** (its `nabv1.py`, `bridge_moved`): the old row goes,
+  with its key, its pairing codes, its events and its queued sound, only
+  if it is a v1 Reborn **nobody owns**, its key is **pending**, and the tag
+  is that key's. Anything else is `kept`, one answer for every reason.
+- **Why a proof**: a serial number is printed on a label and sent in the
+  clear by every v1 without a bridge. Named alone (`was=` with no tag, or
+  a `bm=` in the exchange), anyone could make a rabbit that waits for its
+  owner vanish with its adoption code. The old key is known to the bridge
+  that agreed it and to the Terrier, nobody else; and even that bridge
+  cannot drop a rabbit somebody adopted or confirmed.
+- **Not covered**: a bridge released before this (it says nothing), one
+  whose NVS was erased between the two serial numbers, and a new serial
+  number that never gets a key (409: the Terrier holds one for it). Their
+  first row stays until an operator removes it.
+
+Proven in QEMU by the emulator's tools/v1-bridge-portal-proof.sh (cases
+`moved` and `stays`, docs/RUNBOOK.md), and on the Terrier by its own
+tests, fed the bridge's request. Not on an ESP32.
+
 ## Steps
 
 1. **The exchange (v3), the key in NVS, the session** in the bridge:

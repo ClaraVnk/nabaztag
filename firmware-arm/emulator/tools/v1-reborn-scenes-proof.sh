@@ -68,14 +68,21 @@ WNAME="v1scenes-$PORT"
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 
 # run NAME SECONDS WARREN OPTIONS...
+# The log drivers (2026-12-23): where podman logs to the journal, the
+# emulator's lines went there too (--trace-oki: 1.6 MB in 25 s) and the
+# journal's rate limit dropped the warren's with them ("Suppressed 7004
+# messages from user@1000.service"): podman logs gave four lines of the
+# warren's and the proof said "the polls do not say both sounds were
+# played" of a rabbit that had played both. The emulator's output is kept
+# in no log (it is redirected here), the warren's in a file.
 run() {
   name=$1; secs=$2; shift 2
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" "$@" >/dev/null
   sleep 2
   rm -f "$OUT/esp/sf.bin"
-  podman run --rm --network host -v "$OUT/esp":/img:z "$IMG" \
+  podman run --rm --log-driver none --network host -v "$OUT/esp":/img:z "$IMG" \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --seconds "$secs" --slider 1 --trace-oki --oki-fifo 256 --esp > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true

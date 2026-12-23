@@ -53,12 +53,12 @@ run() {  # name, emulator arguments
   name=$1; shift
   echo "== Violet's $name"
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --rm --network host --name "$WNAME" -v "$PWD/tools/violet-vasm":/t:ro,z -v "$OUT":/img:ro,z \
+  podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$PWD/tools/violet-vasm":/t:ro,z -v "$OUT":/img:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/violet_warren.py --port "$PORT" \
     --frame /img/tune.frame --frame /img/line.frame --hold "$HOLD" >/dev/null
   sleep 2
   # shellcheck disable=SC2086
-  podman run --rm --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
     --warren 127.0.0.1 --port80 "$PORT" "$@" --seconds "$SECS" --trace-oki --oki-fifo 256 \
     > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name-warren.log" 2>&1 || true

@@ -31,6 +31,13 @@ As REBORN.md asks of the Terrier's core, and nothing there does yet:
   a pending key is held (the poll interval and nothing else); every
   answer ends with close_notify; on the plain port a MAC that has a key
   is refused.
+As the Terrier's site does (its nabv1.py, bridge_moved; REBORN.md 6):
+  inside the PSK port, /vl/p3.jsp?m=<mac>&was=<old>&wt=<64 hex>: the
+  bridge's word that it was <old> before its owner typed another serial
+  number. wt is HMAC-SHA-256 under <old>'s key of "nabv1 moved" || old ||
+  mac. "gone" when <old> holds a pending key and the tag is that key's
+  (the key is dropped), "kept" otherwise. No poll is counted. The Terrier
+  also wants the row unowned; this warren has no owners.
 
 What the bridge asks for itself (v1-esp32/main/upd.c, REBORN.md 6;
 v1-bridge-update-proof.sh), inside the PSK port, once its key is confirmed:
@@ -68,6 +75,7 @@ from a checkout of its repository.
 """
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import socket
@@ -160,7 +168,7 @@ def main():
     offers = {}      # mac -> (what finish needs, hw): an exchange waiting for its ciphertext
     mode = {"kx": "on"}
     seen = {"kx": 0, "kx_409": 0, "kx_ct": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
-            "held": 0, "answered": 0, "sounds": 0, "state": 0, "bv": "",
+            "held": 0, "answered": 0, "sounds": 0, "state": 0, "bv": "", "moved": 0, "gone": 0,
             "bo": [], "bf": [], "bi": [], "pb": [], "ph": [], "pf": [], "pi": [], "fw_forwarded": 0, "orders": []}
     order = {}       # mac -> {"do", "v", "file", "cut"}: what /_proof/order set
 
@@ -384,6 +392,22 @@ def main():
                     seen["state"] += 1
                     seen["bv"] = (q.get("bv") or [""])[0]
                 say(f"tls: {mac} asks its key's state (bridge {seen['bv']}): {state}")
+            elif u.path.endswith("/p3.jsp") and "was" in q:
+                was, wt = (q.get("was") or [""])[0].lower(), (q.get("wt") or [""])[0].lower()
+                with lock:
+                    old = keys.get(was)
+                    good = False
+                    if old is not None and old["state"] == "pending" and was != mac and len(was) == 12:
+                        want = hmac.new(old["key"], b"nabv1 moved" + bytes.fromhex(was) + bytes.fromhex(mac),
+                                        hashlib.sha256).hexdigest()
+                        good = hmac.compare_digest(want, wt)
+                    if good:
+                        del keys[was]
+                    seen["moved"] += 1
+                    seen["gone"] += good
+                code, body = 200, b"gone" if good else b"kept"
+                say(f"tls: {mac} says it was {was}: {line}")
+                say(f"tls: {'its pending key there is dropped' if good else 'nothing dropped'}")
             elif u.path.endswith("/p3.jsp"):
                 code, body = 200, HELD if state == "pending" else ANSWER
                 with lock:

@@ -45,7 +45,7 @@ podman run -d --rm --network host --name "v1terrier-$PORT" \
 trap 'podman rm -f "v1terrier-$PORT" >/dev/null 2>&1 || true' EXIT
 for _ in $(seq 1 90); do podman logs "v1terrier-$PORT" 2>&1 | grep -q "serving the Terrier" && break; sleep 2; done
 
-podman run --rm --network host -v "$FW":/img:Z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$FW":/img:Z nabaztag-v1-native \
   --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --pic-flash /img/pic.bin \
   --warren 127.0.0.1 --port80 "$PORT" --seconds 70 > "$OUT/emu.log" 2>&1 || true
 podman logs "v1terrier-$PORT" > "$OUT/terrier.log" 2>&1

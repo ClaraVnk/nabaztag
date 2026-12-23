@@ -40,7 +40,7 @@ trap 'kill $WARREN 2>/dev/null; podman rm -f "v1warren-$PORT" >/dev/null 2>&1; r
 sleep 2
 
 emu() {
-  podman run --rm --network host -v "$OUT/fw":/img:Z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/fw":/img:Z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/v1native.flash \
     --warren 127.0.0.1 --port80 "$PORT" "$@"
 }
