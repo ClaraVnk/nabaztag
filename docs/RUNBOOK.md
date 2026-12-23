@@ -1469,23 +1469,28 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
   restart taken once; a signed image taken, run, kept after 30 s; the older
   version taken back; an image cut before its 30 s undone by the
   bootloader and said.
-  It does not pass every time (2026-12-23): about one run in two fails, the
-  bridge silent on its line or its network right after a start, never the
-  same one. The merge with main (the serial number adopted under first) is
-  not the cause: `tools/v1-bridge-update-ab.sh <checkout A> <checkout B> 12`
-  builds two trees' bridges once and runs the cases twelve times each, A
-  then B, with one tree's tools, saying the machine's load at each run. The
-  tree before the merge and the one after each passed 7 of 12, load under
-  1 (and each failed the run that built it). `V1_OUT=<directory>` keeps
-  the proof's builds and runs its cases again on them, `V1_BRIDGE_SRC`
-  proves another checkout's bridge. `V1_PROBE=1 tools/v1-bridge-update-proof.sh` runs the same
-  cases under `v1_bridge_probe.py` and, at such a silence, reads the
-  bridge through QEMU's gdb stub with the build's own ELF. What it read:
-  both locks free, 51 bytes waiting in UART1's FIFO with its interrupt
-  raised and enabled, the Ethernet's too, none seen by the CPU, a task in
-  `vPortYield`. So the emulator stops delivering interrupts (the hang
-  `-icount` made rarer, `v1_reborn_pic.py`), and the firmware is not
-  deadlocked; run it again. Not proven on a chip.
+  Until 2026-12-23 it failed about one run in two, the bridge silent on its
+  line or its network right after a start, never the same one. Neither the
+  firmware nor the merge with main (`tools/v1-bridge-update-ab.sh <checkout
+  A> <checkout B> 12`: two trees' bridges built once, the cases twelve
+  times each, 7 of 12 both): `V1_PROBE=1 tools/v1-bridge-update-proof.sh`
+  (`v1_bridge_probe.py`, QEMU's gdb stub, the build's own ELF) read both
+  locks free, 51 bytes waiting in UART1's FIFO with its interrupt raised
+  and enabled, the Ethernet's too, none seen by the CPU. The emulator the
+  IDF's `tools.json` names (esp_develop_9.0.0_20240606) loses interrupts:
+  one raised while another is on its way to the CPU is looked at again
+  only when the guest writes `mstatus` or the threshold
+  (QEMU's esp32c3_intmatrix.c), which an idle bridge does not. The
+  Containerfile now takes Espressif's 9.2.2 (`QEMU_REL`, checksum pinned),
+  which looks again each time the CPU takes an interrupt. Measured on the
+  same builds, a run of one then a run of the other: 7 of 14 under 9.0.0,
+  20 of 20 under 9.2.2. `V1_OUT=<directory>` keeps the proof's builds and
+  runs its cases again on them, `V1_BRIDGE_SRC` proves another checkout's
+  bridge, and `V1_QEMU=<a qemu-system-riscv32 under V1_OUT>` runs the
+  cases under another release (its tarball from
+  github.com/espressif/qemu/releases, unpacked there, runs as it is in the
+  image): the control, to see the silence again. The cases' first line
+  says which emulator ran.
 - `v1-reborn-update-proof.sh`: the PIC's side in the v1 emulator, built
   `LINK=esp`, behind the bridge's model: `K` at each start, an update
   through the line, a bad head refused by the loader, back to the older
@@ -1643,11 +1648,12 @@ cd firmware-arm/emulator && tools/v1-reborn-rabbit-proof.sh   # PASS v1-reborn-r
 tools/v1-reborn-rabbit-proof.sh --terrier-image localhost/terrier:v1-reborn-proof
 ```
 
-That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the
-bridge about one run in two (a yield not taken at the end of a critical
-section, the link task twice on a list, seen under gdb on 2026-12-21); the
-proof runs it with `-icount 3` (`firmware-arm/emulator/tools/v1_reborn_pic.py`). A bridge that
-"does not answer 'R'" there is that, first.
+The bridge's QEMU is Espressif's 9.2.2 (`firmware-arm/v1-esp32/Containerfile`):
+9.0.0_20240606, which the IDF installs, loses interrupts and left the
+bridge silent about one run in two, with `-icount 3` (kept,
+`firmware-arm/emulator/tools/v1_reborn_pic.py`) or without. A bridge that "does not answer
+'R'" is first an image built before 2026-12-23: `podman run --rm
+v1-esp32-idf qemu-system-riscv32 --version`.
 
 ### A v1 Reborn's everyday functions (the PIC behind its bridge)
 

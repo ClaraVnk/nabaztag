@@ -64,7 +64,7 @@ def order(what: str):
 def main():
     flash = f"{OUT}/flash.bin"
     shutil.copy(f"{OUT}/flash-fresh.bin", flash)
-    print(f"warren: {warren('state')['backend']}")
+    print(f"warren: {warren('state')['backend']}; {P.qemu_version()}", flush=True)
 
     # --- held: nothing is asked while the key waits for its owner -----------
     b = start("u-1", flash)

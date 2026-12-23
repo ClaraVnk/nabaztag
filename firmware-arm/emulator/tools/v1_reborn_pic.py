@@ -30,6 +30,7 @@ POLL = ("GET /vl/FR/p3.jsp?sn=%s&v=31&st=01&tc=00000000&vl=01 HTTP/1.0\r\n"
         "User-Agent: VIOLET\r\nHost: %s\r\n\r\n" % (MAC.upper(), HOST)).encode()
 HELD = bytes([0x7F, 0x03, 0, 0, 1, 10, 0xFF, 0x0A])
 ANSWER = bytes([0x7F, 0x03, 0, 0, 1, 1, 0x11, 0, 0, 2, 3, 12, 0xFF, 0x0A])
+QEMU = os.environ.get("V1_QEMU") or "qemu-system-riscv32"     # another release's, for a control
 
 
 def crc16(data: bytes) -> int:
@@ -42,6 +43,12 @@ def crc16(data: bytes) -> int:
         crc ^= (crc << 12) & 0xFFFF
         crc ^= ((crc & 0xFF) << 5) & 0xFFFF
     return crc
+
+
+def qemu_version() -> str:
+    """Which emulator the cases ran under: said in each proof's log."""
+    out = subprocess.run([QEMU, "--version"], capture_output=True, text=True).stdout
+    return out.splitlines()[0] if out else "?"
 
 
 def warren(path: str) -> dict:
@@ -61,13 +68,13 @@ class Bridge:
             if os.path.exists(f):
                 os.remove(f)
         self.q = subprocess.Popen([
-            "qemu-system-riscv32", "-machine", "esp32c3", "-display", "none",
-            # Without -icount this QEMU (esp_develop_9.0.0_20240606) hangs the
-            # bridge about one run in two: FreeRTOS's yield, asked for inside a
-            # critical section, is not taken as the section ends, the link task
-            # goes round and puts itself on the UART ring buffer's list twice,
-            # then spins in vListInsert (gdb on QEMU's stub, 2026-12-21; none
-            # of eight runs hung with it).
+            QEMU, "-machine", "esp32c3", "-display", "none",
+            # -icount: with esp_develop_9.0.0_20240606 and without it the bridge
+            # hung about one run in two (a yield asked for inside a critical
+            # section never taken; gdb on QEMU's stub, 2026-12-21). With it,
+            # still one proof in two (2026-12-23): that release loses
+            # interrupts, and the Containerfile now takes 9.2.2. Kept: the
+            # twenty runs that passed on 9.2.2 had it.
             "-icount", "3", "-monitor", "none",
             "-drive", f"file={flash},if=mtd,format=raw",
             "-drive", f"file={OUT}/efuse.bin,if=none,format=raw,id=efuse",
