@@ -75,7 +75,8 @@ static const struct link_host host = {
 #endif
   kx_state,                             /* the adoption key: its state and colours, for the PIC's LEDs */
   h_tel,
-  h_server
+  h_server,
+  upd_pickey                            /* 'K': the PIC's image key, for the images this bridge checked (upd.c) */
 };
 
 #ifdef KX_PROOF
@@ -114,6 +115,19 @@ static void proof(void)
 }
 #endif
 
+/* Kept only if it is the image the bootloader is trying. Marked
+ * unconditionally until 0.4.0, an image whose 30th second fell after it
+ * had taken another one (the 3 s before the restart) marked that other one
+ * good before it had ever run: nothing left for the bootloader to undo
+ * (v1-bridge-update-proof.sh, "rolled-back", 2026-12-22: the proof's
+ * build, which does not restart itself, always got there). */
+static void keep_image(void)
+{
+  esp_ota_img_states_t st;
+  if(esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY)
+    esp_ota_mark_app_valid_cancel_rollback();
+}
+
 static void link_task(void *arg)
 {
   uint8_t buf[128];
@@ -143,6 +157,7 @@ void app_main(void)
    * Ethernet for the Wi-Fi (proof_net.c), everything else as the rabbit's. */
   printf("proof: bridge %s, key %s\n", BRIDGE_VERSION, kx_have() ? "kept" : "none");
 #endif
+  upd_start();
   conn_start();
   portal_start();
 #ifndef BENCH
@@ -170,7 +185,7 @@ void app_main(void)
    * left for the bootloader to undo (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). */
   for(int s = 0;; s++) {
     vTaskDelay(pdMS_TO_TICKS(1000));
-    if(s == 30) esp_ota_mark_app_valid_cancel_rollback();
+    if(s == 30) { keep_image(); upd_valid(); }
     wifi_tick();
   }
 }

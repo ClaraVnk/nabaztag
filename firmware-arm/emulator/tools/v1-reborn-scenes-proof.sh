@@ -185,7 +185,7 @@ PY
 
 echo "== 2. the dance, again and again under its tune; 3. the door with its line"
 run door 130 --queue /t/tune.audi /t/line.audi --queue-frames "$(f19 $DANCE)" "$(f19 $DOOR)"
-grep -q 'p3.jsp.*&cp=1F' "$OUT/door.warren" || fail "the poll does not say cp=1F"
+grep -q 'p3.jsp.*&cp=3F' "$OUT/door.warren" || fail "the poll does not say cp=3F"
 C=$(first door 'uart: sound: playing' 0); D=$(first door 'uart: oki: done' 0)
 [ -n "$C" ] && [ -n "$D" ] || { grep 'uart: chor\|uart: sound\|uart: oki' "$OUT/door.log" | tail; fail "the tune did not play"; }
 R=$(check door $DANCE 1 3 "$D") || { echo "$R"; exit 1; }

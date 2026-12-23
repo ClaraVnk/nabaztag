@@ -33,6 +33,8 @@ static unsigned gen;                    /* the connection asked for last */
 static int state = LINK_RESET;
 static esp_tls_t *tls;
 static struct psk_conn *pc;             /* or this one, on the adoption key */
+static bool local;                      /* this connection is answered here (the PIC's image: upd.c) */
+static bool wrote;                      /* something was written on it already */
 static uint8_t pending[1024];
 static unsigned pending_len;
 static const char *TAG = "conn";
@@ -202,26 +204,50 @@ static struct psk_conn *open_on_key(const char *host)
   return c;
 }
 
-/* One request of the bridge's own inside a session on the key: `len`
- * bytes of buf out, the answer read to its end into buf. The HTTP status,
- * *body where the answer's body starts (NULL: none), or -1: no session,
- * or cut short. A refused handshake is counted as the PIC's are. */
-static int on_key(char *buf, unsigned len, unsigned max, const char **body)
+/* Between the PIC's connections and never beside one: two TLS sessions at
+ * once is memory the chip need not spend. */
+static bool idle(void)
+{
+  bool yes;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  yes = state != LINK_OPEN && state != LINK_CONNECTING;
+  xSemaphoreGive(lock);
+  return yes;
+}
+
+/* A session on the key for the bridge's own questions (the key's state
+ * and the serial number it had before, below; upd.c's orders): to the
+ * Terrier the PIC named, between the PIC's connections. A handshake
+ * refused counts as the PIC's do. */
+struct psk_conn *conn_terrier(char host[LINK_PAYLOAD])
 {
   struct psk_conn *c;
   uint8_t psk[32];
   char mac[13];
-  unsigned n = 0;
-  int64_t end;
-  int why, r;
+  int why;
+  if(!kx_have() || no_kx || refused || !terrier[0] || wifi_state() != WIFI_UP || !idle()) return NULL;
   kx_mac(mac);
   kx_tls_psk(psk);
   c = psk_open(terrier, PSK_PORT, mac, psk, &why);
   memset(psk, 0, sizeof(psk));
-  if(!c) {
-    if(why == PSK_REFUSED) { refused++; kx_refused(1); ESP_LOGW(TAG, "the key was refused (%d in a row)", refused); }
-    return -1;
-  }
+  if(!c && why == PSK_REFUSED) { refused++; kx_refused(1); ESP_LOGW(TAG, "the key was refused (%d in a row)", refused); }
+  if(c && host) strlcpy(host, terrier, LINK_PAYLOAD);
+  return c;
+}
+
+/* One short request of the bridge's own inside such a session: `len`
+ * bytes of buf out, the answer read to its end into buf. The HTTP status,
+ * *body where the answer's body starts (NULL: none); ON_KEY_NONE: no
+ * session (the PIC's connection is open, no network, the key refused);
+ * -1: cut short. */
+#define ON_KEY_NONE (-2)
+static int on_key(char *buf, unsigned len, unsigned max, const char **body)
+{
+  struct psk_conn *c = conn_terrier(NULL);
+  unsigned n = 0;
+  int64_t end;
+  int r;
+  if(!c) return ON_KEY_NONE;
   if(psk_write(c, (const uint8_t *)buf, len)) { psk_close(c); return -1; }
   end = esp_timer_get_time() + 10 * 1000000LL;
   r = PSK_AGAIN;
@@ -239,17 +265,6 @@ static int on_key(char *buf, unsigned len, unsigned max, const char **body)
   return atoi(buf + 9);
 }
 
-/* Between the PIC's connections and never beside one: two TLS sessions at
- * once is memory the chip need not spend. */
-static bool idle(void)
-{
-  bool yes;
-  xSemaphoreTake(lock, portMAX_DELAY);
-  yes = state != LINK_OPEN && state != LINK_CONNECTING;
-  xSemaphoreGive(lock);
-  return yes;
-}
-
 /* Has the owner answered? Asked of the Terrier inside a session on the
  * key (../REBORN.md, 2): once after each start, then every ten seconds
  * while the key waits. The answer's body is "pending" or "confirmed"; a
@@ -263,12 +278,12 @@ static void ask_state(void)
   int st;
   if(!kx_have() || no_kx || refused || !terrier[0] || now < ask_next || wifi_state() != WIFI_UP) return;
   if(asked && kx_state(NULL) != LINK_KEY_PENDING) return;
-  if(!idle()) return;
   ask_next = now + ASK_EVERY_S * 1000000LL;
   kx_mac(mac);
   st = snprintf(buf, sizeof(buf), "GET /vl/kx.jsp?m=%s&s=1&bv=" BRIDGE_VERSION " HTTP/1.0\r\nHost: %s\r\n"
                 "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\n\r\n", mac, terrier);
   st = on_key(buf, (unsigned)st, sizeof(buf), &body);
+  if(st == ON_KEY_NONE) ask_next = now + 2 * 1000000LL;         /* busy, or no network: soon again */
   if(st < 0) return;                    /* cut short: asked again */
   asked = true;
   if(st != 200 || !body) { ESP_LOGW(TAG, "the key's state: HTTP %d", st); return; }
@@ -315,7 +330,7 @@ static void conn_task(void *arg)
     esp_tls_t *t = NULL;
     struct psk_conn *p = NULL;
     int ok, fd;
-    if(xQueueReceive(requests, &r, pdMS_TO_TICKS(1000)) != pdTRUE) { ask_state(); tell_moved(); continue; }
+    if(xQueueReceive(requests, &r, pdMS_TO_TICKS(1000)) != pdTRUE) { ask_state(); tell_moved(); upd_tick(); continue; }
     if(r.gen != gen) continue;                        /* closed, or asked again, since */
     /* open_on_key may find that this server has no exchange at all */
     if(r.keyed && !no_kx) { strlcpy(terrier, r.host, sizeof(terrier)); p = open_on_key(r.host); }
@@ -360,6 +375,7 @@ void conn_open(int want_tls, uint16_t port, const char *host)
   static struct request r;
   xSemaphoreTake(lock, portMAX_DELAY);
   drop();
+  local = wrote = false;
   r.gen = ++gen;
   /* The rabbit's firmware speaks HTTP on port 80; with "TLS" set on the
    * bridge's page the same request goes out as HTTPS on 443. */
@@ -390,6 +406,18 @@ int conn_write(const uint8_t *p, unsigned n)
 {
   int st = 0;
   xSemaphoreTake(lock, portMAX_DELAY);
+  /* The PIC's request for its own image never leaves the rabbit once it
+   * told its key: the answer is the image this bridge checked, both
+   * signatures, or none (upd.c; REBORN.md 6). The connection asked for is
+   * given up. */
+  if(!wrote && !local && (state == LINK_CONNECTING || state == LINK_OPEN) && upd_pic_local(p, n)) {
+    gen++;
+    drop();
+    local = true;
+    state = LINK_OPEN;
+  }
+  wrote = true;
+  if(local) { xSemaphoreGive(lock); return 0; }
   if(state == LINK_CONNECTING) {
     if(pending_len + n <= sizeof(pending)) { memcpy(pending + pending_len, p, n); pending_len += n; }
     else st = LINK_FAILED;
@@ -406,7 +434,9 @@ int conn_read(uint8_t *p, unsigned max, unsigned *n)
   *n = 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   st = state;
-  if(st == LINK_OPEN && pc) {
+  if(st == LINK_OPEN && local) {
+    if(upd_pic_read(p, max, n) && !*n) { local = false; state = LINK_RESET; st = LINK_EOF; }
+  } else if(st == LINK_OPEN && pc) {
     r = psk_read(pc, p, max);
     if(r > 0) *n = (unsigned)r;
     else if(r == 0) { drop(); state = LINK_RESET; st = LINK_EOF; }
@@ -428,6 +458,7 @@ void conn_close(void)
   xSemaphoreTake(lock, portMAX_DELAY);
   gen++;
   drop();
+  local = false;
   state = LINK_RESET;
   xSemaphoreGive(lock);
 }

@@ -8,7 +8,11 @@
 #include <stdint.h>
 #include "link.h"
 
-#define BRIDGE_VERSION  "0.3.0"
+/* A proof's build names another (CMakeLists.txt, PROOF_VERSION): an update
+ * is only seen to take when the version that runs after it is another. */
+#ifndef BRIDGE_VERSION
+#define BRIDGE_VERSION  "0.4.0"
+#endif
 
 /* The two wires to the rabbit's J3 (README.md): not the chip's own UART0
  * pins, where the ROM prints at every start. */
@@ -89,10 +93,26 @@ void portal_log(uint8_t c);             /* a byte of the PIC's log */
 #define SIG_ML_BYTES    3309
 #define SIG_HEAD_BYTES  (8 + SIG_ED_BYTES + SIG_ML_BYTES)
 #define SIG_STACK       (56 * 1024)
+#define SIG_DOMAIN_PIC  "nabaztag v1-reborn image 1\n"    /* the PIC's images (upd.c), keys of their own */
 bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
+bool sig_check_pic(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
 
 /* ota.c: NULL when taken, else why not (for the page) */
 const char *ota_take(int (*rd)(void *ctx, char *buf, size_t n), void *ctx, int len);
+
+/* upd.c: what the Terrier asks of the bridge itself, on its owner's click
+ * (an update, a restart), and the PIC's image key handed to the Terrier */
+void upd_start(void);
+void upd_rung(void);                    /* push.c: the ring said the bridge has something to ask */
+void upd_pickey(uint8_t board, const uint8_t key[32]);  /* link.c's 'K' */
+void upd_tick(void);                    /* conn.c's task, between the PIC's connections */
+bool upd_pic_local(const uint8_t *p, unsigned n);   /* conn.c: is this the PIC's request for its image? */
+int upd_pic_read(uint8_t *p, unsigned max, unsigned *n);    /* its answer, from here; 1 at its end */
+void upd_valid(void);                   /* main.c: this image ran its 30 s and is kept */
+/* conn.c: a session on the adoption key to the Terrier the PIC named, for
+ * the bridge's own questions (the key's state, upd.c); NULL when there is
+ * none to be had now, or while the PIC's connection is open. */
+struct psk_conn *conn_terrier(char host[LINK_PAYLOAD]);
 
 /* push.c: the Terrier's ring, an MQTT session beside the PIC's polls */
 void mdns_start(void);              /* "nabaztag-xxxx.local" on the house's network (mdns.c) */

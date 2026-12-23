@@ -9,7 +9,7 @@
 #      change and an ear turns and stops at its place under the sound, and
 #      the sound has no gap (the OKI's FIFO never empty before its end);
 #   4. with a sound that never comes: nothing plays.
-# The poll says the build takes it (cp=1F: bit 08 for it).
+# The poll says the build takes it (cp=3F: bit 08 for it).
 # In the emulator: the native firmware built LINK=esp, the bridge's model,
 # the frames given by the warren (--frames FROM TO HEX). PASS or FAIL.
 #
@@ -76,7 +76,7 @@ PY
 echo "== 2. by itself"
 F=$(frame 0 "0 2 2" "10 0 1" "10 5 8" "10 2 0" "10 6 6" "80 7 0")
 run alone 110 --ears-from 2 2 2 --frames 5 5 "$F"
-grep -q 'p3.jsp.*&cp=1F' "$OUT/alone.warren" || fail "alone: the poll does not say cp=1F"
+grep -q 'p3.jsp.*&cp=3F' "$OUT/alone.warren" || fail "alone: the poll does not say cp=3F"
 S=$(first alone 'uart: chor: start, 6 steps' 0); [ -n "$S" ] || fail "alone: the choreography did not start"
 near "alone: the middle LED green" "$(first alone '] leds: ........#.......' "$((S - 50))")" "$S" 100
 near "alone: the top LED red beside it" "$(first alone '] leds: #.......#.......' "$S")" $((S + 1000)) 150

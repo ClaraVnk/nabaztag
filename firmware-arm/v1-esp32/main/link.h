@@ -18,8 +18,11 @@
  * the first nine.
  * 4: twelve more, what the bridge says of itself (LINK_TEL, below), which
  * the PIC does not read: it sends them to the Terrier with its poll (bt=),
- * after the signal. A PIC of version 3 reads the first twelve. */
-#define LINK_VERSION    4
+ * after the signal. A PIC of version 3 reads the first twelve.
+ * 5: the command 'K', the PIC's image key handed to the bridge (upd.c);
+ * 'S' is version 4's. An older bridge answers 0xFF to 'K', as to any
+ * command it does not know. */
+#define LINK_VERSION    5
 /* The twelve bytes: 0 their format (1); 1-3 the bridge's version; 4 the
  * Wi-Fi channel; 5 the times the Wi-Fi was lost since the start; 6-7 the
  * minutes since the start, high byte first; 8 why it started
@@ -56,6 +59,7 @@ struct link_host {
   int  (*key)(uint8_t colors[5]);                       /* LINK_KEY_*, the colours 0-7 each; NULL: none */
   void (*tel)(uint8_t out[LINK_TEL]);                   /* the bridge's own state; NULL: zeros */
   unsigned (*server)(char *name, unsigned max);         /* 'N': the server set on the bridge's page, its length (no NUL); 0 or NULL: none */
+  void (*pickey)(uint8_t board, const uint8_t key[32]); /* 'K': the PIC's board and its image key; NULL: not kept */
 };
 
 struct link {

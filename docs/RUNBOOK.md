@@ -1442,6 +1442,137 @@ key's five colours on the PIC's LEDs while the key is pending, below). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
 
+#### A v1 Reborn's updates and restart, from the Terrier's page
+
+Design: `firmware-arm/v1-esp32/REBORN.md` 6. Four proofs, none on hardware:
+
+```sh
+cd firmware-arm/emulator
+tools/v1-bridge-update-proof.sh                    # PASS v1-bridge-update, ~15 min after the builds
+tools/v1-reborn-update-proof.sh                    # PASS v1-reborn-update, ~6 min
+tools/v1-reborn-release-proof.sh --terrier ~/Projects/terrier  # PASS v1-reborn-release, ~2 min
+tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~5 min
+```
+
+- `v1-bridge-update-proof.sh` (driver `v1_bridge_update_proof.py`, warren
+  `v1_reborn_warren.py`): the bridge's image in Espressif's QEMU, built
+  twice (`build.sh --kx-proof HTTP PSK 9.9.9` gives the same code another
+  version) with the proof's own signing keys, a pair for the bridge's
+  images and another for the PIC's. A PIC that told no key has
+  its image request sent on; after `K` never. Nothing asked while the
+  adoption key is pending. A PIC image signed twice is fetched, checked,
+  and given to the PIC with the loader's head under the PIC's key, byte
+  for byte `mkimage.py`'s; other keys, the bridge's own keys, the bridge's
+  domain, a byte changed, another board: refused, said (`pf=`), the PIC
+  given nothing. The bridge's own: other keys (the PIC images') or cut
+  half way refused and said (`bf=`);
+  restart taken once; a signed image taken, run, kept after 30 s; the older
+  version taken back; an image cut before its 30 s undone by the
+  bootloader and said.
+  It does not pass every time (2026-12-23): about one run in two fails, the
+  bridge silent on its line or its network right after a start, never the
+  same one. The merge with main (the serial number adopted under first) is
+  not the cause: `tools/v1-bridge-update-ab.sh <checkout A> <checkout B> 12`
+  builds two trees' bridges once and runs the cases twelve times each, A
+  then B, with one tree's tools, saying the machine's load at each run. The
+  tree before the merge and the one after each passed 7 of 12, load under
+  1 (and each failed the run that built it). `V1_OUT=<directory>` keeps
+  the proof's builds and runs its cases again on them, `V1_BRIDGE_SRC`
+  proves another checkout's bridge. `V1_PROBE=1 tools/v1-bridge-update-proof.sh` runs the same
+  cases under `v1_bridge_probe.py` and, at such a silence, reads the
+  bridge through QEMU's gdb stub with the build's own ELF. What it read:
+  both locks free, 51 bytes waiting in UART1's FIFO with its interrupt
+  raised and enabled, the Ethernet's too, none seen by the CPU, a task in
+  `vPortYield`. So the emulator stops delivering interrupts (the hang
+  `-icount` made rarer, `v1_reborn_pic.py`), and the firmware is not
+  deadlocked; run it again. Not proven on a chip.
+- `v1-reborn-update-proof.sh`: the PIC's side in the v1 emulator, built
+  `LINK=esp`, behind the bridge's model: `K` at each start, an update
+  through the line, a bad head refused by the loader, back to the older
+  version, `mkimage.py raw` plus the head equal to the served image,
+  frame 1A. `v1_native_warren.py --once POLL HEX` puts frames in one
+  answer, counted from the warren's start (a restart asked once).
+- `v1-reborn-release-proof.sh`: what the workflow `release-v1-reborn`
+  publishes, with keys of the proof's own (a PIC pair; a bridge's pair
+  signs the same image and is refused), and the Terrier's `releases.py`
+  taking it from files.
+
+- `v1-reborn-first-ota-proof.sh`: the PIC image a Reborn was written with
+  before 0.4.0 (built from its commit, loader included; default e7dd619,
+  Lazare's of 2026-12-22: v30, `cp=0F`) takes this tree's over the air
+  behind the bridge, under the rabbit's own key, and the new one tells the
+  bridge its key; under another key the old loader refuses and v30 runs
+  on. So: no PICkit for a rabbit whose key the Terrier holds.
+
+`V1_EMULATOR=<name>` gives these proofs an emulator image of their own:
+two checkouts proving at once build `nabaztag-v1-native` over each other,
+and one from before `K` does not answer it (2026-12-22, "v31 did not tell
+its key" twice). `V1_KX_PORT` and `V1_KX_WARREN` do the same for
+`v1-reborn-kx-proof.sh`'s ports and warren, `V1_PORT` for
+`v1-bridge-update-proof.sh`'s (28486 and the next; its warren is named
+after it).
+
+A release, each a draft to prove then publish (the Terrier takes only
+published, stable ones, within six hours or at "Check GitHub now" on its
+Admin page; nothing reaches a rabbit before its owner's click). Each
+workflow signs with a pair of its own, secrets of the `release`
+environment (Clara, 2026-12-23: "des clés dédiées": one pair leaked signs
+one kind of firmware, and each is replaced without the other):
+
+| | secrets (`release` environment) | Bao | public halves, in the tree |
+|---|---|---|---|
+| the bridge (`release-v1-bridge`) | `BRIDGE_ED25519_PEM`, `BRIDGE_MLDSA65_PEM` | `apollo/nabaztag/v1-bridge-keys` | `firmware-arm/keys/bridge_pubkey.h` |
+| the PIC (`release-v1-reborn`) | `REBORN_ED25519_PEM`, `REBORN_MLDSA65_PEM` | `apollo/nabaztag/v1-reborn-keys` | `firmware-arm/keys/reborn_pubkey.h` |
+
+The PIC images' pair was made on 2026-12-23 (Ed25519 public key
+`783d125a…e0ac`). To replace it, as it was made (both workflows stop
+without `reborn_pubkey.h`; a bridge built without it refuses every PIC
+image; every bridge then needs an update before it takes a PIC image
+signed with the new pair). The tool writes the private halves to files
+(mode 600, never over a key that exists) and prints the public ones only;
+OpenSSL 3.5 or later:
+
+```sh
+D=$(mktemp -d)                                   # not in a checkout
+python3 firmware-arm/v1-esp32/tools/sign-bridge.py keys-pic "$D"
+cp "$D/reborn_pubkey.h" firmware-arm/keys/       # committed: every bridge is built with it
+bao kv put apollo/nabaztag/v1-reborn-keys ed25519_pem=@"$D/ed25519.pem" mldsa65_pem=@"$D/mldsa65.pem" \
+  reborn_pubkey_h=@"$D/reborn_pubkey.h"          # the fields of v1-bridge-keys, by the same names
+gh secret set REBORN_ED25519_PEM --env release < "$D/ed25519.pem"
+gh secret set REBORN_MLDSA65_PEM --env release < "$D/mldsa65.pem"
+rm -rf "$D"                                      # the private halves stay in Bao and the environment only
+```
+
+The Terrier checks a release's PIC images before it keeps them, with the
+Ed25519 half of this pair: its copy (v1_reborn_pubkey.h, in the Terrier's
+repository) goes with it.
+Then:
+
+```sh
+# the bridge: BRIDGE_VERSION in firmware-arm/v1-esp32/main/bridge.h, merged, then
+git tag v1-bridge-0.4.0 && git push origin v1-bridge-0.4.0      # workflow release-v1-bridge
+# the PIC (the tag's number is the poll's v=)
+git tag v1-reborn-32 && git push origin v1-reborn-32            # workflow release-v1-reborn
+```
+
+A Reborn written before 0.4.0 (Lazare) gets its first PIC image that says
+`K` over the air, once, the older way: the Terrier is given the key that
+went into its EEPROM with the firmware (the file given to
+`build-rabbit.sh`, or `firmware-arm/v1-native/keys/test-rabbit.key` for a plain `make full`),
+
+```sh
+python3 -m terrier.v1native set-key <mac> 25 <64 hex digits>     # in the Terrier's container
+```
+
+and its owner chooses the version on its page: the PIC asks, its bridge
+(0.3.0, or 0.4.0 for a PIC that told no key) sends the request on, the
+Terrier serves the release's image under that key. From that image on the
+PIC tells its bridge the key, the bridge (0.4.0: from its own page, on
+the access point's side, or by USB, once) checks the two signatures, and
+the Terrier's copy of the key is no longer used. Only a rabbit whose key
+is lost needs the PICkit once more
+(`LINK=esp sh firmware-arm/v1-native/build-rabbit.sh x x <key file>`).
+
 The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
 "The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a
 signed image taken and run after a power cut; unsigned, other keys, a byte

@@ -39,6 +39,19 @@ As the Terrier's site does (its nabv1.py, bridge_moved; REBORN.md 6):
   (the key is dropped), "kept" otherwise. No poll is counted. The Terrier
   also wants the row unowned; this warren has no owners.
 
+What the bridge asks for itself (v1-esp32/main/upd.c, REBORN.md 6;
+v1-bridge-update-proof.sh), inside the PSK port, once its key is confirmed:
+  GET /vl/v1/fw?sn=<mac>&bo=<version>[&bf=<version>.<why>][&pb=<board>][&ph=<version>][&pf=<version>.<why>]
+      the order set by /_proof/order: "update <version> <bytes>" (withdrawn
+      when bf= names that version), "pic <version> <bytes>" (while the
+      bridge says it holds a PIC key and not that image yet; withdrawn on
+      pf=), "restart" (once), "none"
+  GET /vl/v1/fw?sn=<mac>&bi=<version>          the bridge's file /_proof/order named
+  GET /vl/v1/fw?sn=<mac>&pi=<version>&pb=<board>   the PIC's
+  any other /vl/v1/fw (the PIC's own request, forwarded): 404, counted
+      (seen.fw_forwarded): a bridge that holds the PIC's key answers it itself
+/_proof/order?m=&do=none|restart|update|pic&v=<version>&file=<path>[&cut=1]
+
 Stricter than the Terrier in one thing: psk_ke is not allowed here (the
 Terrier allows it for Naboot 1.2.1.7 and older), so a handshake that
 succeeds used psk_dhe_ke.
@@ -155,7 +168,48 @@ def main():
     offers = {}      # mac -> (what finish needs, hw): an exchange waiting for its ciphertext
     mode = {"kx": "on"}
     seen = {"kx": 0, "kx_409": 0, "kx_ct": 0, "plain_polls": 0, "plain_refused": 0, "tls": 0, "tls_refused": 0,
-            "held": 0, "answered": 0, "sounds": 0, "state": 0, "bv": "", "moved": 0, "gone": 0}
+            "held": 0, "answered": 0, "sounds": 0, "state": 0, "bv": "", "moved": 0, "gone": 0,
+            "bo": [], "bf": [], "bi": [], "pb": [], "ph": [], "pf": [], "pi": [], "fw_forwarded": 0, "orders": []}
+    order = {}       # mac -> {"do", "v", "file", "cut"}: what /_proof/order set
+
+    def bridge(q, mac):
+        """(code, body, cut): one of the bridge's own requests."""
+        one = lambda k: (q.get(k) or [""])[0]
+        with lock:
+            o = order.get(mac) or {"do": "none"}
+            for what, kind in (("bi", "update"), ("pi", "pic")):
+                if what in q:
+                    seen[what].append(one(what))
+                    if o["do"] != kind or o["v"] != one(what):
+                        return 404, b"no such image offered", False
+                    body = open(o["file"], "rb").read()
+                    say(f"tls: {mac} fetches the {'bridge' if what == 'bi' else 'PIC'} image {o['v']}, {len(body)} B"
+                        + (", cut half way" if o.get("cut") else ""))
+                    return 200, body, bool(o.get("cut"))
+            seen["bo"].append(one("bo"))
+            for k in ("pb", "ph", "pf"):
+                seen[k].append(one(k))
+            for k, kind in (("bf", "update"), ("pf", "pic")):
+                if one(k):
+                    if k == "bf":
+                        seen["bf"].append(one("bf"))
+                    if o["do"] == kind and one(k).rsplit(".", 1)[0] == o["v"]:
+                        say(f"tls: {mac} says {kind} {o['v']} failed ({one(k)}): withdrawn")
+                        order[mac] = o = {"do": "none"}
+            if o["do"] == "update" and o["v"] != one("bo"):
+                ans = f"update {o['v']} {os.path.getsize(o['file'])}"
+            elif o["do"] == "pic" and one("pb") and one("ph") != o["v"]:
+                ans = f"pic {o['v']} {os.path.getsize(o['file'])}"
+            elif o["do"] == "restart":
+                order[mac] = {"do": "none"}
+                ans = "restart"
+            else:
+                if o["do"] == "update":
+                    order[mac] = {"do": "none"}     # it runs: done
+                ans = "none"
+            seen["orders"].append(ans.split(" ")[0])
+        say(f"tls: {mac} (bridge {one('bo')}) asks what is wanted of it: {ans[:24]}")
+        return 200, ans.encode(), False
 
     def mac_of(q):
         for k in ("m", "sn"):
@@ -267,11 +321,16 @@ def main():
                 elif what == "mode":
                     mode["kx"] = (q.get("kx") or ["on"])[0]
                     say(f"mode: kx {mode['kx']}")
+                elif what == "order" and mac:
+                    order[mac] = {"do": (q.get("do") or ["none"])[0], "v": (q.get("v") or [""])[0],
+                                  "file": (q.get("file") or [""])[0], "cut": q.get("cut") == ["1"]}
+                    say(f"owner: {mac} order {order[mac]}")
                 elif what == "forget":
                     keys.clear()
                     offers.clear()
+                    order.clear()
                     say("every key forgotten")
-                body = {"seen": dict(seen), "backend": crypto.name, "keys": {
+                body = {"seen": dict(seen), "backend": crypto.name, "order": dict(order), "keys": {
                     m: {"colors": "".join(str(c) for c in r["colors"]), "state": r["state"], "hw": r["hw"],
                         "fp": hashlib.sha256(b"proof" + r["key"]).hexdigest()[:16]} for m, r in keys.items()}}
             self.send(200, json.dumps(body).encode(), "application/json")
@@ -356,6 +415,17 @@ def main():
                 say(f"tls: poll of {mac}: {line}")
                 say(f"tls: {'held (key not confirmed yet)' if state == 'pending' else 'answered'}, "
                     f"{len(body)} B, sha256 {hashlib.sha256(body).hexdigest()[:16]}")
+            elif u.path.endswith("/v1/fw") and (set(q) & {"bo", "bi", "pi"}):
+                # the bridge's own: nothing while the key waits for its owner
+                if state == "confirmed":
+                    code, body, cut = bridge(q, mac)
+                else:
+                    code, body = 403, b"held: the key is not confirmed"
+            elif u.path.endswith("/v1/fw"):
+                with lock:
+                    seen["fw_forwarded"] += 1
+                say(f"tls: {mac}: the PIC's own request for its image came through")
+                code, body = 404, b"no firmware for this rabbit"
             elif u.path.endswith("/v1/snd") and state == "confirmed":
                 body = sound(int((q.get("n") or ["12000"])[0]))
                 code, cut = 200, q.get("cut") == ["1"]

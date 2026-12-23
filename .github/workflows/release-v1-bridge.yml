@@ -8,7 +8,10 @@
 # the release tags only), every action pinned to a commit. The bridge takes
 # an image only signed Ed25519 AND ML-DSA-65 (main/ota.c); the public halves
 # are firmware-arm/keys/bridge_pubkey.h, the private ones also in Bao
-# (apollo/nabaztag/v1-bridge-keys).
+# (apollo/nabaztag/v1-bridge-keys). The PIC images it checks for its rabbit
+# have a pair of their own (release-v1-reborn.yml): only their public halves
+# are needed here, firmware-arm/keys/reborn_pubkey.h, and a release without
+# them would refuse every PIC image, so none is made.
 name: release-v1-bridge
 
 on:
@@ -73,6 +76,8 @@ jobs:
           V=${TAG#v1-bridge-}
           grep -q "BRIDGE_VERSION  \"$V\"" firmware-arm/v1-esp32/main/bridge.h \
             || { echo "$TAG is not BRIDGE_VERSION in main/bridge.h"; exit 1; }
+          [ -f firmware-arm/keys/reborn_pubkey.h ] \
+            || { echo "no firmware-arm/keys/reborn_pubkey.h: make the PIC images' keys first (RUNBOOK)"; exit 1; }
       - name: Build (not signed yet)
         run: firmware-arm/v1-esp32/build.sh
       - name: Sign and verify

@@ -18,6 +18,8 @@ answers to those polls, as the Terrier says the night at each poll.
 first sound's (a scene's moves, frame 19, as the Terrier sends them).
 --sound-at POLL offers --sound in that poll's answer instead of the second;
 --sound-cut BYTES closes the connection that far into it.
+--frames counts the polls from each start of the rabbit (st=00); --once
+counts them from the warren's.
 """
 import argparse
 import socket
@@ -44,6 +46,9 @@ p.add_argument("--ears-from", type=int, nargs=3, metavar=("POLL", "LEFT", "RIGHT
                help="frame 11 with these places from poll POLL on")
 p.add_argument("--frames", nargs=3, action="append", default=[], metavar=("FROM", "TO", "HEX"),
                help="these frames, as hex, in the answers to polls FROM to TO (several times)")
+p.add_argument("--once", nargs=2, action="append", default=[], metavar=("POLL", "HEX"),
+               help="these frames in the answer to the POLLth poll since this warren started, whatever "
+                    "the rabbit's starts (frame 1A: a restart, asked once)")
 p.add_argument("--queue-frames", nargs="+", default=[], metavar="HEX",
                help="with --queue: frames, as hex, before the offer of the sound of the same rank ('-' for none)")
 a = p.parse_args()
@@ -76,6 +81,7 @@ QUEUE = [open(f, "rb").read() for f in a.queue]
 QFRAMES = [b"" if h == "-" else bytes.fromhex(h) for h in a.queue_frames]
 QFRAMES += [b""] * (len(QUEUE) - len(QFRAMES))
 polls = 0
+ever = 0                                # polls since this warren started
 
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -115,7 +121,11 @@ while True:
         more = b""
         if mine:
             polls = 1 if "st=00" in first else polls + 1
+            ever += 1
             more = ONCE if polls == 2 else THIRD if polls == 3 else b""
+            for n, hx in a.once:
+                if int(n) == ever:
+                    more += bytes.fromhex(hx)
             if polls == a.sound_at:
                 more += OFFER
             if a.asleep_polls and a.asleep_polls[0] <= polls <= a.asleep_polls[1]:
