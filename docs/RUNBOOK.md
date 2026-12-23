@@ -1502,8 +1502,8 @@ rm -rf "$D"                                      # the private halves stay in Ba
 ```
 
 The Terrier checks a release's PIC images before it keeps them, with the
-Ed25519 half of this pair: its copy (`terrier/v1_reborn_pubkey.h`) goes
-with it.
+Ed25519 half of this pair: its copy (v1_reborn_pubkey.h, in the Terrier's
+repository) goes with it.
 Then:
 
 ```sh
