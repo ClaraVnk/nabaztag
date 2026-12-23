@@ -29,7 +29,7 @@ podman run --rm --network host --name "v1warren-$PORT" -v "$PWD/tools":/t:ro,Z \
   > "$OUT/warren.log" 2>&1 &
 trap 'podman rm -f "v1warren-$PORT" >/dev/null 2>&1' EXIT
 sleep 2
-podman run --rm --network host -v "$OUT/fw":/img:Z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$OUT/fw":/img:Z nabaztag-v1-native \
   --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/v1native.flash \
   --warren 127.0.0.1 --port80 "$PORT" --bcast-deaf --seconds 75 \
   --link-down 30 3 --link-back 5 > "$OUT/run.log" 2>&1 || true

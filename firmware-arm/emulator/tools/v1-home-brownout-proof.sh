@@ -21,11 +21,11 @@ podman build -q -t nabaztag-v1 -f v1/Containerfile .. >/dev/null
 WNAME="v1hb-$PORT"
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
-podman run -d --rm --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -w /t \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -w /t \
   docker.io/library/python:3.13-slim sh -c "pip install -q -r requirements.txt >/dev/null 2>&1; \
   python3 tools/v1_warren.py --port $PORT --after 999" >/dev/null
 sleep 30
-podman run --rm --network host -v "$(cd ../v1-icsp/dumps && pwd):/d:ro,z" nabaztag-v1 \
+podman run --rm --log-driver none --network host -v "$(cd ../v1-icsp/dumps && pwd):/d:ro,z" nabaztag-v1 \
   --warren 127.0.0.1 --port80 "$PORT" --hex /d/violet-v1-1.4b.hex --flash-chip 081 \
   --seconds "${V1_SECONDS:-120}" --stall "${V1_STALL:-0}" --brownout "${V1_BROWNOUT_MS:-200}" \
   > "$OUT/emu.log" 2>&1 || true

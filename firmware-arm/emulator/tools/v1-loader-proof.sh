@@ -67,7 +67,7 @@ warren() {
 }
 trap '[ -z "$WARREN" ] || { kill $WARREN 2>/dev/null; podman rm -f "v1warren-$PORT" >/dev/null 2>&1; }' EXIT
 emu() {
-  podman run --rm --network host -v "$FW":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$FW":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --pic-flash /img/pic.bin \
     --warren 127.0.0.1 --port80 "$PORT" ${V1_EMU_ARGS:-} "$@"
 }
