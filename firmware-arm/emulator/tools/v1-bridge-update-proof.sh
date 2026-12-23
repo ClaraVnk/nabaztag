@@ -38,6 +38,11 @@
 # warren's container is named after it, so that two checkouts prove at once.
 # V1_PROBE=1 runs the same cases under v1_bridge_probe.py: when the bridge
 # stops answering its line, who holds its locks and where (gdb on QEMU's stub).
+# V1_BRIDGE_SRC=<another checkout's firmware-arm/v1-esp32> proves that
+# tree's bridge with this tree's tools (a control: v1-bridge-update-ab.sh).
+# V1_OUT=<directory> keeps the builds there and, when they are there
+# already, runs the cases again on them without building (a short path: the
+# line is a UNIX socket in it).
 #
 #   tools/v1-bridge-update-proof.sh                       from firmware-arm/emulator, with podman
 #                                                         and OpenSSL 3.5 or later
@@ -48,28 +53,34 @@ HTTP=${V1_PORT:-28486}
 PSK=$((HTTP + 1)) W=v1-bridge-update
 [ $HTTP = 28486 ] || W=v1-bridge-update-$HTTP
 VB=9.9.9
-OUT=$(mktemp -d)
+OUT=${V1_OUT:-$(mktemp -d)}
+mkdir -p "$OUT"
 chmod 755 "$OUT"
+SRC=$(cd "${V1_BRIDGE_SRC:-.}" && pwd)
 fail() { echo "FAIL: $*"; exit 1; }
 cleanup() { podman rm -f $W >/dev/null 2>&1 || true; }
 cleanup
 trap cleanup EXIT
 SIGN=tools/sign-bridge.py
-VA=$(sed -n 's/^#define BRIDGE_VERSION  "\(.*\)"$/\1/p' main/bridge.h)
-[ -n "$VA" ] || fail "no BRIDGE_VERSION in main/bridge.h"
+VA=$(sed -n 's/^#define BRIDGE_VERSION  "\(.*\)"$/\1/p' "$SRC/main/bridge.h")
+[ -n "$VA" ] || fail "no BRIDGE_VERSION in $SRC/main/bridge.h"
 
+if [ -f "$OUT/img/v1-bridge.bin" ]; then
+echo "== the builds of $OUT, again"
+rm -f "$OUT"/u-*.log "$OUT"/u*.sock "$OUT"/flash.bin "$OUT"/flash-before.bin "$OUT"/cases.log "$OUT"/warren.log
+else
 echo "== build: the bridge at $VA and at $VB, the proof's keys"
 # k the bridge's pair, kp the PIC images'; k2 and kp2 are nobody's
 for k in k k2; do python3 $SIGN keys "$OUT/$k" >/dev/null; done
 for k in kp kp2; do python3 $SIGN keys-pic "$OUT/$k" >/dev/null; done
 export REBORN_PUB="$OUT/kp/reborn_pubkey.h"
-BRIDGE_PUB="$OUT/k/bridge_pubkey.h" ./build.sh --kx-proof $HTTP $PSK > "$OUT/build-A.log" 2>&1 || { tail -30 "$OUT/build-A.log"; fail "build $VA"; }
-BRIDGE_PUB="$OUT/k/bridge_pubkey.h" ./build.sh --kx-proof $HTTP $PSK $VB > "$OUT/build-B.log" 2>&1 || { tail -30 "$OUT/build-B.log"; fail "build $VB"; }
+BRIDGE_PUB="$OUT/k/bridge_pubkey.h" "$SRC/build.sh" --kx-proof $HTTP $PSK > "$OUT/build-A.log" 2>&1 || { tail -30 "$OUT/build-A.log"; fail "build $VA"; }
+BRIDGE_PUB="$OUT/k/bridge_pubkey.h" "$SRC/build.sh" --kx-proof $HTTP $PSK $VB > "$OUT/build-B.log" 2>&1 || { tail -30 "$OUT/build-B.log"; fail "build $VB"; }
 grep -i "total image size\|binary size" "$OUT/build-A.log" | head -2 | sed 's/^/   /' || true
-python3 $SIGN sign out-kxproof/v1-bridge.bin "$OUT/A.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-python3 $SIGN sign out-kxproof-$VB/v1-bridge.bin "$OUT/B.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
+python3 $SIGN sign "$SRC/out-kxproof/v1-bridge.bin" "$OUT/A.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
+python3 $SIGN sign "$SRC/out-kxproof-$VB/v1-bridge.bin" "$OUT/B.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
 # other keys for a bridge image: the PIC images' pair, which this bridge knows
-python3 $SIGN sign out-kxproof-$VB/v1-bridge.bin "$OUT/B.other" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
+python3 $SIGN sign "$SRC/out-kxproof-$VB/v1-bridge.bin" "$OUT/B.other" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
 python3 $SIGN verify "$OUT/B.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null || fail "the bridge image does not verify"
 python3 $SIGN verify "$OUT/B.other" --pub "$OUT/k/bridge_pubkey.h" >/dev/null && fail "the PIC's keys verify a bridge image"
 # The PIC's images: mkimage.py's header at 0x40 is all the bridge reads of one.
@@ -95,6 +106,12 @@ cp "$OUT/P.signed" "$OUT/P.changed" && printf '\001' | dd of="$OUT/P.changed" bs
 rm -rf "$OUT"/k/*.pem "$OUT"/kp/*.pem "$OUT/k2" "$OUT/kp2"
 chmod a+r "$OUT"/*.signed "$OUT"/B.other "$OUT"/P.*
 echo "   $(wc -c < "$OUT/B.signed") B signed"
+# the image the cases start from, kept with its ELF when the build left one
+mkdir "$OUT/img"
+cp "$SRC"/out-kxproof/bootloader.bin "$SRC"/out-kxproof/partition-table.bin "$SRC"/out-kxproof/ota_data_initial.bin "$OUT/img/"
+[ ! -f "$SRC/out-kxproof/v1-bridge.elf" ] || cp "$SRC/out-kxproof/v1-bridge.elf" "$OUT/"
+cp "$SRC/out-kxproof/v1-bridge.bin" "$OUT/img/"
+fi
 
 # The warren: it serves the images from the same directory, by the same path.
 podman run -d --name $W -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z,ro docker.io/library/python:3.13-alpine sh -c \
@@ -104,11 +121,11 @@ podman logs $W 2>&1 | grep "^v1_reborn_warren:" || { podman logs $W 2>&1 | tail 
 
 R=0
 DRIVER=v1_bridge_update_proof.py
-if [ -n "${V1_PROBE:-}" ]; then DRIVER=v1_bridge_probe.py; cp out-kxproof/v1-bridge.elf "$OUT/"; fi
-podman run --rm --network container:$W -v "$PWD":/b:z,ro -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z -w "$OUT" v1-esp32-idf sh -c '
+[ -z "${V1_PROBE:-}" ] || DRIVER=v1_bridge_probe.py
+podman run --rm --network container:$W -v "$OUT/img":/b:z,ro -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z -w "$OUT" v1-esp32-idf sh -c '
   esptool.py --chip esp32c3 merge_bin --fill-flash-size 4MB -o '"$OUT"'/flash-fresh.bin \
-    0x0 /b/out-kxproof/bootloader.bin 0x8000 /b/out-kxproof/partition-table.bin \
-    0xf000 /b/out-kxproof/ota_data_initial.bin 0x20000 /b/out-kxproof/v1-bridge.bin >/dev/null
+    0x0 /b/bootloader.bin 0x8000 /b/partition-table.bin \
+    0xf000 /b/ota_data_initial.bin 0x20000 /b/v1-bridge.bin >/dev/null
   python3 -c "import sys; sys.path.insert(0, \"$IDF_PATH/tools\"); from idf_py_actions.qemu_ext import QEMU_TARGETS; open(\"'"$OUT"'/efuse.bin\", \"wb\").write(QEMU_TARGETS[\"esp32c3\"].default_efuse)"
   python3 /t/'"$DRIVER $OUT $HTTP $VA $VB" > "$OUT/cases.log" 2>&1 || R=$?
 cat "$OUT/cases.log"

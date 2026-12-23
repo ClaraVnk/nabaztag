@@ -1469,10 +1469,16 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
   restart taken once; a signed image taken, run, kept after 30 s; the older
   version taken back; an image cut before its 30 s undone by the
   bootloader and said.
-  It does not pass every time (2026-12-23): after the merge with main (the
-  serial number adopted under first) it failed about one run in two, the
+  It does not pass every time (2026-12-23): about one run in two fails, the
   bridge silent on its line or its network right after a start, never the
-  same one. `V1_PROBE=1 tools/v1-bridge-update-proof.sh` runs the same
+  same one. The merge with main (the serial number adopted under first) is
+  not the cause: `tools/v1-bridge-update-ab.sh <checkout A> <checkout B> 12`
+  builds two trees' bridges once and runs the cases twelve times each, A
+  then B, with one tree's tools, saying the machine's load at each run. The
+  tree before the merge and the one after each passed 7 of 12, load under
+  1 (and each failed the run that built it). `V1_OUT=<directory>` keeps
+  the proof's builds and runs its cases again on them, `V1_BRIDGE_SRC`
+  proves another checkout's bridge. `V1_PROBE=1 tools/v1-bridge-update-proof.sh` runs the same
   cases under `v1_bridge_probe.py` and, at such a silence, reads the
   bridge through QEMU's gdb stub with the build's own ELF. What it read:
   both locks free, 51 bytes waiting in UART1's FIFO with its interrupt
