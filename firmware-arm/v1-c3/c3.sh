@@ -32,7 +32,7 @@ CACHE=$HOME/.cache/terrier-c3
 VENV=${TERRIER_C3_VENV:-$CACHE/venv}
 PY=$VENV/bin/python3
 RELEASES=https://github.com/ClaraVnk/nabaztag/releases/download
-RELAY_VER=0.2.0
+RELAY_VER=0.3.0
 BRIDGE_VER=0.2.0
 
 die() { echo "c3.sh: $*" >&2; exit 1; }
