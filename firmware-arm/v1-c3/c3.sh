@@ -18,7 +18,9 @@
 # Before "rabbit": unplug the rabbit, plug it back in with its head held
 # down (its belly blinks blue), the C3 beside it. reborn takes its Wi-Fi
 # from a phone instead: join the Nabaztag-xxxx network it opens, its page
-# asks. Then, violet: status, tx DBM, forget, host NAME.
+# asks. Then, violet: status, tx DBM, forget, host NAME; and, an option,
+# cell wpa2 "KEY": the relay's cell on WPA2 for a Nabaztag:tag (v2) that the
+# house's mesh drops -- a v1 cannot join it; cell open goes back.
 # No container, no ESP-IDF: setup puts esptool and pyserial in a Python
 # venv under ~/.cache/terrier-c3. flash writes what a local build left in
 # the mode's out/, else the published release, checked against its SHA-256
@@ -125,6 +127,10 @@ case "${1:-}" in
   tx|host)
     need_venv; [ $# -eq 2 ] || die "usage: sh $0 $1 VALUE"
     p=$(port) || exit 1; "$PY" "$HERE/c3ctl.py" "$p" "$1" "$2" ;;
+  cell)
+    need_venv
+    case "${2:-}:$#" in open:2|wpa2:3) ;; *) die "usage: sh $0 cell open | sh $0 cell wpa2 \"KEY\" (8 to 63 characters, no space; a Nabaztag:tag only, a v1 cannot join it)" ;; esac
+    p=$(port) || exit 1; shift; "$PY" "$HERE/c3ctl.py" "$p" cell "$@" ;;
   *)
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

@@ -38,6 +38,10 @@
 
 #include "net/sae.h"
 #include "vaph2e.h"
+#include <ctype.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <unistd.h>
 #include "net/cmac.h"
 
 #include "sim.h"
@@ -207,6 +211,123 @@ static const uint8_t rsn_oui[3]  = {0x00,0x0f,0xac};
 static const uint8_t wpa_oui[3]  = {0x00,0x50,0xf2};
 static const uint8_t wpa_vendor[4] = {0x00,0x50,0xf2,0x01};
 
+/* --- hostapd's authenticator in the AP's place (`ap ... hostapd`) --------
+ *
+ * This AP's own handshake shares the firmware's prf(): what both ends get
+ * wrong together passes, and did (WPA3's key schedule, 2026-11-08). An AP
+ * declared with `hostapd` hands the RSN element, the association request's
+ * and every EAPOL-Key frame to hostapd 2.11's wpa_auth.c instead
+ * (hostapd/hostapd_auth.c) -- the authenticator ESP-IDF's soft-AP is a fork
+ * of (2026-12-23, the relay's WPA2 cell). The program is $NAB_HOSTAPD_AUTH,
+ * or ./hostapd-auth: Containerfile.hostapd builds it. Asked and answered in
+ * the same call, on the emulator's clock.
+ */
+static FILE *to_auth, *from_auth;
+static int vap_hostapd_tried;
+
+static int vap_hostapd_start(void)
+{
+  const char *prog = getenv("NAB_HOSTAPD_AUTH");
+  int down[2], up[2];
+  pid_t pid;
+
+  if(vap_hostapd_tried) return to_auth != NULL;
+  vap_hostapd_tried = 1;
+  if(prog == NULL) prog = "./hostapd-auth";
+  if(access(prog, X_OK) != 0 || pipe(down) != 0 || pipe(up) != 0) {
+    sim_log("hostapd: no authenticator at %s (Containerfile.hostapd builds it)", prog);
+    sim_note_failure("an AP declared with `hostapd` and no hostapd-auth to run");
+    return 0;
+  }
+  signal(SIGPIPE, SIG_IGN);
+  pid = fork();
+  if(pid == 0) {
+    dup2(down[0], 0);
+    dup2(up[1], 1);
+    close(down[0]); close(down[1]); close(up[0]); close(up[1]);
+    execl(prog, prog, (char *)NULL);
+    _exit(127);
+  }
+  close(down[0]);
+  close(up[1]);
+  to_auth = fdopen(down[1], "w");
+  from_auth = fdopen(up[0], "r");
+  return pid > 0 && to_auth != NULL && from_auth != NULL;
+}
+
+__attribute__((format(printf, 1, 2)))
+static const char *vap_hostapd_ask(const char *fmt, ...)
+{
+  static char reply[8192];
+  char line[2048];
+  size_t n = 0;
+  va_list ap;
+
+  if(!vap_hostapd_start()) return NULL;
+  va_start(ap, fmt);
+  vfprintf(to_auth, fmt, ap);
+  va_end(ap);
+  fputc('\n', to_auth);
+  fflush(to_auth);
+  reply[0] = 0;
+  while(fgets(line, sizeof(line), from_auth) != NULL) {
+    size_t l = strlen(line);
+    if(!strcmp(line, ".\n")) return reply;
+    if(n + l + 1 < sizeof(reply)) {
+      memcpy(reply + n, line, l + 1);
+      n += l;
+    }
+  }
+  sim_note_failure("hostapd-auth stopped answering");
+  fclose(to_auth);
+  to_auth = NULL;
+  return NULL;
+}
+
+
+static uint8_t vap_hostapd_ie[64];
+static uint32_t vap_hostapd_ie_len;
+static uint8_t vap_hostapd_gtk[32];
+static uint32_t vap_hostapd_gtk_len;
+static int vap_hostapd_open;        /* hostapd authorised the port */
+static uint32_t vap_hostapd_ticked;
+
+static uint32_t unhex(const char *s, uint8_t *out, uint32_t max)
+{
+  uint32_t n = 0;
+  unsigned v;
+  /* Two digits or nothing: %2x alone steps over the end of the line and
+     takes the first letter of the next ("AUTHORIZED") for a seventeenth
+     byte of the key. */
+  while(n < max && isxdigit((unsigned char)s[2 * n]) && isxdigit((unsigned char)s[2 * n + 1])
+        && sscanf(s + 2 * n, "%2x", &v) == 1) out[n++] = (uint8_t)v;
+  return n;
+}
+
+static void hexstr(char *out, const uint8_t *d, uint32_t n)
+{
+  for(uint32_t i = 0; i < n; i++) sprintf(out + 2 * i, "%02x", d[i]);
+  out[2 * n] = 0;
+}
+
+static void vap_hostapd_lines(int ap, const char *reply);
+
+/* The authenticator configured as esp_hostap.c configures a soft-AP's:
+ * asked once, for the element the beacons then carry. */
+static void vap_hostapd_conf(int ap)
+{
+  const struct sim_ap *a = &sim.aps[ap];
+  char bssid[13], ssid[2 * SIM_SSID_MAXLEN + 1], pass[2 * sizeof(sim.psk) + 1];
+
+  hexstr(bssid, a->bssid, 6);
+  hexstr(ssid, (const uint8_t *)a->ssid, (uint32_t)strlen(a->ssid));
+  const char *key = sim.hostapd_psk[0] ? sim.hostapd_psk : sim.psk;
+  hexstr(pass, (const uint8_t *)key, (uint32_t)strlen(key));
+  vap_hostapd_lines(ap, vap_hostapd_ask("CONF %s %s %s %d", bssid, ssid, pass, a->mfpc));
+  if(vap_hostapd_ie_len == 0)
+    sim_note_failure("hostapd gave no RSN element for this AP");
+}
+
 #define RSN_CIPHER_TKIP 0x02
 #define RSN_CIPHER_CCMP 0x04
 #define RSN_AKM_PSK     0x02
@@ -233,6 +354,12 @@ static uint8_t *put_rsn_ie(uint8_t *p, const struct sim_ap *a)
   uint8_t group;
   uint8_t akm[2];
   uint16_t caps = 0;
+
+  /* `hostapd`: the element hostapd's wpa_auth_ie.c wrote, as it is. */
+  if(a->hostapd && vap_hostapd_ie_len) {
+    memcpy(p, vap_hostapd_ie, vap_hostapd_ie_len);
+    return p + vap_hostapd_ie_len;
+  }
 
   switch(security) {
     case SIM_SEC_WPA2_TKIP:
@@ -361,6 +488,16 @@ static uint32_t build_beacon(uint8_t *out, const struct sim_ap *a,
     p = put_ie(p, IEEE80211_ELEMID_RATES, rates, sizeof(rates));
   }
   p = put_ie(p, IEEE80211_ELEMID_DSPARMS, &a->channel, 1);
+  if(a->esp_softap) {
+    /* An ESP32's soft-AP set to 802.11b/g: a TIM, and ERP with nothing to
+     * protect. No country, no HT (WIFI_PROTOCOL_11N is off). The element
+     * list of the closed Wi-Fi library was not captured: this is the least
+     * such a cell carries, and the RSN element below is hostapd's. */
+    static const uint8_t tim[4] = {0x00,0x01,0x00,0x00};
+    static const uint8_t erp = 0x00;
+    p = put_ie(p, 5, tim, sizeof(tim));
+    p = put_ie(p, 42, &erp, 1);
+  }
   if(a->livebox) {
     /* TIM, country FR channels 1-13, ERP: before the extended rates, in
      * element-ID order, as a box sends them. */
@@ -1091,6 +1228,76 @@ static void vap_send_msg3(int ap)
  * verified, and a mismatch is reported rather than ignored, because that is
  * the difference between "the password is wrong" and "the derivation is".
  */
+/**
+ * @brief What hostapd answered: frames to send, keys it installed, the port.
+ *
+ * Its EAPOL-Key frames go out as they are. The pairwise key it installs
+ * (wpa_auth.c sets it on message 4) becomes the key this AP transmits and
+ * receives under, so a rabbit that derived another one is deaf from then
+ * on, as on the air; its group key is kept to compare with the one the
+ * rabbit unwraps from message 3.
+ */
+static void vap_hostapd_lines(int ap, const char *reply)
+{
+  struct sim_ap *a = &sim.aps[ap];
+  struct vap_handshake *hs = &vap_hs[ap];
+  const char *l = reply;
+
+  for(; l != NULL && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+    if(!strncmp(l, "IE ", 3)) {
+      vap_hostapd_ie_len = unhex(l + 3, vap_hostapd_ie, sizeof(vap_hostapd_ie));
+    } else if(!strncmp(l, "EAPOL ", 6)) {
+      uint8_t body[LLC_LENGTH + 600], out[VAP_FRAME_MAX];
+      uint32_t el, n;
+      memcpy(body, eapol_llc, LLC_LENGTH);
+      el = unhex(l + 6, body + LLC_LENGTH, 600);
+      n = vap_wrap_data(out, a, a->bssid, body, LLC_LENGTH + el);
+      /* Key Information, bytes 5 and 6: MIC and Secure tell 1/4 from 3/4. */
+      sim_log("AP %s: hostapd sends EAPOL-Key %s, %u bytes, key information 0x%02x%02x",
+              macstr(a->bssid),
+              el > 6 && (body[LLC_LENGTH + 5] & 0x01) ? ((body[LLC_LENGTH + 6] & 0x08) ? "3/4" : "group 1/2")
+                                                      : "1/4",
+              el, el > 6 ? body[LLC_LENGTH + 5] : 0, el > 6 ? body[LLC_LENGTH + 6] : 0);
+      queue_frame(out, n, a->rssi, a->channel);
+      vap_stats.eapol_to_sta++;
+      hs->stage = HS_SENT_MSG1;
+    } else if(!strncmp(l, "KEY ", 4)) {
+      uint8_t addr[6], key[32];
+      int idx = 0;
+      uint32_t kl;
+      unhex(l + 4, addr, 6);
+      sscanf(l + 17, "%d", &idx);
+      kl = unhex(strchr(l + 17, ' ') ? strchr(l + 17, ' ') + 1 : "", key, sizeof(key));
+      if(!memcmp(addr, rt2501_mac, 6) && kl == 16) {
+        if(!hs->tk_live_set || memcmp(hs->tk_live, key, 16) != 0) hs->pn_ptk = 0;
+        memcpy(hs->tk_live, key, 16);
+        hs->tk_live_set = 1;
+        hs->secure = 1;
+        sim_log("AP %s: hostapd installs the pairwise key (%02x%02x%02x%02x...)",
+                macstr(a->bssid), key[0], key[1], key[2], key[3]);
+      } else if(addr[0] == 0xff && idx >= 1 && idx <= 3) {   /* 4 and 5 are the IGTK's */
+        memcpy(vap_hostapd_gtk, key, kl);
+        vap_hostapd_gtk_len = kl;
+        hs->gtk_index = (uint8_t)idx;
+      }
+    } else if(!strncmp(l, "AUTHORIZED 1", 12)) {
+      hs->stage = HS_DONE;
+      vap_hostapd_open = 1;
+      vap_stats.mics_verified++;
+      vap_stats.handshakes_completed++;
+      sim_log("AP %s: hostapd: the four-way handshake is complete, the port is open",
+              macstr(a->bssid));
+    } else if(!strncmp(l, "DISCONNECT ", 11)) {
+      int reason = atoi(l + 11);
+      sim_log("AP %s: hostapd gives the station up, reason %d", macstr(a->bssid), reason);
+      sim_note_failure("hostapd disconnected the rabbit during the handshake");
+      vap_deauth(ap, 0, (uint16_t)reason);
+    } else if(!strncmp(l, "LOG ", 4)) {
+      sim_log("AP %s: hostapd: %.*s", macstr(a->bssid), (int)strcspn(l + 4, "\n"), l + 4);
+    }
+  }
+}
+
 static void vap_eapol_from_sta(int ap, const uint8_t *payload, uint32_t length)
 {
   struct sim_ap *a = &sim.aps[ap];
@@ -1572,6 +1779,37 @@ static void ap_handle_mgt(int ap, const struct ieee80211_frame *fr,
          && !(a->sta_rsnxe_len >= 3 && (a->sta_rsnxe[2] & SAE_RSNXE_H2E_BIT)))
         sim_note_failure("the station used SAE H2E but its association "
                          "request carries no RSNXE saying so");
+      /* `hostapd`: its check_wpa_ie() decides, before any reply. */
+      const char *hostapd_says = NULL;
+      if(a->hostapd) {
+        char sta[13], rsn[2 * sizeof(a->sta_rsn) + 1];
+        int why = 0;
+        hexstr(sta, rt2501_mac, 6);
+        hexstr(rsn, a->sta_rsn, a->sta_rsn_len);
+        vap_hostapd_open = 0;
+        hostapd_says = vap_hostapd_ask("ASSOC %s %s", sta, a->sta_rsn_len ? rsn : "00");
+        /* The verdict is a line of its own: the leaving of the station that
+           was there before, when there was one, is logged ahead of it. */
+        const char *verdict = hostapd_says;
+        while(verdict && strncmp(verdict, "OK\n", 3) != 0 && strncmp(verdict, "REJECT ", 7) != 0) {
+          verdict = strchr(verdict, '\n');
+          if(verdict) verdict++;
+          if(verdict && *verdict == 0) verdict = NULL;
+        }
+        if(verdict == NULL || strncmp(verdict, "OK", 2) != 0) {
+          /* hostapd's own status for each refusal (ieee802_11.c). */
+          static const uint16_t status[] = { 0, 40, 41, 42, 43, 40, 1, 31, 46, 54, 40, 53, 1 };
+          if(verdict) sscanf(verdict, "REJECT %d", &why);
+          sim_log("AP %s: hostapd refuses the association request's RSN element "
+                  "(wpa_validate_wpa_ie: %d)", macstr(a->bssid), why);
+          sim_note_failure("hostapd refused the rabbit's RSN element");
+          n = build_assoc_resp(out, a, (why > 0 && why < 13) ? status[why] : 40, 0);
+          queue_frame(out, n, a->rssi, a->channel);
+          return;
+        }
+        sim_log("AP %s: hostapd accepts the association request's RSN element",
+                macstr(a->bssid));
+      }
       a->associated = 1;
       a->assoc_id = (uint32_t)ap + 1;
       sim_log("AP %s: associated, aid %u", macstr(a->bssid), a->assoc_id);
@@ -1579,7 +1817,13 @@ static void ap_handle_mgt(int ap, const struct ieee80211_frame *fr,
       queue_frame(out, n, a->rssi, a->channel);
       vap_stats.assoc_responses++;
 
-      if(a->security >= SIM_SEC_WPA_TKIP) {
+      if(a->hostapd) {
+        /* hostapd's message 1, after the association response. */
+        vap_hs[ap].stage = HS_IDLE;
+        vap_hs[ap].secure = 0;
+        vap_hostapd_ticked = sim_now();
+        vap_hostapd_lines(ap, hostapd_says);
+      } else if(a->security >= SIM_SEC_WPA_TKIP) {
         /* An AP sends message 1 as soon as the station is associated. */
         vap_hs[ap].stage = HS_IDLE;
         vap_hs[ap].secure = 0;
@@ -1590,6 +1834,7 @@ static void ap_handle_mgt(int ap, const struct ieee80211_frame *fr,
 
     case IEEE80211_FC0_SUBTYPE_DEAUTH:
     case IEEE80211_FC0_SUBTYPE_DISASSOC:
+      if(a->hostapd && a->associated) vap_hostapd_ask("DISASSOC");
       a->associated = 0;
       a->authenticated = 0;
       sim_log("AP %s: the rabbit %s", macstr(a->bssid),
@@ -1660,6 +1905,15 @@ static void ap_handle_data(int ap, const struct ieee80211_frame *fr,
       vap_eapol_drops--;
       sim_log("AP %s: swallowing an EAPOL frame (%d more to go)",
               macstr(a->bssid), vap_eapol_drops);
+      return;
+    }
+    if(a->hostapd) {
+      /* To hostapd as it left the station, less the LLC header. */
+      char hex[2 * 600 + 1];
+      uint32_t el = payload_length - LLC_LENGTH;
+      if(el > 600) return;
+      hexstr(hex, payload + LLC_LENGTH, el);
+      vap_hostapd_lines(ap, vap_hostapd_ask("RX %s", hex));
       return;
     }
     vap_eapol_from_sta(ap, payload, payload_length);
@@ -1952,6 +2206,14 @@ int32_t rt2501_set_key(uint8_t index, uint8_t *key, uint8_t *txmic,
   }
   sim_log("radio: key %u installed, cipher %u (%s)", index, cipher,
           index == 0 ? "pairwise" : "group");
+  /* `hostapd`: the group key the rabbit unwrapped from message 3 has to be
+   * the one hostapd wrapped into it. */
+  if(index != 0 && cipher != RT2501_CIPHER_NONE_ && key != NULL && vap_hostapd_gtk_len) {
+    if(memcmp(key, vap_hostapd_gtk, vap_hostapd_gtk_len) == 0)
+      sim_log("radio: the group key is the one hostapd wrapped into message 3");
+    else
+      sim_note_failure("the rabbit's group key is not the one hostapd sent");
+  }
   vap_stats.keys_installed++;
 
   /* A group key installed under the wrong algorithm is the quietest failure
@@ -2647,6 +2909,18 @@ void vap_drop_eapol(int count)
 void vap_poll(void)
 {
   if(!vap_radio_up) return;
+
+  /* `hostapd`: its element before the first beacon, and its clock while a
+   * handshake runs (the EAPOL-Key retries are its own timers). */
+  for(int i=0;i<sim.nb_aps;i++) {
+    if(!sim.aps[i].hostapd) continue;
+    if(vap_hostapd_ie_len == 0 && vap_next_beacon_ms == 0) vap_hostapd_conf(i);
+    if(sim.aps[i].associated && !vap_hostapd_open && sim_now() > vap_hostapd_ticked) {
+      uint32_t d = sim_now() - vap_hostapd_ticked;
+      vap_hostapd_ticked = sim_now();
+      vap_hostapd_lines(i, vap_hostapd_ask("TICK %u", d));
+    }
+  }
 
   /* Beacons, every 100 ms of virtual time, from every audible AP. This is
    * what keeps a connected rabbit from deciding the AP has gone: see

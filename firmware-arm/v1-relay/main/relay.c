@@ -23,6 +23,12 @@
  * to it by hand (ibss.c) and writes it this cell and this server
  * (v1setup.c), from the page's button, a second press on BOOT, or the
  * "rabbit" line on USB.
+ *
+ * An option (2026-12-23, a Nabaztag:tag behind a TP-Link mesh that drops
+ * it): the rabbit's cell on WPA2-PSK, CCMP, 802.11b/g, for a v2 running
+ * Naboot -- the relay then hides the mesh's roaming and band steering from
+ * it. Off unless a key is set (the page, or "cell wpa2 KEY" on USB): a v1
+ * cannot join it. The guard opens the v2's XMPP ports with it, nothing else.
  */
 #include <ctype.h>
 #include <stdint.h>
@@ -57,7 +63,7 @@
 #include "v1setup.h"
 
 #define TAG "relay"
-#define RELAY_VERSION "0.2.0"
+#define RELAY_VERSION "0.3.0"
 #define DEFAULT_HOST "terrier.cyberloutre.fr"
 #define LED_GPIO  8         /* the SuperMini's blue LED, lit low */
 #define BOOT_GPIO 9         /* its BOOT button: a press, the set-up cell; another, the
@@ -70,6 +76,8 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static esp_netif_t *s_ap, *s_sta;
 static struct netif *s_ap_lwip;
 static char s_ssid[33], s_pass[65], s_host[GUARD_NAME_LEN] = DEFAULT_HOST, s_cell[33];
+/* The WPA2 key of the rabbit's cell; empty, the default: an open cell, a v1's. */
+static char s_cellkey[64];
 static volatile bool s_sta_up;
 /* 8 dBm unless told otherwise ("tx N", the page). At 20 a SuperMini's
  * badly matched antenna garbles its own frames: Clara's iPhone never
@@ -138,6 +146,9 @@ static void load(void)
     l = sizeof s_host;
     nvs_get_str(h, "host", s_host, &l);
     nvs_get_i8(h, "tx", &s_tx_dbm);
+    l = sizeof s_cellkey;
+    if (nvs_get_str(h, "cellkey", s_cellkey, &l) != ESP_OK || !guard_key_ok(s_cellkey))
+        s_cellkey[0] = 0;
     uint8_t mac[6];
     l = sizeof mac;
     if (nvs_get_blob(h, "bound", mac, &l) == ESP_OK && l == 6) {
@@ -232,6 +243,40 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+/* The relay's cell under this name: the set-up cell and a v1's are open
+ * and 802.11b; a v2's, the option, WPA2-PSK. */
+static void cell_apply(const char *name, uint8_t channel)
+{
+    bool wpa2 = s_cellkey[0] && strcmp(name, s_setup_cell);
+    wifi_config_t ap = { 0 };
+    strcpy((char *)ap.ap.ssid, name);
+    ap.ap.ssid_len = strlen(name);
+    ap.ap.max_connection = 1;
+    ap.ap.beacon_interval = 100;
+    ap.ap.channel = channel;
+    if (wpa2) {
+        /* What Naboot's 802.11 takes (ieee80211.c, eapol.c): RSN with CCMP
+         * for the pairwise and the group key, AKM PSK. Named, or the
+         * soft-AP offers TKIP beside CCMP with a TKIP group key
+         * (esp_hostap.c). No WPA3, and no management frame protection
+         * asked: the rabbit claims none on a PSK network. */
+        ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        ap.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;
+        ap.ap.pmf_cfg.required = false;
+        strcpy((char *)ap.ap.password, s_cellkey);
+    } else {
+        ap.ap.authmode = WIFI_AUTH_OPEN;
+    }
+    esp_wifi_set_config(WIFI_IF_AP, &ap);
+    if (wpa2)
+        esp_wifi_disable_pmf_config(WIFI_IF_AP);    /* else "capable" is announced */
+    /* 802.11b alone for a v1: with g and n on, the cell's basic rates include OFDM
+     * ones a Prism 2.5 (b only) cannot meet, and Lazare never joined it,
+     * on channel 13 or 6 (2026-12-22; with b alone it joined in 3 s, and reached the Terrier).
+     * A v2's RT2501 is b/g: both for its cell, never n. */
+    esp_wifi_set_protocol(WIFI_IF_AP, wpa2 ? (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G) : WIFI_PROTOCOL_11B);
+}
+
 static void start_wifi(void)
 {
     esp_netif_init();
@@ -252,21 +297,11 @@ static void start_wifi(void)
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(s_cell, sizeof s_cell, "terrier-%02x%02x", mac[4], mac[5]);
     snprintf(s_setup_cell, sizeof s_setup_cell, "terrier-reglage-%02x%02x", mac[4], mac[5]);
-    wifi_config_t ap = { 0 };
-    strcpy((char *)ap.ap.ssid, s_cell);
-    ap.ap.ssid_len = strlen(s_cell);
-    ap.ap.authmode = WIFI_AUTH_OPEN;
-    ap.ap.max_connection = 1;
-    ap.ap.beacon_interval = 100;
+    load();                                     /* the cell's key decides its security */
     /* Channel 11 while no house network moves it: where Violet's firmware
      * puts its setup cell, so setting a rabbit up from a new relay's page
      * moves nothing under the phone. */
-    ap.ap.channel = 11;
-    esp_wifi_set_config(WIFI_IF_AP, &ap);
-    /* 802.11b alone: with g and n on, the cell's basic rates include OFDM
-     * ones a Prism 2.5 (b only) cannot meet, and Lazare never joined it,
-     * on channel 13 or 6 (2026-12-22; with b alone it joined in 3 s, and reached the Terrier). */
-    esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B);
+    cell_apply(s_cell, 11);
 
     /* Its DHCP gives the relay as the only DNS (dns task below). */
     esp_netif_ip_info_t ipi;
@@ -282,9 +317,10 @@ static void start_wifi(void)
     taskENTER_CRITICAL(&s_mux);
     guard_init(&s_guard, ipi.ip.addr);
     taskEXIT_CRITICAL(&s_mux);
-    load();
+    load();                                     /* again: the bound rabbit goes in the guard */
     taskENTER_CRITICAL(&s_mux);
     guard_add_name(&s_guard, s_host);
+    guard_v2(&s_guard, s_cellkey[0] != 0);
     taskEXIT_CRITICAL(&s_mux);
     s_pair_until = xTaskGetTickCount() + pdMS_TO_TICKS(PAIR_WINDOW_MS);
 
@@ -292,8 +328,8 @@ static void start_wifi(void)
     esp_wifi_set_max_tx_power((int8_t)(s_tx_dbm * 4));   /* in 0.25 dBm */
     s_ap_lwip = esp_netif_get_netif_impl(s_ap);
     esp_netif_napt_enable(s_ap);
-    ESP_LOGI(TAG, "cell %s, Terrier %s, rabbit %s", s_cell, s_host,
-             s_guard.has_bound ? "bound" : "to bind");
+    ESP_LOGI(TAG, "cell %s (%s), Terrier %s, rabbit %s", s_cell, s_cellkey[0] ? "WPA2, a v2's" : "open, a v1's",
+             s_host, s_guard.has_bound ? "bound" : "to bind");
 }
 
 /* --- the cell's DNS: the Terrier's name, NXDOMAIN for any other ----------- */
@@ -374,10 +410,7 @@ static void setup_cell(bool on, uint32_t ms)
     s_setup = on;
     s_setup_until = on && ms ? xTaskGetTickCount() + pdMS_TO_TICKS(ms) : 0;
     esp_wifi_get_config(WIFI_IF_AP, &ap);
-    memset(ap.ap.ssid, 0, sizeof ap.ap.ssid);
-    strcpy((char *)ap.ap.ssid, name);
-    ap.ap.ssid_len = strlen(name);
-    esp_wifi_set_config(WIFI_IF_AP, &ap);
+    cell_apply(name, ap.ap.channel);            /* the set-up cell is open, whatever the rabbit's is */
     printf("%s\n", on ? "set-up cell up: join it from a phone" : "set-up cell closed: the rabbit's cell is back");
     ESP_LOGI(TAG, "cell now %s", name);
 }
@@ -427,6 +460,7 @@ static void view(page_view_t *v)
     v->run = s_rabbit_run;
     v->end = s_rabbit_rep.end;
     v->log = s_rabbit_log;
+    v->cell_wpa2 = s_cellkey[0] != 0;
 }
 
 static esp_err_t page(httpd_req_t *req)
@@ -487,6 +521,7 @@ static bool field(const char *body, const char *name, char *out, size_t max)
 static void set_wifi(const char *ssid, const char *pass);
 static bool wait_house(int seconds);
 static bool rabbit_start(void);
+static void set_cell(const char *key);
 
 static void after_setup(void *arg)
 {
@@ -501,7 +536,7 @@ static void after_setup(void *arg)
 
 static esp_err_t post_wifi(httpd_req_t *req)
 {
-    char body[512], ssid[33], pass[65], host[GUARD_NAME_LEN], v[8];
+    char body[640], ssid[33], pass[65], host[GUARD_NAME_LEN], v[8], cell[8], key[80];
     int n;
     if (!from_setup(req))
         return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "");
@@ -511,6 +546,15 @@ static esp_err_t post_wifi(httpd_req_t *req)
     body[n] = 0;
     field(body, "ssid", ssid, sizeof ssid);
     field(body, "pass", pass, sizeof pass);
+    /* The rabbit's cell first: a key that cannot be one changes nothing. */
+    field(body, "cell", cell, sizeof cell);
+    field(body, "cellkey", key, sizeof key);
+    if (!strcmp(cell, "wpa2") && !(key[0] ? guard_key_ok(key) : s_cellkey[0] != 0))
+        return note(req, PAGE_BAD_KEY);
+    if (!strcmp(cell, "wpa2") && key[0] && strcmp(key, s_cellkey))
+        set_cell(key);
+    else if (!strcmp(cell, "open") && s_cellkey[0])
+        set_cell("");
     bool new_host = field(body, "host", host, sizeof host) && host[0] && strcmp(host, s_host);
     if (field(body, "tx", v, sizeof v)) {
         int tx = atoi(v);
@@ -879,9 +923,9 @@ static void status_line(void)
     uint32_t dropped = s_guard.dropped, refused = s_guard.refused_joins;
     int addrs = s_guard.n_addrs, here = s_guard.stations;
     taskEXIT_CRITICAL(&s_mux);
-    printf("relay %s: cell %s, house %s (%s), Terrier %s (%d address%s), rabbit %s%s, "
+    printf("relay %s: cell %s (%s), house %s (%s), Terrier %s (%d address%s), rabbit %s%s, "
            "%d dBm, %lu packets refused, %lu joins refused, up %lu s\n", RELAY_VERSION, s_cell,
-           s_ssid[0] ? s_ssid : "-", s_sta_up ? "up" : "down", s_host, addrs,
+           s_cellkey[0] ? "WPA2, v2" : "open, v1", s_ssid[0] ? s_ssid : "-", s_sta_up ? "up" : "down", s_host, addrs,
            addrs == 1 ? "" : "es", m, here ? " (here)" : "", s_tx_dbm, (unsigned long)dropped,
            (unsigned long)refused, (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS / 1000));
 }
@@ -895,6 +939,27 @@ static void forget(void)
     save_bound();
     esp_wifi_deauth_sta(0);                     /* everyone off: the next one is bound */
     printf("rabbit forgotten: the next station in 10 minutes is bound\n");
+}
+
+/* The rabbit's cell changes kind: another rabbit's from now on (a v1's
+ * open cell, or a v2's on WPA2), so the one bound is forgotten and the
+ * next station within ten minutes is bound. Not forget(): from the page
+ * that would put the phone off the set-up cell before it read the answer. */
+static void set_cell(const char *key)
+{
+    snprintf(s_cellkey, sizeof s_cellkey, "%s", key);
+    save_str("cellkey", s_cellkey);
+    taskENTER_CRITICAL(&s_mux);
+    guard_v2(&s_guard, s_cellkey[0] != 0);
+    guard_unbind(&s_guard);
+    taskEXIT_CRITICAL(&s_mux);
+    s_pair_until = xTaskGetTickCount() + pdMS_TO_TICKS(PAIR_WINDOW_MS);
+    save_bound();
+    if (!s_setup) {                             /* else when the set-up cell closes */
+        wifi_config_t ap = { 0 };
+        esp_wifi_get_config(WIFI_IF_AP, &ap);
+        cell_apply(s_cell, ap.ap.channel);      /* the cell restarts: whoever was on it is off */
+    }
 }
 
 static void line(char *l)
@@ -923,6 +988,18 @@ static void line(char *l)
             nvs_close(h);
         }
         printf("transmit power %d dBm\n", tx);
+    } else if (sscanf(l, "cell %7s %64s", a, b) >= 1 && (!strcmp(a, "open") || !strcmp(a, "wpa2"))) {
+        /* The option: "cell wpa2 KEY", a Nabaztag:tag's (a v1 cannot join
+         * it); "cell open", back to a v1's. */
+        if (!strcmp(a, "open")) {
+            set_cell("");
+            printf("rabbit's cell open (a Nabaztag v1's): the rabbit bound is forgotten\n");
+        } else if (!guard_key_ok(b)) {
+            printf("cell wpa2 KEY: the key is 8 to 63 characters, no space; nothing changed\n");
+        } else {
+            set_cell(b);
+            printf("rabbit's cell on WPA2 (a Nabaztag:tag's only, a v1 cannot join it): the rabbit bound is forgotten\n");
+        }
     } else if (!strncmp(l, "rabbit stop", 11)) {
         s_rabbit_stop = true;
     } else if (!strncmp(l, "rabbit", 6)) {
@@ -935,7 +1012,8 @@ static void line(char *l)
     } else if (!strncmp(l, "status", 6)) {
         status_line();
     } else if (l[0]) {
-        printf("wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status\n");
+        printf("wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status | "
+               "cell open | cell wpa2 KEY (a v2 only)\n");
     }
 }
 

@@ -68,6 +68,12 @@ struct sim_ap {
   uint8_t  sta_akm;         /* its AKM suite type                        */
   uint8_t  sta_rsnxe[8];    /* its RSN Extension element, if any, which  */
   uint8_t  sta_rsnxe_len;   /* message 2 must repeat as well             */
+  int      hostapd;         /* 1 = the RSN element, the judgement of the
+                               association request's and the four-way
+                               handshake are hostapd 2.11's own
+                               (vap.c), not this AP's (2026-12-23) */
+  int      esp_softap;      /* 1 = an ESP32 soft-AP's 802.11b/g beacon: TIM
+                               and ERP, nothing else added                  */
   int      decline_auth;    /* answer open-system authentication with this
                                status (37: declined), as a mesh node steering
                                a client does; 0 = accept (2026-11-24)        */
@@ -158,6 +164,7 @@ struct sim_scenario {
   struct sim_event events[SIM_MAX_EVENTS];
   int              nb_events;
   char             psk[64];
+  char             hostapd_psk[64];  /* `hostapd-psk`: the AP's, when it differs */
   char             conf[512];   /* a config page, as mkconf.py writes one */
   uint32_t         stop_ms;
   uint32_t         tick_ms;      /* how much virtual time one loop costs */

@@ -103,6 +103,11 @@ COPY firmware-arm/crypto             /build/crypto
 # documented `./run.sh --vm` could not build in a clean container.
 COPY firmware-arm/upstream           /build/upstream
 COPY firmware-arm/emulator           /build/emulator
+# rabbit-vm --relay (2026-12-23): the v1 relay's own guard and DNS, the files
+# its ESP32-C3 image is built from, where the Makefile looks for them.
+COPY firmware-arm/v1-relay/main/guard.c firmware-arm/v1-relay/main/guard.h \
+     firmware-arm/v1-relay/main/dnsmsg.c firmware-arm/v1-relay/main/dnsmsg.h \
+     /build/v1-relay/main/
 # The SAE known-answer vectors: the virtual AP checks its own H2E against
 # them before every run (src/vaph2e.c).
 COPY firmware-arm/tests/vectors_h2e.h /build/tests/vectors_h2e.h

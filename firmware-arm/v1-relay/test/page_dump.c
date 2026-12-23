@@ -37,14 +37,18 @@ int main(int argc, char **argv)
         "+120010 ms  find: no Nabaztag cell in 120 s (0 ad hoc beacons heard, none a rabbit's; 0 channel changes refused)\n"
         "+120010 ms  end: no rabbit in setup mode found. 0 frames sent (0 refused by the radio), 0 received (0 repeats, 0 twice, 0 bad sums), 0 TCP resends\n";
     const char *dir = argc > 1 ? argv[1] : ".";
-    page_view_t first = { "0.2.0", "terrier-ab12", "", "terrier.example.com", false, 0, false, false, { 0 }, 8, 0, 0, "" };
-    page_view_t ready = { "0.2.0", "terrier-ab12", "Box de la maison", "terrier.example.com", true, 1, false, false, { 0 }, 8, 0, 0, "" };
+    page_view_t first = { "0.3.0", "terrier-ab12", "", "terrier.example.com", false, 0, false, false, { 0 }, 8, 0, 0, "", false };
+    page_view_t ready = { "0.3.0", "terrier-ab12", "Box de la maison", "terrier.example.com", true, 1, false, false, { 0 }, 8, 0, 0, "", false };
     page_view_t running = ready, done = ready, failed = ready;
     running.run = 1;
     running.log = "+0 ms  start: looking for a rabbit in setup mode (belly blinking blue), 120 s\n";
     done.run = 2; done.end = 0; done.log = log_ok; done.bound = done.here = true;
     done.rabbit[4] = 0xbe; done.rabbit[5] = 0xef;
     failed.run = 2; failed.end = 1; failed.log = log_no;
+    /* The option: the cell on WPA2 for a Nabaztag:tag, its rabbit come. */
+    page_view_t v2 = ready;
+    v2.cell_wpa2 = true; v2.bound = v2.here = true;
+    v2.rabbit[4] = 0xca; v2.rabbit[5] = 0xfe;
     for (int fr = 0; fr < 2; fr++) {
         dump(dir, "1-first", fr, &first, -1);
         dump(dir, "2-ready", fr, &ready, -1);
@@ -53,6 +57,8 @@ int main(int argc, char **argv)
         dump(dir, "5-failed", fr, &failed, -1);
         dump(dir, "6-note-joining", fr, NULL, PAGE_SAVED_JOINING);
         dump(dir, "7-note-rabbit", fr, NULL, PAGE_RABBIT_STARTED);
+        dump(dir, "8-v2-wpa2", fr, &v2, -1);
+        dump(dir, "9-note-bad-key", fr, NULL, PAGE_BAD_KEY);
     }
     return 0;
 }

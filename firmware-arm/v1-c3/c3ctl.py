@@ -7,6 +7,9 @@
     c3ctl.py PORT rabbit                 the relay sets the rabbit up; its
                                             telemetry until it ends
     c3ctl.py PORT tx DBM | host NAME
+    c3ctl.py PORT cell open | cell wpa2 KEY   the rabbit's cell: open (a v1's,
+                                            as shipped) or WPA2, for a
+                                            Nabaztag:tag (v2) only
 
 The Wi-Fi goes as an Improv RPC rather than the plain "wifi" line, whose
 sscanf stops at the first space: a house network called "Box de Clara"
@@ -175,6 +178,8 @@ def main(argv: list[str]) -> int:
         return line(s, cmd)
     if cmd in ("tx", "host") and len(argv) == 4:
         return line(s, f"{cmd} {argv[3]}")
+    if cmd == "cell" and len(argv) in (4, 5) and argv[3] in ("open", "wpa2"):
+        return line(s, " ".join(argv[2:]))
     print(__doc__)
     return 2
 
