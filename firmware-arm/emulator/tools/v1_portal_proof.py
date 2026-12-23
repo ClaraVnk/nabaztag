@@ -344,6 +344,75 @@ def main():
     if st != EOF or body_of(raw) != ANSWER or proxy_log()[mark:] != "" or value(h, "pxip") != "":
         fail("off", f"poll {st}, the proxy saw {proxy_log()[mark:]!r}")
     ok("off", "the proxy switched off with no button: the poll goes straight again")
+
+    # --- the serial number typed after a first adoption -----------------------
+    # (Lazare, 2026-12-22: its bridge adopted under its own MAC, its owner typed
+    # the label's number a minute later, and the first rabbit stayed on the
+    # Terrier with a pending key nobody would confirm)
+    first, label, third = "0019dbdeadbe", "0019dbdeadbf", "0019dbdeadc0"
+
+    def poll_as(sn: str) -> bytes:
+        return POLL.replace(first.upper().encode(), sn.upper().encode())
+
+    def quiet(case: str, sn: str, said: int, seconds: int):
+        """Polls for a while: the bridge has nothing to say of a move."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if b.get(poll_as(sn))[0] != EOF:
+                fail(case, "a poll failed")
+            time.sleep(1)
+        if warren("state")["seen"]["moved"] != said or "told the Terrier" in b.since():
+            fail(case, f"the bridge spoke of a move: {warren('state')['seen']}")
+
+    warren("forget")
+    warren("mode?kx=on")
+    cold("moved-first", fresh=True)
+    said = warren("state")["seen"]["moved"]
+    b.case()
+    st, raw = b.get(POLL)
+    w = warren("state")
+    if st != EOF or body_of(raw) != HELD or (w["keys"].get(first) or {}).get("state") != "pending":
+        fail("moved", f"the first adoption: poll {st}, {w['keys']}")
+    quiet("moved", first, said, 8)
+    st, d = http(AP, "/wifi", "en", {**base, "sn": label})
+    saved("moved", st, d)
+    cold("moved")
+    b.case()
+    st, raw = b.get(poll_as(label))
+    end = time.time() + 90
+    while warren("state")["seen"]["moved"] == said and time.time() < end:
+        time.sleep(0.5)
+    time.sleep(2)                       # the bridge's log line follows the answer
+    w = warren("state")
+    line = re.search(r"told the Terrier this rabbit was (\w+): HTTP (\d+), (\w+); stack left (\d+) B", b.since())
+    if st != EOF or body_of(raw) != HELD or w["seen"]["moved"] != said + 1 or w["seen"]["gone"] < 1 \
+            or first in w["keys"] or (w["keys"].get(label) or {}).get("state") != "pending" \
+            or not line or line.group(1, 2, 3) != (first, "200", "gone"):
+        fail("moved", f"poll {st}, the warren {w['seen']} {w['keys']}, the bridge {line and line.groups()}")
+    cold("moved-again")
+    b.case()
+    quiet("moved", label, said + 1, 12)
+    ok("moved", f"adopted as {first}, then the label's {label} typed on the page: adopted again, and the bridge tells "
+       f"the Terrier inside its new session, with the first key's HMAC: the first rabbit's pending key is dropped "
+       f"('gone'), said once and not again after a cold start; conn stack left {line.group(4)} B")
+
+    # --- a confirmed rabbit is never spoken of ---------------------------------
+    warren(f"confirm?m={label}")
+    pic.wait_key(b, 2)
+    st, d = http(AP, "/wifi", "en", {**base, "sn": third})
+    saved("stays", st, d)
+    cold("stays")
+    b.case()
+    st, raw = b.get(poll_as(third))
+    w = warren("state")
+    if st != EOF or body_of(raw) != HELD or (w["keys"].get(third) or {}).get("state") != "pending":
+        fail("stays", f"the third adoption: poll {st}, {w['keys']}")
+    quiet("stays", third, said + 1, 12)
+    w = warren("state")
+    if (w["keys"].get(label) or {}).get("state") != "confirmed":
+        fail("stays", f"the confirmed rabbit: {w['keys']}")
+    ok("stays", f"{label} confirmed by its owner, then {third} typed: adopted, and nothing is said of the confirmed "
+       f"rabbit, which the warren still holds")
     b.stop()
 
 

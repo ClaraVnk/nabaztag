@@ -1589,6 +1589,17 @@ cd firmware-arm/emulator && tools/v1-bridge-portal-proof.sh /tmp/portal   # PASS
 tools/v1-bridge-portal-shots.sh /tmp/portal /tmp/portal-shots             # each page beside Naboot's, phone and desktop
 ```
 
+The same proof's last two cases are the serial number typed after a first
+adoption (REBORN.md, 6; Lazare's bridge left a rabbit nobody owned on the
+Terrier, 2026-12-22): `moved`, the bridge adopts as `0019dbdeadbe`, the
+page is given `0019dbdeadbf`, it adopts again and tells the warren
+(`firmware-arm/emulator/tools/v1_reborn_warren.py`) inside its new session
+with the first key's HMAC, the warren drops the first pending key, and a
+cold start says nothing more; `stays`, the same after the owner confirmed:
+nothing said, the confirmed key still held. The Terrier's own rules (an
+unowned row, a pending key, the tag) are its tests', fed the bridge's
+request line.
+
 mDNS on the same image (`firmware-arm/v1-esp32/main/mdns.c`):
 
 ```sh

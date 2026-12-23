@@ -202,56 +202,108 @@ static struct psk_conn *open_on_key(const char *host)
   return c;
 }
 
-/* Has the owner answered? Asked of the Terrier inside a session on the
- * key (../REBORN.md, 2): once after each start, then every ten seconds
- * while the key waits, between the PIC's connections and never beside one
- * (two TLS sessions at once is memory the chip need not spend). The
- * answer's body is "pending" or "confirmed"; a rejected key is refused at
- * the handshake instead, which the PIC's own connections count. */
-static void ask_state(void)
+/* One request of the bridge's own inside a session on the key: `len`
+ * bytes of buf out, the answer read to its end into buf. The HTTP status,
+ * *body where the answer's body starts (NULL: none), or -1: no session,
+ * or cut short. A refused handshake is counted as the PIC's are. */
+static int on_key(char *buf, unsigned len, unsigned max, const char **body)
 {
   struct psk_conn *c;
   uint8_t psk[32];
-  char mac[13], buf[320];
+  char mac[13];
   unsigned n = 0;
-  int64_t now = esp_timer_get_time(), end;
-  int why, r, idle;
-  if(!kx_have() || no_kx || refused || !terrier[0] || now < ask_next || wifi_state() != WIFI_UP) return;
-  if(asked && kx_state(NULL) != LINK_KEY_PENDING) return;
-  xSemaphoreTake(lock, portMAX_DELAY);
-  idle = state != LINK_OPEN && state != LINK_CONNECTING;
-  xSemaphoreGive(lock);
-  if(!idle) return;
-  ask_next = now + ASK_EVERY_S * 1000000LL;
+  int64_t end;
+  int why, r;
   kx_mac(mac);
   kx_tls_psk(psk);
   c = psk_open(terrier, PSK_PORT, mac, psk, &why);
   memset(psk, 0, sizeof(psk));
   if(!c) {
     if(why == PSK_REFUSED) { refused++; kx_refused(1); ESP_LOGW(TAG, "the key was refused (%d in a row)", refused); }
-    return;
+    return -1;
   }
-  r = snprintf(buf, sizeof(buf), "GET /vl/kx.jsp?m=%s&s=1&bv=" BRIDGE_VERSION " HTTP/1.0\r\nHost: %s\r\n"
-               "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\n\r\n", mac, terrier);
-  if(psk_write(c, (const uint8_t *)buf, (unsigned)r)) { psk_close(c); return; }
+  if(psk_write(c, (const uint8_t *)buf, len)) { psk_close(c); return -1; }
   end = esp_timer_get_time() + 10 * 1000000LL;
-  while(n + 1 < sizeof(buf) && esp_timer_get_time() < end) {
-    r = psk_read(c, (uint8_t *)buf + n, (unsigned)(sizeof(buf) - 1 - n));
+  r = PSK_AGAIN;
+  while(n + 1 < max && esp_timer_get_time() < end) {
+    r = psk_read(c, (uint8_t *)buf + n, max - 1 - n);
     if(r > 0) n += (unsigned)r;
     else if(r == PSK_AGAIN) vTaskDelay(pdMS_TO_TICKS(20));
     else break;
   }
   psk_close(c);
   buf[n] = 0;
-  if(r != 0 || n < 12 || memcmp(buf, "HTTP/1.", 7)) return;      /* cut short: asked again */
+  if(r != 0 || n < 12 || memcmp(buf, "HTTP/1.", 7)) return -1;
+  *body = strstr(buf, "\r\n\r\n");
+  if(*body) *body += 4;
+  return atoi(buf + 9);
+}
+
+/* Between the PIC's connections and never beside one: two TLS sessions at
+ * once is memory the chip need not spend. */
+static bool idle(void)
+{
+  bool yes;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  yes = state != LINK_OPEN && state != LINK_CONNECTING;
+  xSemaphoreGive(lock);
+  return yes;
+}
+
+/* Has the owner answered? Asked of the Terrier inside a session on the
+ * key (../REBORN.md, 2): once after each start, then every ten seconds
+ * while the key waits. The answer's body is "pending" or "confirmed"; a
+ * rejected key is refused at the handshake instead, which the PIC's own
+ * connections count. */
+static void ask_state(void)
+{
+  char mac[13], buf[320];
+  const char *body = NULL;
+  int64_t now = esp_timer_get_time();
+  int st;
+  if(!kx_have() || no_kx || refused || !terrier[0] || now < ask_next || wifi_state() != WIFI_UP) return;
+  if(asked && kx_state(NULL) != LINK_KEY_PENDING) return;
+  if(!idle()) return;
+  ask_next = now + ASK_EVERY_S * 1000000LL;
+  kx_mac(mac);
+  st = snprintf(buf, sizeof(buf), "GET /vl/kx.jsp?m=%s&s=1&bv=" BRIDGE_VERSION " HTTP/1.0\r\nHost: %s\r\n"
+                "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\n\r\n", mac, terrier);
+  st = on_key(buf, (unsigned)st, sizeof(buf), &body);
+  if(st < 0) return;                    /* cut short: asked again */
   asked = true;
-  {
-    const char *body = strstr(buf, "\r\n\r\n");
-    if(atoi(buf + 9) != 200 || !body) { ESP_LOGW(TAG, "the key's state: HTTP %d", atoi(buf + 9)); return; }
-    if(!strcmp(body + 4, "confirmed")) kx_confirmed(1);
-    else if(!strcmp(body + 4, "pending")) kx_confirmed(0);
-    else ESP_LOGW(TAG, "the key's state: an answer that is neither pending nor confirmed");
-  }
+  if(st != 200 || !body) { ESP_LOGW(TAG, "the key's state: HTTP %d", st); return; }
+  if(!strcmp(body, "confirmed")) kx_confirmed(1);
+  else if(!strcmp(body, "pending")) kx_confirmed(0);
+  else ESP_LOGW(TAG, "the key's state: an answer that is neither pending nor confirmed");
+}
+
+/* The serial number changed on the page after a first exchange (kx.h,
+ * kx_moved; ../REBORN.md, 6): once this one has a key, the Terrier is told
+ * inside a session on it, with the proof that this bridge held the other.
+ * On the poll's path, which is what the Terrier's core hands to its site;
+ * "gone" or "kept" (an adopted or confirmed rabbit stays, and so does
+ * anything the proof does not open). Any answer ends it: what the Terrier
+ * kept it would keep again. No session, or a cut: said again in a minute. */
+static int64_t moved_next;
+#define MOVED_EVERY_S 60
+
+static void tell_moved(void)
+{
+  char mac[13], old[13], tag[65], buf[320];
+  const char *body = NULL;
+  int64_t now = esp_timer_get_time();
+  int st;
+  if(!kx_have() || no_kx || refused || !terrier[0] || now < moved_next || wifi_state() != WIFI_UP) return;
+  if(!kx_moved(old, tag) || !idle()) return;
+  moved_next = now + MOVED_EVERY_S * 1000000LL;
+  kx_mac(mac);
+  st = snprintf(buf, sizeof(buf), "GET /vl/p3.jsp?m=%s&was=%s&wt=%s HTTP/1.0\r\nHost: %s\r\n"
+                "User-Agent: nabaztag-v1-bridge/" BRIDGE_VERSION "\r\n\r\n", mac, old, tag, terrier);
+  st = on_key(buf, (unsigned)st, sizeof(buf), &body);
+  if(st < 0) return;
+  ESP_LOGI(TAG, "told the Terrier this rabbit was %s: HTTP %d, %.8s; stack left %u B", old, st, body ? body : "",
+           (unsigned)uxTaskGetStackHighWaterMark(NULL));
+  kx_moved_told();
 }
 
 static void conn_task(void *arg)
@@ -263,7 +315,7 @@ static void conn_task(void *arg)
     esp_tls_t *t = NULL;
     struct psk_conn *p = NULL;
     int ok, fd;
-    if(xQueueReceive(requests, &r, pdMS_TO_TICKS(1000)) != pdTRUE) { ask_state(); continue; }
+    if(xQueueReceive(requests, &r, pdMS_TO_TICKS(1000)) != pdTRUE) { ask_state(); tell_moved(); continue; }
     if(r.gen != gen) continue;                        /* closed, or asked again, since */
     /* open_on_key may find that this server has no exchange at all */
     if(r.keyed && !no_kx) { strlcpy(terrier, r.host, sizeof(terrier)); p = open_on_key(r.host); }
