@@ -89,7 +89,7 @@ sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
 ```
 
 `flash` writes the image `sh build.sh` leaves in out/ (a build output, not in git) if there is one, else the
-published release `v1-relay-0.2.0`, checked against its SHA-256 first. `wifi`
+published release `v1-relay-0.3.0`, checked against its SHA-256 first. `wifi`
 goes as Improv Wi-Fi, so a name or a password with spaces arrives whole
 (the plain line stops at the first space). Then `rabbit`, `status`,
 `tx DBM`, `forget`, `host NAME` the same way. `status` asked of a relay
