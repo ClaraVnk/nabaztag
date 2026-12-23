@@ -6,8 +6,9 @@
 # sign-pic), verified; other keys, the bridge's keys, a byte changed, a
 # bridge-domain signature and a file that is no image refused.
 # With --terrier <checkout>, the Terrier's own releases.py takes that
-# release from a GitHub played by files (no network), keeps the images, and
-# refuses other keys and a changed image. PASS or FAIL. About two minutes.
+# release from a GitHub played by files (no network) with its own reader of
+# the PIC images' key (v1reborn.pic_pubkey), keeps the images, and refuses
+# other keys, the bridge's keys and a changed image. PASS or FAIL. About two minutes.
 #
 #   tools/v1-reborn-release-proof.sh [--terrier <checkout>]   from firmware-arm/emulator, with podman
 #                                                             and OpenSSL 3.5 or later
@@ -41,7 +42,7 @@ python3 $SIGN keys-pic "$OUT/k" >/dev/null && python3 $SIGN keys-pic "$OUT/k2" >
 [ "$(stat -c %a "$OUT/k/ed25519.pem" "$OUT/k/mldsa65.pem" | sort -u)" = 600 ] || fail "a private key others can read"
 python3 $SIGN keys-pic "$OUT/k" >/dev/null 2>&1 && fail "keys written over"
 PUB="$OUT/k/reborn_pubkey.h"
-mkdir "$OUT/other" "$OUT/spoilt"
+mkdir "$OUT/other" "$OUT/spoilt" "$OUT/bridgekeys"
 for B in 25 27; do
   f=app-$B-$V
   python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/dist/$f.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
@@ -51,8 +52,8 @@ for B in 25 27; do
   python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "$f verifies under a bridge's public keys"
   python3 $SIGN verify "$OUT/dist/$f.signed" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "$f verifies as a bridge image"
   # the bridge's keys sign no PIC image: signed as the release would with them, refused
-  python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/$f.bridgekeys" --ed "$OUT/kb/ed25519.pem" --ml "$OUT/kb/mldsa65.pem"
-  python3 $SIGN verify-pic "$OUT/$f.bridgekeys" --pub "$PUB" >/dev/null && fail "the bridge's keys verify $f"
+  python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/bridgekeys/$f.signed" --ed "$OUT/kb/ed25519.pem" --ml "$OUT/kb/mldsa65.pem"
+  python3 $SIGN verify-pic "$OUT/bridgekeys/$f.signed" --pub "$PUB" >/dev/null && fail "the bridge's keys verify $f"
   # nor the PIC's keys a bridge image
   python3 $SIGN sign "$OUT/dist/$f.bin" "$OUT/$f.asbridge" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
   python3 $SIGN verify "$OUT/$f.asbridge" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "the PIC's keys verify a bridge image"
@@ -71,9 +72,17 @@ if [ -n "$TERRIER" ]; then
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, "/terrier")
-from terrier import outbound, releases, simsig, v1native
+from terrier import outbound, releases, v1native, v1reborn
 out, tag = Path(sys.argv[1]), sys.argv[2]
-pub = simsig.read_pubkey(out / "k/reborn_pubkey.h")      # the PIC images' pair, its Ed25519 half
+# The Terrier's own reader of the PIC images' key (its v1reborn.pic_pubkey):
+# a bridge's header in its place is no key, and no file is no key.
+os.environ["TERRIER_V1_REBORN_PUBKEY"] = str(out / "kb/bridge_pubkey.h")
+assert v1reborn.pic_pubkey() is None, "the Terrier reads a bridge's header as the PIC images' key"
+os.environ["TERRIER_V1_REBORN_PUBKEY"] = str(out / "none.h")
+assert v1reborn.pic_pubkey() is None
+os.environ["TERRIER_V1_REBORN_PUBKEY"] = str(out / "k/reborn_pubkey.h")
+pub = v1reborn.pic_pubkey()
+assert pub and len(pub) == 32
 
 class R:
     def __init__(self, b): self.b = b
@@ -95,7 +104,7 @@ got = take("dist", pub, "ota")
 kept = {b: sorted(v1native.images(out / "ota", b, reborn=True)) for b in v1native.BOARDS}
 assert got == tag and kept == {0x25: [31], 0x27: [31]}, (got, kept)
 print(f"   {tag} taken: boards 25 and 27, version 31")
-for name, d in (("other keys", "other"), ("an image changed", "spoilt")):
+for name, d in (("other keys", "other"), ("the bridge's keys", "bridgekeys"), ("an image changed", "spoilt")):
     r = take(d, pub, "ota-" + d)
     assert r.startswith("refused"), (name, r)
     assert not any(v1native.images(out / ("ota-" + d), b, reborn=True) for b in v1native.BOARDS), name
@@ -104,5 +113,5 @@ PY
   podman run --rm -v "$OUT":"$OUT":z -v "$TERRIER/terrier":/terrier/terrier:z,ro docker.io/library/python:3.13-alpine \
     python3 "$OUT/take.py" "$OUT" $TAG || fail "the Terrier did not take the release ($OUT)"
 fi
-T=""; [ -z "$TERRIER" ] || T="; the Terrier takes them with releases.py and refuses other keys and a changed image"
+T=""; [ -z "$TERRIER" ] || T="; the Terrier reads the PIC images' key (never a bridge's header), takes them with releases.py and refuses other keys, the bridge's keys and a changed image"
 echo "PASS v1-reborn-release: both boards' images built without a rabbit's key, each signed Ed25519 + ML-DSA-65 with the PIC images' own keys and verified; other keys, the bridge's keys, a changed image, the bridge's domain refused$T ($OUT)"

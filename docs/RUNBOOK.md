@@ -1482,24 +1482,28 @@ one kind of firmware, and each is replaced without the other):
 | the bridge (`release-v1-bridge`) | `BRIDGE_ED25519_PEM`, `BRIDGE_MLDSA65_PEM` | `apollo/nabaztag/v1-bridge-keys` | `firmware-arm/keys/bridge_pubkey.h` |
 | the PIC (`release-v1-reborn`) | `REBORN_ED25519_PEM`, `REBORN_MLDSA65_PEM` | `apollo/nabaztag/v1-reborn-keys` | `firmware-arm/keys/reborn_pubkey.h` |
 
-The PIC images' pair, made once, by Clara, before the first
-`v1-bridge-0.4.0` (both workflows stop without `reborn_pubkey.h`; a bridge
-built without it refuses every PIC image). The tool writes the private
-halves to files (mode 600, never over a key that exists) and prints the
-public ones only; OpenSSL 3.5 or later:
+The PIC images' pair was made on 2026-12-23 (Ed25519 public key
+`783d125a…e0ac`). To replace it, as it was made (both workflows stop
+without `reborn_pubkey.h`; a bridge built without it refuses every PIC
+image; every bridge then needs an update before it takes a PIC image
+signed with the new pair). The tool writes the private halves to files
+(mode 600, never over a key that exists) and prints the public ones only;
+OpenSSL 3.5 or later:
 
 ```sh
 D=$(mktemp -d)                                   # not in a checkout
 python3 firmware-arm/v1-esp32/tools/sign-bridge.py keys-pic "$D"
 cp "$D/reborn_pubkey.h" firmware-arm/keys/       # committed: every bridge is built with it
-bao kv put apollo/nabaztag/v1-reborn-keys ed25519=@"$D/ed25519.pem" mldsa65=@"$D/mldsa65.pem"   # fields named as v1-bridge-keys has them
+bao kv put apollo/nabaztag/v1-reborn-keys ed25519_pem=@"$D/ed25519.pem" mldsa65_pem=@"$D/mldsa65.pem" \
+  reborn_pubkey_h=@"$D/reborn_pubkey.h"          # the fields of v1-bridge-keys, by the same names
 gh secret set REBORN_ED25519_PEM --env release < "$D/ed25519.pem"
 gh secret set REBORN_MLDSA65_PEM --env release < "$D/mldsa65.pem"
 rm -rf "$D"                                      # the private halves stay in Bao and the environment only
 ```
 
 The Terrier checks a release's PIC images before it keeps them, with the
-Ed25519 half of this pair: its copy of `reborn_pubkey.h` goes with it.
+Ed25519 half of this pair: its copy (`terrier/v1_reborn_pubkey.h`) goes
+with it.
 Then:
 
 ```sh
