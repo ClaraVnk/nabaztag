@@ -62,12 +62,12 @@ PY
 WNAME="v1be-$PORT"
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1 || true' EXIT
-podman run -d --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -v "$OUT/w":/w:z -w /t \
+podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -v "$OUT/w":/w:z -w /t \
   docker.io/library/python:3.13-alpine sh -c "pip install -q -r requirements.txt >/dev/null 2>&1; \
   python3 -u /w/v1_terrier_snd.py /t --port $PORT --native 0019db00beef 25 /w/key \
   --service /w/a.wav --service /w/a.wav --service /w/a.wav --service-at 1 --ears 5 3 --after 2" >/dev/null
 for _ in $(seq 1 90); do podman logs "$WNAME" 2>&1 | grep -q "serving the Terrier" && break; sleep 2; done
-podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1 --hex /img/full.hex --pic 6525 \
+podman run --rm --log-driver none --network host -v "$OUT/fw":/img:z nabaztag-v1 --hex /img/full.hex --pic 6525 \
   --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" --ssid Nabaztag \
   --seconds "$SECS" --oki-fifo 256 --flash-busy 20 --stall 0 --brownout 200 > "$OUT/emu.log" 2>&1 || true
 podman logs "$WNAME" > "$OUT/warren.log" 2>&1 || true

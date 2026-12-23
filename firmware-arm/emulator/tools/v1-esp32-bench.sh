@@ -45,7 +45,7 @@ echo "== 2. the warren on 0.0.0.0:$PORT, the emulated PIC on $TTY, $SECS s at th
 WNAME="v1bench-$PORT"
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
-podman run -d --rm --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
   docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" --host 0.0.0.0 --sound /t/tone.audi >/dev/null
 sleep 2
 podman run --rm --network host --device "$TTY" --group-add keep-groups --security-opt label=disable \

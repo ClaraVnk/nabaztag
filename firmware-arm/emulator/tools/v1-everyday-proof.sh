@@ -80,11 +80,11 @@ run() {
   name=$1; hex=$2; secs=$3; wargs=$4; shift 4
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
-  podman run -d --rm --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" $wargs >/dev/null
   sleep 2
   rm -f "$OUT/fw/sf.bin"
-  podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
     --hex "/img/$hex.hex" --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --bcast-deaf --slider 1 --oki-fifo 256 --seconds "$secs" "$@" > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true

@@ -48,11 +48,11 @@ WANT=$(python3 -c 'import binascii, sys; print("%04X" % binascii.crc_hqx(open(sy
 echo "== 1. the sound fetched and played, strict BF"
 WNAME="v1crc-$PORT"
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
-podman run -d --rm --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
   docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" --sound /t/tone.audi >/dev/null
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 sleep 2
-podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
   --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
   --seconds 100 --slider 1 --mssp-strict --trace-oki --oki-fifo 256 > "$OUT/ours.log" 2>&1 || true
 podman logs "$WNAME" > "$OUT/warren.log" 2>&1 || true
@@ -88,9 +88,9 @@ grep 'oki: fifo of' "$OUT/ours.log" | head -1 | sed -E 's/^\[ *[0-9]+ ms\] /   /
 grep 'oki: fifo of' "$OUT/ours.log" | head -1 | grep -q ' 0 lost on a full fifo, empty 1 time' || fail "the pace changed: bytes lost or the FIFO empty before the end"
 
 echo "== 3. a note: Violet's 1.4b under the strict rule"
-podman run --rm --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
   --hex /d/violet-v1-1.4b.hex --flash-chip 081 --seconds 15 --mssp-strict > "$OUT/violet-strict.log" 2>&1 || true
-podman run --rm --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
   --hex /d/violet-v1-1.4b.hex --flash-chip 081 --seconds 15 --trace-clocks > "$OUT/violet.log" 2>&1 || true
 echo "   strict:  $(grep -c 'card: ' "$OUT/violet-strict.log" || true) card lines in 15 s; $(grep 'spi: .* bytes sent' "$OUT/violet-strict.log" | sed -E 's/^\[ *[0-9]+ ms\] //')"
 echo "   default: $(grep -c 'card: ' "$OUT/violet.log" || true) card lines in 15 s; $(grep 'spi: .* bytes sent' "$OUT/violet.log" | sed -E 's/^\[ *[0-9]+ ms\] //')"

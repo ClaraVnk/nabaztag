@@ -67,11 +67,11 @@ trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 run() {
   name=$1; img=$2; secs=$3; snd=$4; w=$5; shift 5
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" --sound "/t/$snd" --sound-at 4 $w >/dev/null
   sleep 2
   : > "$OUT/$img/sf.bin"
-  podman run --rm --network host -v "$OUT/$img":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/$img":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --seconds "$secs" --slider 1 --flash-busy 20 --esp "$@" > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true

@@ -27,10 +27,10 @@ WANT=$(python3 -c 'import binascii, sys; print("%04X" % binascii.crc_hqx(open(sy
 WNAME="v1tty-$PORT"
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
-podman run -d --rm --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
   docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" --sound /t/tone.audi >/dev/null
 sleep 2
-podman run --rm --network host -v "$OUT":/img:z --entrypoint sh nabaztag-v1-native -c "
+podman run --rm --log-driver none --network host -v "$OUT":/img:z --entrypoint sh nabaztag-v1-native -c "
   socat pty,raw,echo=0,link=/tmp/pic pty,raw,echo=0,link=/tmp/bridge & sleep 1
   pty-bridge /tmp/bridge 127.0.0.1 $PORT 2>/img/bridge.log & sleep 0.5
   ./nabv1 --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin \

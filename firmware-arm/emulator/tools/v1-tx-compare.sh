@@ -15,9 +15,9 @@ podman build -q -t nabaztag-v1 -f v1/Containerfile .. >/dev/null
 podman build -q -t v1native-toolchain -f "$NATIVE/Containerfile" "$NATIVE" >/dev/null
 podman run --rm -v "$NATIVE":/src:Z -w /src v1native-toolchain sh -c "make clean >/dev/null && make" > "$OUT/build.log" 2>&1
 mkdir -p "$OUT/fw" && cp "$NATIVE/out/18f6525/full.hex" "$OUT/fw/"
-podman run --rm --network host -v "$(cd ../v1-icsp/dumps && pwd)":/d:ro,z nabaztag-v1 \
+podman run --rm --log-driver none --network host -v "$(cd ../v1-icsp/dumps && pwd)":/d:ro,z nabaztag-v1 \
   --hex /d/violet-v1-1.4b.hex --flash-chip 081 --trace-net --trace-bus --seconds 8 > "$OUT/violet.log" 2>&1 || true
-podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1 \
+podman run --rm --log-driver none --network host -v "$OUT/fw":/img:z nabaztag-v1 \
   --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/n.flash --trace-net --trace-bus --seconds 30 > "$OUT/native.log" 2>&1 || true
 for who in violet native; do
   echo "== $who"
