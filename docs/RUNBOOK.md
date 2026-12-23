@@ -1480,7 +1480,7 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
   IDF's `tools.json` names (esp_develop_9.0.0_20240606) loses interrupts:
   one raised while another is on its way to the CPU is looked at again
   only when the guest writes `mstatus` or the threshold
-  (`hw/riscv/esp32c3_intmatrix.c`), which an idle bridge does not. The
+  (QEMU's esp32c3_intmatrix.c), which an idle bridge does not. The
   Containerfile now takes Espressif's 9.2.2 (`QEMU_REL`, checksum pinned),
   which looks again each time the CPU takes an interrupt. Measured on the
   same builds, a run of one then a run of the other: 7 of 14 under 9.0.0,
