@@ -43,6 +43,9 @@
 # V1_OUT=<directory> keeps the builds there and, when they are there
 # already, runs the cases again on them without building (a short path: the
 # line is a UNIX socket in it).
+# V1_QEMU=<a qemu-system-riscv32 under V1_OUT> runs the cases under that
+# emulator in place of the image's (a control: Espressif's release
+# tarballs run as they are in the image); the cases' first line says which.
 #
 #   tools/v1-bridge-update-proof.sh                       from firmware-arm/emulator, with podman
 #                                                         and OpenSSL 3.5 or later
@@ -122,7 +125,7 @@ podman logs $W 2>&1 | grep "^v1_reborn_warren:" || { podman logs $W 2>&1 | tail 
 R=0
 DRIVER=v1_bridge_update_proof.py
 [ -z "${V1_PROBE:-}" ] || DRIVER=v1_bridge_probe.py
-podman run --rm --network container:$W -v "$OUT/img":/b:z,ro -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z -w "$OUT" v1-esp32-idf sh -c '
+podman run --rm --network container:$W -e V1_QEMU="${V1_QEMU:-}" -v "$OUT/img":/b:z,ro -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z -w "$OUT" v1-esp32-idf sh -c '
   esptool.py --chip esp32c3 merge_bin --fill-flash-size 4MB -o '"$OUT"'/flash-fresh.bin \
     0x0 /b/bootloader.bin 0x8000 /b/partition-table.bin \
     0xf000 /b/ota_data_initial.bin 0x20000 /b/v1-bridge.bin >/dev/null

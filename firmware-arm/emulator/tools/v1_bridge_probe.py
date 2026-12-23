@@ -13,10 +13,16 @@ connection ended as it should). The third reads the registers: 51 bytes
 wait in UART1's receive FIFO, its interrupt is raised and enabled
 (INT_ST 0x101), the Ethernet's receive interrupt too, both locks free,
 and the CPU sees none (mip 0) while a task sits in vPortYield, having
-asked for the yield interrupt. The firmware waits for interrupts this QEMU
-(esp_develop_9.0.0_20240606) no longer delivers: the family of the hang
--icount made rarer (v1_reborn_pic.py), not a deadlock of conn.c. Not
-proven on a chip.
+asked for the yield interrupt. The firmware waits for interrupts that
+QEMU (esp_develop_9.0.0_20240606) no longer delivers, and is not
+deadlocked. In that release's hw/riscv/esp32c3_intmatrix.c an interrupt
+raised while another is on its way to the CPU is marked pending and looked
+at again only when the guest writes mstatus or the threshold; the return
+from an interrupt writes neither, so a bridge that then idles never sees
+the tick, the UART or the Ethernet again. 9.2.2 looks again each time the
+CPU takes an interrupt (target/riscv/esp_cpu.c), and the Containerfile
+takes it since 2026-12-23. V1_QEMU=<the old release's binary> shows the
+silence again.
 
     python3 v1_bridge_probe.py OUT HTTP_PORT VERSION_A VERSION_B
 
@@ -75,7 +81,7 @@ popen = subprocess.Popen
 
 
 def with_stub(args, *a, **k):
-    if args and str(args[0]).startswith("qemu-system"):
+    if args and "qemu-system" in str(args[0]) and "--version" not in args:
         args = list(args) + ["-gdb", f"tcp:127.0.0.1:{PORT}"]
     return popen(args, *a, **k)
 
