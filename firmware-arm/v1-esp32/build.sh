@@ -4,6 +4,8 @@
 # write at 0x20000 by USB) with the bootloader, the partition table and
 # ota_data beside it, and out/v1-bridge.signed, the one the bridge's own
 # page takes (main/ota.c), when the signing keys are given.
+# v1-bridge.elf is kept with them: the symbols of that very image, for gdb
+# (../emulator/tools/v1_bridge_probe.py).
 #
 #   ./build.sh                      the rabbit's image, in out/
 #   ./build.sh --bench HOST:PORT    the bench's (README.md, "On the bench"),
@@ -63,7 +65,7 @@ podman run --rm -v "$PWD/..":/fw:z -w /fw/v1-esp32 -e OUT="$OUT" -e DEFS="$DEFS"
   # a sdkconfig left by a failed build of the other flavour would win over its defaults
   rm -f sdkconfig sdkconfig.old
   idf.py -B /tmp/build $DEFS build >/tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
-  cp /tmp/build/v1-bridge.bin /tmp/build/bootloader/bootloader.bin /tmp/build/partition_table/partition-table.bin /tmp/build/ota_data_initial.bin "$OUT"/
+  cp /tmp/build/v1-bridge.elf /tmp/build/v1-bridge.bin /tmp/build/bootloader/bootloader.bin /tmp/build/partition_table/partition-table.bin /tmp/build/ota_data_initial.bin "$OUT"/
   idf.py -B /tmp/build size 2>/dev/null | grep -i "total image size\|Total sizes\|Flash Code\|DRAM\|binary size" || true
   rm -f sdkconfig sdkconfig.old'
 if [ -n "${BRIDGE_ED:-}" ] && [ -n "${BRIDGE_ML:-}" ]; then

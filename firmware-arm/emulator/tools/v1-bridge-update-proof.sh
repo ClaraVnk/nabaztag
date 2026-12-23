@@ -36,6 +36,8 @@
 #
 # V1_PORT overrides the warren's port (28486, and the next one); the
 # warren's container is named after it, so that two checkouts prove at once.
+# V1_PROBE=1 runs the same cases under v1_bridge_probe.py: when the bridge
+# stops answering its line, who holds its locks and where (gdb on QEMU's stub).
 #
 #   tools/v1-bridge-update-proof.sh                       from firmware-arm/emulator, with podman
 #                                                         and OpenSSL 3.5 or later
@@ -101,12 +103,14 @@ i=0; until podman logs $W 2>&1 | grep -q "^v1_reborn_warren:" || [ $i -ge 90 ]; 
 podman logs $W 2>&1 | grep "^v1_reborn_warren:" || { podman logs $W 2>&1 | tail -5; fail "the warren did not start"; }
 
 R=0
+DRIVER=v1_bridge_update_proof.py
+if [ -n "${V1_PROBE:-}" ]; then DRIVER=v1_bridge_probe.py; cp out-kxproof/v1-bridge.elf "$OUT/"; fi
 podman run --rm --network container:$W -v "$PWD":/b:z,ro -v "$TOOLS":/t:z,ro -v "$OUT":"$OUT":z -w "$OUT" v1-esp32-idf sh -c '
   esptool.py --chip esp32c3 merge_bin --fill-flash-size 4MB -o '"$OUT"'/flash-fresh.bin \
     0x0 /b/out-kxproof/bootloader.bin 0x8000 /b/out-kxproof/partition-table.bin \
     0xf000 /b/out-kxproof/ota_data_initial.bin 0x20000 /b/out-kxproof/v1-bridge.bin >/dev/null
   python3 -c "import sys; sys.path.insert(0, \"$IDF_PATH/tools\"); from idf_py_actions.qemu_ext import QEMU_TARGETS; open(\"'"$OUT"'/efuse.bin\", \"wb\").write(QEMU_TARGETS[\"esp32c3\"].default_efuse)"
-  python3 /t/v1_bridge_update_proof.py '"$OUT $HTTP $VA $VB" > "$OUT/cases.log" 2>&1 || R=$?
+  python3 /t/'"$DRIVER $OUT $HTTP $VA $VB" > "$OUT/cases.log" 2>&1 || R=$?
 cat "$OUT/cases.log"
 podman logs $W > "$OUT/warren.log" 2>&1 || true
 [ $R -eq 0 ] || { echo "--- the warren ---"; tail -30 "$OUT/warren.log"; fail "see above ($OUT)"; }

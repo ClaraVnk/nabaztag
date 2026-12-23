@@ -1444,6 +1444,17 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
   restart taken once; a signed image taken, run, kept after 30 s; the older
   version taken back; an image cut before its 30 s undone by the
   bootloader and said.
+  It does not pass every time (2026-12-23): after the merge with main (the
+  serial number adopted under first) it failed about one run in two, the
+  bridge silent on its line or its network right after a start, never the
+  same one. `V1_PROBE=1 tools/v1-bridge-update-proof.sh` runs the same
+  cases under `v1_bridge_probe.py` and, at such a silence, reads the
+  bridge through QEMU's gdb stub with the build's own ELF. What it read:
+  both locks free, 51 bytes waiting in UART1's FIFO with its interrupt
+  raised and enabled, the Ethernet's too, none seen by the CPU, a task in
+  `vPortYield`. So the emulator stops delivering interrupts (the hang
+  `-icount` made rarer, `v1_reborn_pic.py`), and the firmware is not
+  deadlocked; run it again. Not proven on a chip.
 - `v1-reborn-update-proof.sh`: the PIC's side in the v1 emulator, built
   `LINK=esp`, behind the bridge's model: `K` at each start, an update
   through the line, a bad head refused by the loader, back to the older
