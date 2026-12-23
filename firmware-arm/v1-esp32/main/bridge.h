@@ -93,9 +93,9 @@ void portal_log(uint8_t c);             /* a byte of the PIC's log */
 #define SIG_ML_BYTES    3309
 #define SIG_HEAD_BYTES  (8 + SIG_ED_BYTES + SIG_ML_BYTES)
 #define SIG_STACK       (56 * 1024)
-#define SIG_DOMAIN_PIC  "nabaztag v1-reborn image 1\n"    /* the PIC's images (upd.c), the same keys */
+#define SIG_DOMAIN_PIC  "nabaztag v1-reborn image 1\n"    /* the PIC's images (upd.c), keys of their own */
 bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
-bool sig_check_as(const char *domain, const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
+bool sig_check_pic(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES]);
 
 /* ota.c: NULL when taken, else why not (for the page) */
 const char *ota_take(int (*rd)(void *ctx, char *buf, size_t n), void *ctx, int len);

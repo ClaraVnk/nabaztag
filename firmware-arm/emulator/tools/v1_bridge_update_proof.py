@@ -7,10 +7,12 @@ the proof's warren asked what it saw. One case after another; prints
     python3 v1_bridge_update_proof.py OUT HTTP_PORT VERSION_A VERSION_B
 
 OUT holds flash-fresh.bin (the bridge at VERSION_A), efuse.bin, and the
-signed images the warren serves: B.signed (VERSION_B, the built-in keys),
-B.other (other keys), A.signed (VERSION_A, to go back to); and the PIC's:
-P.bin (board 25, version 31), P.signed, P.other (other keys), P.asbridge
-(the built-in keys, the bridge's domain), P.changed, P27.signed.
+signed images the warren serves: B.signed (VERSION_B, the built-in bridge
+keys), B.other (other keys: the PIC images'), A.signed (VERSION_A, to go
+back to); and the PIC's, signed with the built-in PIC keys: P.bin (board
+25, version 31), P.signed, P.other (other keys), P.bridgekeys (the
+bridge's keys, the PIC's domain), P.asbridge (the PIC's keys, the bridge's
+domain), P.changed, P27.signed.
 """
 import hashlib
 import hmac
@@ -127,7 +129,8 @@ def main():
        "mkimage.py makes; nothing went to the Terrier; freed when the PIC starts again")
 
     # --- PIC images that must not reach the PIC ---------------------------------
-    for name, file, why in (("other keys", "P.other", 2), ("the bridge's domain", "P.asbridge", 2),
+    for name, file, why in (("other keys", "P.other", 2), ("the bridge's own keys", "P.bridgekeys", 2),
+                            ("the bridge's domain", "P.asbridge", 2),
                             ("a byte changed", "P.changed", 2), ("another board", "P27.signed", 3)):
         b.stop()
         b = start("u-p-" + file.replace(".", "-"), flash)    # a failure is kept until the next start
@@ -138,12 +141,16 @@ def main():
         # said by this start of the bridge, after this fetch: not the one before's
         if not polls(b, lambda: f"{PV}.{why}" in warren("state")["seen"]["pf"][npf:]):
             fail("pic-refused", f"{name}: not said: {warren('state')['seen']['pf'][-3:]}", b)
+        # a signature refused is both halves BAD: these keys or this domain, not one algorithm's slip
+        if why == 2 and ("Ed25519 BAD, ML-DSA-65 BAD" not in b.since() or "built without the PIC's keys" in b.since()):
+            fail("pic-refused", f"{name}: not refused by both signatures under the PIC's keys", b)
         st, got = b.get(FW)
         w = warren("state")
         if not got.startswith(b"HTTP/1.0 404") or w["seen"]["fw_forwarded"] != 1 or len(w["seen"]["pi"]) != n + 1 \
                 or w["order"][MAC]["do"] != "none" or w["seen"]["ph"][-1] != "":
             fail("pic-refused", f"{name}: the PIC got {got[:40]!r}; {w['seen']['pi']}, {w['order']}", b)
-    ok("pic-refused", "a PIC image signed with other keys, signed as a bridge image (the other domain), with a byte "
+    ok("pic-refused", "a PIC image signed with other keys, with the bridge's own keys, with the PIC's keys as a "
+       "bridge image (the other domain), with a byte "
        f"changed (pf={PV}.2) or for another board (pf={PV}.3) is fetched once, refused, said, withdrawn; the PIC "
        "asking for its image is given none")
 
@@ -157,7 +164,7 @@ def main():
             or "signature refus" not in b.since() or "proof: restart" in b.since():
         fail("other-keys", f"bf {w['seen']['bf']}, bi {w['seen']['bi']}, order {w['order']}", b)
     took = re.search(r"refused after (\d+) B, (\d+) ms", b.since())
-    ok("other-keys", f"an image signed with other keys is fetched ({took.group(1)} B in {took.group(2)} ms of the "
+    ok("other-keys", f"a bridge image signed with other keys (the PIC images') is fetched ({took.group(1)} B in {took.group(2)} ms of the "
        f"bridge's clock), refused by both signatures, said to the Terrier (bf={VB}.2), which withdraws it; no restart")
     b.stop()
 

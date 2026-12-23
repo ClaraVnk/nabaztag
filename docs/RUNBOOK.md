@@ -1432,13 +1432,15 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
 - `v1-bridge-update-proof.sh` (driver `v1_bridge_update_proof.py`, warren
   `v1_reborn_warren.py`): the bridge's image in Espressif's QEMU, built
   twice (`build.sh --kx-proof HTTP PSK 9.9.9` gives the same code another
-  version) with the proof's own signing keys. A PIC that told no key has
+  version) with the proof's own signing keys, a pair for the bridge's
+  images and another for the PIC's. A PIC that told no key has
   its image request sent on; after `K` never. Nothing asked while the
   adoption key is pending. A PIC image signed twice is fetched, checked,
   and given to the PIC with the loader's head under the PIC's key, byte
-  for byte `mkimage.py`'s; other keys, the bridge's domain, a byte changed,
-  another board: refused, said (`pf=`), the PIC given nothing. The
-  bridge's own: other keys or cut half way refused and said (`bf=`);
+  for byte `mkimage.py`'s; other keys, the bridge's own keys, the bridge's
+  domain, a byte changed, another board: refused, said (`pf=`), the PIC
+  given nothing. The bridge's own: other keys (the PIC images') or cut
+  half way refused and said (`bf=`);
   restart taken once; a signed image taken, run, kept after 30 s; the older
   version taken back; an image cut before its 30 s undone by the
   bootloader and said.
@@ -1449,7 +1451,8 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
   frame 1A. `v1_native_warren.py --once POLL HEX` puts frames in one
   answer, counted from the warren's start (a restart asked once).
 - `v1-reborn-release-proof.sh`: what the workflow `release-v1-reborn`
-  publishes, with keys of the proof's own, and the Terrier's `releases.py`
+  publishes, with keys of the proof's own (a PIC pair; a bridge's pair
+  signs the same image and is refused), and the Terrier's `releases.py`
   taking it from files.
 
 - `v1-reborn-first-ota-proof.sh`: the PIC image a Reborn was written with
@@ -1463,14 +1466,41 @@ tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~
 two checkouts proving at once build `nabaztag-v1-native` over each other,
 and one from before `K` does not answer it (2026-12-22, "v31 did not tell
 its key" twice). `V1_KX_PORT` and `V1_KX_WARREN` do the same for
-`v1-reborn-kx-proof.sh`'s ports and warren.
+`v1-reborn-kx-proof.sh`'s ports and warren, `V1_PORT` for
+`v1-bridge-update-proof.sh`'s (28486 and the next; its warren is named
+after it).
 
 A release, each a draft to prove then publish (the Terrier takes only
 published, stable ones, within six hours or at "Check GitHub now" on its
-Admin page; nothing reaches a rabbit before its owner's click). Both
-workflows sign with the secrets `BRIDGE_ED25519_PEM` and
-`BRIDGE_MLDSA65_PEM` of the `release` environment (the same keys as in
-Bao, `apollo/nabaztag/v1-bridge-keys`); no new key is needed for the PIC:
+Admin page; nothing reaches a rabbit before its owner's click). Each
+workflow signs with a pair of its own, secrets of the `release`
+environment (Clara, 2026-12-23: "des clés dédiées": one pair leaked signs
+one kind of firmware, and each is replaced without the other):
+
+| | secrets (`release` environment) | Bao | public halves, in the tree |
+|---|---|---|---|
+| the bridge (`release-v1-bridge`) | `BRIDGE_ED25519_PEM`, `BRIDGE_MLDSA65_PEM` | `apollo/nabaztag/v1-bridge-keys` | `firmware-arm/keys/bridge_pubkey.h` |
+| the PIC (`release-v1-reborn`) | `REBORN_ED25519_PEM`, `REBORN_MLDSA65_PEM` | `apollo/nabaztag/v1-reborn-keys` | `firmware-arm/keys/reborn_pubkey.h` |
+
+The PIC images' pair, made once, by Clara, before the first
+`v1-bridge-0.4.0` (both workflows stop without `reborn_pubkey.h`; a bridge
+built without it refuses every PIC image). The tool writes the private
+halves to files (mode 600, never over a key that exists) and prints the
+public ones only; OpenSSL 3.5 or later:
+
+```sh
+D=$(mktemp -d)                                   # not in a checkout
+python3 firmware-arm/v1-esp32/tools/sign-bridge.py keys-pic "$D"
+cp "$D/reborn_pubkey.h" firmware-arm/keys/       # committed: every bridge is built with it
+bao kv put apollo/nabaztag/v1-reborn-keys ed25519=@"$D/ed25519.pem" mldsa65=@"$D/mldsa65.pem"   # fields named as v1-bridge-keys has them
+gh secret set REBORN_ED25519_PEM --env release < "$D/ed25519.pem"
+gh secret set REBORN_MLDSA65_PEM --env release < "$D/mldsa65.pem"
+rm -rf "$D"                                      # the private halves stay in Bao and the environment only
+```
+
+The Terrier checks a release's PIC images before it keeps them, with the
+Ed25519 half of this pair: its copy of `reborn_pubkey.h` goes with it.
+Then:
 
 ```sh
 # the bridge: BRIDGE_VERSION in firmware-arm/v1-esp32/main/bridge.h, merged, then

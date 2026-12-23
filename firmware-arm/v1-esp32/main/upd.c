@@ -43,8 +43,8 @@
  *   - the Terrier says "pic <version> <bytes>"; the bridge fetches
  *     pi=<version>&pb=<board>, the release's file: "NBS1", the length, an
  *     Ed25519 and an ML-DSA-65 signature of SIG_DOMAIN_PIC + the image's
- *     SHA-256, by the keys the bridge's own images are signed with, then
- *     the image; checks both, and that the image says this board and that
+ *     SHA-256, by the PIC's own pair of keys (sig.c: not the bridge's,
+ *     since 2026-12-23), then the image; checks both, and that the image says this board and that
  *     version; keeps it in RAM, and says so (ph=<version>), or why not
  *     (pf=<version>.<why>, as bf=);
  *   - the PIC's loader takes an image only under the HMAC of the key in
@@ -324,7 +324,7 @@ static void pic_take(unsigned version, int bytes)
     if(memcmp(blob, "NBS1", 4) || (((uint32_t)blob[4] << 24) | ((uint32_t)blob[5] << 16) | ((uint32_t)blob[6] << 8) | blob[7]) != n) why = WHY_IMAGE;
     else {
       mbedtls_sha256(img, n, digest, 0);
-      if(!sig_check_as(SIG_DOMAIN_PIC, digest, blob + 8, blob + 8 + SIG_ED_BYTES)) why = WHY_SIGNATURE;
+      if(!sig_check_pic(digest, blob + 8, blob + 8 + SIG_ED_BYTES)) why = WHY_SIGNATURE;
       /* signed, but for this board and under that number? (mkimage.py's header) */
       else if(memcmp(img + 0x40, "NBV1\x01", 5) || img[0x45] != pic_board || (unsigned)(img[0x46] | img[0x47] << 8) != version
               || ((uint32_t)img[0x48] | (uint32_t)img[0x49] << 8 | (uint32_t)img[0x4A] << 16 | (uint32_t)img[0x4B] << 24) != n) why = WHY_IMAGE;

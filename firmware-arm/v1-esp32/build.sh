@@ -23,6 +23,9 @@
 # release's ../keys/bridge_pubkey.h by default. BRIDGE_ED and BRIDGE_ML:
 # the private keys (PEM) to sign with, never in the repository (the CI's
 # secrets for a release). OpenSSL 3.5 or later on this machine.
+# REBORN_PUB: the PIC images' public keys (sign-bridge.py keys-pic), a pair
+# apart from the bridge's; ../keys/reborn_pubkey.h by default. Without that
+# file the bridge is built to refuse every PIC image.
 #
 # The first flash is by USB (flash.sh); the next ones from the page.
 set -eu
@@ -42,10 +45,18 @@ case "${1:-}" in
 esac
 PUB=${BRIDGE_PUB:-../keys/bridge_pubkey.h}
 [ -f "$PUB" ] || { echo "no public key file $PUB (sign-bridge.py keys, RUNBOOK)" >&2; exit 2; }
+PICPUB=${REBORN_PUB:-../keys/reborn_pubkey.h}
+[ -z "${REBORN_PUB:-}" ] || [ -f "$PICPUB" ] || { echo "no PIC public key file $PICPUB (sign-bridge.py keys-pic, RUNBOOK)" >&2; exit 2; }
 podman build -q -t v1-esp32-idf . >/dev/null
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$PUB" "$OUT/bridge_pubkey.h"
 DEFS="$DEFS -DBRIDGE_PUBKEY_H=/fw/v1-esp32/$OUT/bridge_pubkey.h"
+if [ -f "$PICPUB" ]; then
+  cp "$PICPUB" "$OUT/reborn_pubkey.h"
+  DEFS="$DEFS -DREBORN_PUBKEY_H=/fw/v1-esp32/$OUT/reborn_pubkey.h"
+else
+  echo "   no PIC public keys ($PICPUB): this bridge will refuse every PIC image"
+fi
 # the whole firmware-arm: sig.c builds ../upstream/tweetnacl and ../vendor/mldsa-native
 podman run --rm -v "$PWD/..":/fw:z -w /fw/v1-esp32 -e OUT="$OUT" -e DEFS="$DEFS" v1-esp32-idf sh -c '
   set -e

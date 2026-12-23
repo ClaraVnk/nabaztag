@@ -5,10 +5,13 @@
 # "le Terrier récupère les mises à jour sur GitHub, comme les autres").
 #
 # Signed as the bridge's own images (Clara, 2026-12-22: "signé comme le
-# pont, deux clés"): Ed25519 and ML-DSA-65, the same two keys (secrets of
-# the `release` environment, also in Bao: apollo/nabaztag/v1-bridge-keys),
-# under a domain of their own. A PIC18 can check neither signature; its
-# bridge checks both before it gives the PIC the image
+# pont, deux clés"): Ed25519 and ML-DSA-65, under a domain of their own and
+# with a pair of keys of their own (Clara, 2026-12-23: "des clés dédiées"):
+# the secrets REBORN_ED25519_PEM and REBORN_MLDSA65_PEM of the `release`
+# environment, also in Bao (apollo/nabaztag/v1-reborn-keys); the public
+# halves are firmware-arm/keys/reborn_pubkey.h, built into the bridge. The
+# bridge's own keys sign no PIC image. A PIC18 can check neither signature;
+# its bridge checks both before it gives the PIC the image
 # (firmware-arm/v1-esp32/REBORN.md 6).
 #
 # Same guard as release-v1-bridge.yml: only Clara starts it (a v1-reborn-*
@@ -74,6 +77,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The PIC images' public keys are in the tree
+        # what every bridge checks these images with: without them no rabbit
+        # would take what is signed here (docs/RUNBOOK.md, keys-pic)
+        run: |
+          [ -f firmware-arm/keys/reborn_pubkey.h ] \
+            || { echo "no firmware-arm/keys/reborn_pubkey.h: make the PIC images' keys first (RUNBOOK)"; exit 1; }
       - name: The toolchain (SDCC's pic16 port, from its pinned sources)
         run: docker build -q -t v1native-toolchain -f firmware-arm/v1-native/Containerfile firmware-arm/v1-native
       - name: Build both boards (not signed)
@@ -94,9 +103,11 @@ jobs:
       - name: Sign and verify
         # OpenSSL 3.5 signs ML-DSA: the runner's is 3.0, so Rocky 10, pinned.
         env:
-          ED_PEM: ${{ secrets.BRIDGE_ED25519_PEM }}
-          ML_PEM: ${{ secrets.BRIDGE_MLDSA65_PEM }}
+          ED_PEM: ${{ secrets.REBORN_ED25519_PEM }}
+          ML_PEM: ${{ secrets.REBORN_MLDSA65_PEM }}
         run: |
+          [ -n "$ED_PEM" ] && [ -n "$ML_PEM" ] \
+            || { echo "no REBORN_ED25519_PEM or REBORN_MLDSA65_PEM in the release environment (RUNBOOK)"; exit 1; }
           umask 077
           printf '%s\n' "$ED_PEM" > "$RUNNER_TEMP/ed.pem"
           printf '%s\n' "$ML_PEM" > "$RUNNER_TEMP/ml.pem"
@@ -106,7 +117,7 @@ jobs:
               for B in 25 27; do
                 f=dist/app-$B-${TAG#v1-reborn-}
                 python3 firmware-arm/v1-esp32/tools/sign-bridge.py sign-pic $f.bin $f.signed --ed /k/ed.pem --ml /k/ml.pem
-                python3 firmware-arm/v1-esp32/tools/sign-bridge.py verify-pic $f.signed --pub firmware-arm/keys/bridge_pubkey.h
+                python3 firmware-arm/v1-esp32/tools/sign-bridge.py verify-pic $f.signed --pub firmware-arm/keys/reborn_pubkey.h
               done
               chmod a+r dist/*'
           rm -f "$RUNNER_TEMP/ed.pem" "$RUNNER_TEMP/ml.pem"

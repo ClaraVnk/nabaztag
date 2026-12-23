@@ -11,6 +11,14 @@
  *
  * The keys: BRIDGE_PUBKEY_H (build.sh), the release's by default
  * (../keys/bridge_pubkey.h); the proof builds with keys of its own.
+ *
+ * The PIC's images (upd.c) have a pair of their own, REBORN_PUBKEY_H
+ * (../keys/reborn_pubkey.h), and a domain of their own (Clara, 2026-12-23:
+ * "des clés dédiées"; until then the bridge's pair signed both, a domain
+ * each). The bridge's keys sign no PIC image and the PIC's no bridge
+ * image: one pair leaked signs one kind of firmware, and each is replaced
+ * without the other. Built without the PIC's keys, every PIC image is
+ * refused.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -22,6 +30,9 @@
 #include "mldsa_native.h"
 #include "bridge.h"
 #include BRIDGE_PUBKEY_H
+#ifdef REBORN_PUBKEY_H
+#include REBORN_PUBKEY_H
+#endif
 
 static const char *TAG = "sig";
 
@@ -31,6 +42,7 @@ void randombytes(unsigned char *p, unsigned long long n) { esp_fill_random(p, (s
 struct job {
   const uint8_t *msg; size_t len;
   const uint8_t *ed, *ml;
+  const uint8_t *pk_ed, *pk_ml;         /* the pair this kind of image is signed with */
   int ok;
   SemaphoreHandle_t done;
 };
@@ -45,8 +57,8 @@ static void check_task(void *arg)
    * alias sm: ../../upstream/tweetnacl/NOTICE, 2026-11-08). */
   memcpy(sm, j->ed, 64);
   memcpy(sm + 64, j->msg, j->len);
-  ed = crypto_sign_open(m, &mlen, sm, 64 + j->len, bridge_pubkey) == 0 && mlen == j->len;
-  ml = mldsa_verify(j->ml, j->msg, j->len, NULL, 0, bridge_pubkey_mldsa) == 0;
+  ed = crypto_sign_open(m, &mlen, sm, 64 + j->len, j->pk_ed) == 0 && mlen == j->len;
+  ml = mldsa_verify(j->ml, j->msg, j->len, NULL, 0, j->pk_ml) == 0;
   ESP_LOGI(TAG, "Ed25519 %s, ML-DSA-65 %s, stack left %u B", ed ? "good" : "BAD", ml ? "good" : "BAD",
            (unsigned)uxTaskGetStackHighWaterMark(NULL));
   j->ok = ed && ml;
@@ -54,18 +66,14 @@ static void check_task(void *arg)
   vTaskDelete(NULL);
 }
 
-bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
-{
-  return sig_check_as(SIG_DOMAIN, digest, ed, ml);
-}
-
-/* The same keys under another domain (SIG_DOMAIN_PIC, upd.c): a signature
- * made for one kind of image says nothing of the other. */
-bool sig_check_as(const char *domain, const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
+/* One kind of image: its domain and its pair of keys, never one without
+ * the other. */
+static bool check(const char *domain, const uint8_t *pk_ed, const uint8_t *pk_ml,
+                  const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
 {
   uint8_t msg[SIG_MSG_MAX];
   size_t dl = strlen(domain);
-  struct job j = { msg, dl + 32, ed, ml, 0, xSemaphoreCreateBinary() };
+  struct job j = { msg, dl + 32, ed, ml, pk_ed, pk_ml, 0, xSemaphoreCreateBinary() };
   if(dl + 32 > sizeof(msg)) { if(j.done) vSemaphoreDelete(j.done); return false; }
   memcpy(msg, domain, dl);
   memcpy(msg + dl, digest, 32);
@@ -79,4 +87,22 @@ bool sig_check_as(const char *domain, const uint8_t digest[32], const uint8_t ed
   xSemaphoreTake(j.done, portMAX_DELAY);
   vSemaphoreDelete(j.done);
   return j.ok;
+}
+
+/* The bridge's own image: the bridge's keys. */
+bool sig_check(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
+{
+  return check(SIG_DOMAIN, bridge_pubkey, bridge_pubkey_mldsa, digest, ed, ml);
+}
+
+/* The PIC's image: the PIC's keys, and those only. */
+bool sig_check_pic(const uint8_t digest[32], const uint8_t ed[SIG_ED_BYTES], const uint8_t ml[SIG_ML_BYTES])
+{
+#ifdef REBORN_PUBKEY_H
+  return check(SIG_DOMAIN_PIC, reborn_pubkey, reborn_pubkey_mldsa, digest, ed, ml);
+#else
+  (void)digest; (void)ed; (void)ml;
+  ESP_LOGW(TAG, "built without the PIC's keys: no PIC image is taken");
+  return false;
+#endif
 }

@@ -1,14 +1,15 @@
 #!/bin/sh
 # The Terrier updates and restarts a v1 Reborn's bridge, on its owner's
-# click, and the bridge checks the PIC's image, signed twice as its own,
-# before the PIC is given it (../../v1-esp32/main/upd.c, REBORN.md 6;
+# click, and the bridge checks the PIC's image, signed twice as its own
+# but with a pair of keys of its own (2026-12-23), before the PIC is given it (../../v1-esp32/main/upd.c, REBORN.md 6;
 # 2026-12-22). Until then the bridge took an image from its own page only,
 # and the PIC's images were signed with a key per rabbit typed on the
 # Terrier's host. In Espressif's QEMU for the ESP32-C3 (its Ethernet for the
 # Wi-Fi, build.sh --kx-proof), the PIC's line spoken on UART1
 # (v1_bridge_update_proof.py), the proof's warren for the Terrier
 # (v1_reborn_warren.py): the bridge's image is the rabbit's but for its
-# network, its ports and its signing keys, which are the proof's own.
+# network, its ports and its signing keys, which are the proof's own: a
+# pair for the bridge's images, another for the PIC's.
 #   held         a PIC that told no key: its image request goes out as
 #                before; after 'K' it never leaves the bridge. The adoption
 #                key not confirmed yet: nothing is asked of the Terrier
@@ -16,10 +17,13 @@
 #                signatures checked by the bridge, and the PIC's request is
 #                answered with the loader's head (HMAC under the PIC's key)
 #                and the image, as mkimage.py makes them
-#   pic-refused  other keys, the bridge's domain, a byte changed, another
-#                board: said (pf=), and the PIC is given nothing
-#   other-keys   an image signed with other keys: fetched once, refused,
-#                said (bf=<version>.2), withdrawn; the old image runs on
+#   pic-refused  other keys, the bridge's own keys (under the PIC's
+#                domain), the bridge's domain (under the PIC's keys), a byte
+#                changed, another board: said (pf=), and the PIC is given
+#                nothing
+#   other-keys   a bridge image signed with other keys, the PIC's: fetched
+#                once, refused, said (bf=<version>.2), withdrawn; the old
+#                image runs on
 #   cut          an image cut half way: not installed, said (bf=<version>.1)
 #   restart      "restart": taken once
 #   update       a signed image: fetched inside the session on the key,
@@ -30,12 +34,17 @@
 #                back to the old one, which says so (bf=<version>.4)
 # PASS or FAIL. About ten minutes after the builds.
 #
+# V1_PORT overrides the warren's port (28486, and the next one); the
+# warren's container is named after it, so that two checkouts prove at once.
+#
 #   tools/v1-bridge-update-proof.sh                       from firmware-arm/emulator, with podman
 #                                                         and OpenSSL 3.5 or later
 set -eu
 cd "$(dirname "$0")/../../v1-esp32"
 TOOLS=$(cd ../emulator/tools && pwd)
-HTTP=28486 PSK=28487 W=v1-bridge-update
+HTTP=${V1_PORT:-28486}
+PSK=$((HTTP + 1)) W=v1-bridge-update
+[ $HTTP = 28486 ] || W=v1-bridge-update-$HTTP
 VB=9.9.9
 OUT=$(mktemp -d)
 chmod 755 "$OUT"
@@ -48,13 +57,19 @@ VA=$(sed -n 's/^#define BRIDGE_VERSION  "\(.*\)"$/\1/p' main/bridge.h)
 [ -n "$VA" ] || fail "no BRIDGE_VERSION in main/bridge.h"
 
 echo "== build: the bridge at $VA and at $VB, the proof's keys"
-python3 $SIGN keys "$OUT/k" && python3 $SIGN keys "$OUT/k2"
+# k the bridge's pair, kp the PIC images'; k2 and kp2 are nobody's
+for k in k k2; do python3 $SIGN keys "$OUT/$k" >/dev/null; done
+for k in kp kp2; do python3 $SIGN keys-pic "$OUT/$k" >/dev/null; done
+export REBORN_PUB="$OUT/kp/reborn_pubkey.h"
 BRIDGE_PUB="$OUT/k/bridge_pubkey.h" ./build.sh --kx-proof $HTTP $PSK > "$OUT/build-A.log" 2>&1 || { tail -30 "$OUT/build-A.log"; fail "build $VA"; }
 BRIDGE_PUB="$OUT/k/bridge_pubkey.h" ./build.sh --kx-proof $HTTP $PSK $VB > "$OUT/build-B.log" 2>&1 || { tail -30 "$OUT/build-B.log"; fail "build $VB"; }
 grep -i "total image size\|binary size" "$OUT/build-A.log" | head -2 | sed 's/^/   /' || true
 python3 $SIGN sign out-kxproof/v1-bridge.bin "$OUT/A.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
 python3 $SIGN sign out-kxproof-$VB/v1-bridge.bin "$OUT/B.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-python3 $SIGN sign out-kxproof-$VB/v1-bridge.bin "$OUT/B.other" --ed "$OUT/k2/ed25519.pem" --ml "$OUT/k2/mldsa65.pem"
+# other keys for a bridge image: the PIC images' pair, which this bridge knows
+python3 $SIGN sign out-kxproof-$VB/v1-bridge.bin "$OUT/B.other" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
+python3 $SIGN verify "$OUT/B.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null || fail "the bridge image does not verify"
+python3 $SIGN verify "$OUT/B.other" --pub "$OUT/k/bridge_pubkey.h" >/dev/null && fail "the PIC's keys verify a bridge image"
 # The PIC's images: mkimage.py's header at 0x40 is all the bridge reads of one.
 python3 - "$OUT" <<'PY'
 import struct, sys
@@ -63,14 +78,19 @@ for name, board in (("P.bin", 0x25), ("P27.bin", 0x27)):
     img[0x40:0x4C] = b"NBV1" + bytes([1, board]) + struct.pack("<HI", 31, len(img))
     open(f"{sys.argv[1]}/{name}", "wb").write(img)
 PY
-python3 $SIGN sign-pic "$OUT/P.bin" "$OUT/P.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-python3 $SIGN sign-pic "$OUT/P27.bin" "$OUT/P27.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-python3 $SIGN sign-pic "$OUT/P.bin" "$OUT/P.other" --ed "$OUT/k2/ed25519.pem" --ml "$OUT/k2/mldsa65.pem"
-python3 $SIGN sign "$OUT/P.bin" "$OUT/P.asbridge" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-python3 $SIGN verify-pic "$OUT/P.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null || fail "the PIC image does not verify"
-python3 $SIGN verify-pic "$OUT/P.asbridge" --pub "$OUT/k/bridge_pubkey.h" >/dev/null && fail "a bridge signature verifies as a PIC image's"
+python3 $SIGN sign-pic "$OUT/P.bin" "$OUT/P.signed" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
+python3 $SIGN sign-pic "$OUT/P27.bin" "$OUT/P27.signed" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
+python3 $SIGN sign-pic "$OUT/P.bin" "$OUT/P.other" --ed "$OUT/kp2/ed25519.pem" --ml "$OUT/kp2/mldsa65.pem"
+# the bridge's own keys, the very ones this build takes its own images
+# under, sign a PIC image as the release would: they must not pass
+python3 $SIGN sign-pic "$OUT/P.bin" "$OUT/P.bridgekeys" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
+# the PIC's keys under the bridge's domain: the domains still part the two
+python3 $SIGN sign "$OUT/P.bin" "$OUT/P.asbridge" --ed "$OUT/kp/ed25519.pem" --ml "$OUT/kp/mldsa65.pem"
+python3 $SIGN verify-pic "$OUT/P.signed" --pub "$REBORN_PUB" >/dev/null || fail "the PIC image does not verify"
+python3 $SIGN verify-pic "$OUT/P.bridgekeys" --pub "$REBORN_PUB" >/dev/null && fail "the bridge's keys verify a PIC image"
+python3 $SIGN verify-pic "$OUT/P.asbridge" --pub "$REBORN_PUB" >/dev/null && fail "a bridge-domain signature verifies as a PIC image's"
 cp "$OUT/P.signed" "$OUT/P.changed" && printf '\001' | dd of="$OUT/P.changed" bs=1 seek=20000 conv=notrunc 2>/dev/null
-rm -rf "$OUT/k/ed25519.pem" "$OUT/k/mldsa65.pem" "$OUT/k2"
+rm -rf "$OUT"/k/*.pem "$OUT"/kp/*.pem "$OUT/k2" "$OUT/kp2"
 chmod a+r "$OUT"/*.signed "$OUT"/B.other "$OUT"/P.*
 echo "   $(wc -c < "$OUT/B.signed") B signed"
 
@@ -96,4 +116,4 @@ done
 # the PIC's key (the proof's: 40 41 .. 5f) is in no log, the warren's requests included
 grep -qi "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f" "$OUT"/*.log && fail "the PIC's key is in a log"
 grep -q "plain: poll for 0019dbdeadbe, which has a key" "$OUT/warren.log" && fail "a poll of a rabbit with a key went in the clear"
-echo "PASS v1-bridge-update: the bridge asks inside its session on the key; a PIC image signed Ed25519 + ML-DSA-65 is checked by the bridge and given to the PIC under its own key, any other refused and the PIC's request never forwarded; a signed bridge image is taken and runs, one with other keys or cut is refused and said, an older one is taken, one that does not stay up is undone and said; restart taken once; the PIC's key in no log ($OUT)"
+echo "PASS v1-bridge-update: the bridge asks inside its session on the key; a PIC image signed Ed25519 + ML-DSA-65 with the PIC images' own keys is checked by the bridge and given to the PIC under its own key, any other refused (the bridge's keys included) and the PIC's request never forwarded; a signed bridge image is taken and runs, one with other keys (the PIC's) or cut is refused and said, an older one is taken, one that does not stay up is undone and said; restart taken once; the PIC's key in no log ($OUT)"

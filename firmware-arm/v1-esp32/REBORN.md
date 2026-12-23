@@ -233,11 +233,16 @@ bouton pour le redémarrer ?"). Every update stays the owner's click, and an
 older version can always be chosen (no anti-rollback).
 
 **Both firmwares are signed twice by the release workflow**, Ed25519 and
-ML-DSA-65, with the same two keys (Bao and the CI's `release` environment),
-a domain each (`nabaztag v1-bridge image 1`, `nabaztag v1-reborn image 1`)
-so that a signature of one is none of the other. **The bridge checks
-both**, for itself and for the PIC (Clara: "signé comme le pont, deux clés,
-pas la clé HMAC par lapin").
+ML-DSA-65, each with a pair of keys of its own (Bao and the CI's `release`
+environment; `../keys/bridge_pubkey.h` and `../keys/reborn_pubkey.h`) and a
+domain of its own (`nabaztag v1-bridge image 1`, `nabaztag v1-reborn image
+1`), so that a signature of one is none of the other twice over. **The
+bridge checks both**, its own images with the bridge's pair and the PIC's
+with the PIC's (Clara: "signé comme le pont, deux clés, pas la clé HMAC par
+lapin"; 2026-12-23: "des clés dédiées"). The first cut signed both with the
+bridge's pair, a domain each: that pair leaked would have signed PIC
+firmware too, and could not be replaced for one without the other. A bridge
+built without the PIC's public keys refuses every PIC image.
 
 Why the bridge and not the PIC, measured on the PIC18LF6525:
 
@@ -248,9 +253,10 @@ Why the bridge and not the PIC, measured on the PIC18LF6525:
 | time | 10 MIPS, no multiplier wider than 8x8 | the C3 checks both in under a second |
 
 On the bridge the check was there already for its own images (`sig.c`):
-the PIC's costs it no new signature code. Measured in the proof's build
-(QEMU, v1-bridge-update-proof.sh): this whole section is +6,512 B of flash
-(835,632 to 842,144 B, 57% of the slot free); a 28 KB PIC image fetched and
+the PIC's costs it no new signature code, and 2,032 B of flash for its own
+pair, 1,984 of them the two public keys. Measured in the proof's build
+(QEMU, v1-bridge-update-proof.sh): this whole section is +8,544 B of flash
+(835,632 to 844,176 B, 57% of the slot free); a 28 KB PIC image fetched and
 checked in 0.97 s of the bridge's clock; the check's task uses 43 of its
 56 KB of stack for that second; the heap's low mark while the image is kept
 and checked is 90 KB (175 KB without). On the PIC: +342 B (27,630 to

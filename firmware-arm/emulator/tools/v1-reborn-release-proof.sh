@@ -2,8 +2,9 @@
 # What .github/workflows/release-v1-reborn.yml publishes, made here with
 # keys of the proof's own: both boards' PIC images built LINK=esp, without
 # a rabbit's key (`mkimage.py raw`), each signed Ed25519 + ML-DSA-65 under
-# the PIC's domain (sign-bridge.py sign-pic), verified; other keys, a byte
-# changed, a bridge-domain signature and a file that is no image refused.
+# the PIC's domain with the PIC images' own pair (sign-bridge.py keys-pic,
+# sign-pic), verified; other keys, the bridge's keys, a byte changed, a
+# bridge-domain signature and a file that is no image refused.
 # With --terrier <checkout>, the Terrier's own releases.py takes that
 # release from a GitHub played by files (no network), keeps the images, and
 # refuses other keys and a changed image. PASS or FAIL. About two minutes.
@@ -35,23 +36,34 @@ for DEV in 18f6525 18f6627; do
 done
 
 echo "== each image signed twice"
-python3 $SIGN keys "$OUT/k" && python3 $SIGN keys "$OUT/k2"
+# k the PIC images' pair, k2 another, kb a bridge's
+python3 $SIGN keys-pic "$OUT/k" >/dev/null && python3 $SIGN keys-pic "$OUT/k2" >/dev/null && python3 $SIGN keys "$OUT/kb" >/dev/null
+[ "$(stat -c %a "$OUT/k/ed25519.pem" "$OUT/k/mldsa65.pem" | sort -u)" = 600 ] || fail "a private key others can read"
+python3 $SIGN keys-pic "$OUT/k" >/dev/null 2>&1 && fail "keys written over"
+PUB="$OUT/k/reborn_pubkey.h"
 mkdir "$OUT/other" "$OUT/spoilt"
 for B in 25 27; do
   f=app-$B-$V
   python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/dist/$f.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
-  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/k/bridge_pubkey.h" | sed "s/^/   board $B /"
-  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null || fail "$f does not verify"
-  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/k2/bridge_pubkey.h" >/dev/null && fail "other keys verify $f"
-  python3 $SIGN verify "$OUT/dist/$f.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null && fail "$f verifies as a bridge image"
+  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$PUB" | sed "s/^/   board $B /"
+  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$PUB" >/dev/null || fail "$f does not verify"
+  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/k2/reborn_pubkey.h" >/dev/null && fail "other keys verify $f"
+  python3 $SIGN verify-pic "$OUT/dist/$f.signed" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "$f verifies under a bridge's public keys"
+  python3 $SIGN verify "$OUT/dist/$f.signed" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "$f verifies as a bridge image"
+  # the bridge's keys sign no PIC image: signed as the release would with them, refused
+  python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/$f.bridgekeys" --ed "$OUT/kb/ed25519.pem" --ml "$OUT/kb/mldsa65.pem"
+  python3 $SIGN verify-pic "$OUT/$f.bridgekeys" --pub "$PUB" >/dev/null && fail "the bridge's keys verify $f"
+  # nor the PIC's keys a bridge image
+  python3 $SIGN sign "$OUT/dist/$f.bin" "$OUT/$f.asbridge" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem"
+  python3 $SIGN verify "$OUT/$f.asbridge" --pub "$OUT/kb/bridge_pubkey.h" >/dev/null && fail "the PIC's keys verify a bridge image"
   python3 $SIGN sign-pic "$OUT/dist/$f.bin" "$OUT/other/$f.signed" --ed "$OUT/k2/ed25519.pem" --ml "$OUT/k2/mldsa65.pem"
   cp "$OUT/dist/$f.signed" "$OUT/spoilt/$f.signed"
 done
 printf '\001' | dd of="$OUT/spoilt/app-25-$V.signed" bs=1 seek=9000 conv=notrunc 2>/dev/null
-python3 $SIGN verify-pic "$OUT/spoilt/app-25-$V.signed" --pub "$OUT/k/bridge_pubkey.h" >/dev/null && fail "a changed image verifies"
-python3 $SIGN sign-pic "$OUT/k/bridge_pubkey.h" "$OUT/x.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem" 2>/dev/null && fail "a file that is no image was signed"
+python3 $SIGN verify-pic "$OUT/spoilt/app-25-$V.signed" --pub "$PUB" >/dev/null && fail "a changed image verifies"
+python3 $SIGN sign-pic "$PUB" "$OUT/x.signed" --ed "$OUT/k/ed25519.pem" --ml "$OUT/k/mldsa65.pem" 2>/dev/null && fail "a file that is no image was signed"
 rm -f "$OUT"/k*/ed25519.pem "$OUT"/k*/mldsa65.pem "$OUT"/dist/*.bin
-echo "   good with its keys; other keys, a byte changed, the bridge's domain: refused"
+echo "   good with the PIC images' keys; other keys, the bridge's keys, a byte changed, the bridge's domain: refused"
 
 if [ -n "$TERRIER" ]; then
   echo "== the Terrier's releases.py takes it"
@@ -61,7 +73,7 @@ from pathlib import Path
 sys.path.insert(0, "/terrier")
 from terrier import outbound, releases, simsig, v1native
 out, tag = Path(sys.argv[1]), sys.argv[2]
-pub = simsig.read_pubkey(out / "k/bridge_pubkey.h")
+pub = simsig.read_pubkey(out / "k/reborn_pubkey.h")      # the PIC images' pair, its Ed25519 half
 
 class R:
     def __init__(self, b): self.b = b
@@ -93,4 +105,4 @@ PY
     python3 "$OUT/take.py" "$OUT" $TAG || fail "the Terrier did not take the release ($OUT)"
 fi
 T=""; [ -z "$TERRIER" ] || T="; the Terrier takes them with releases.py and refuses other keys and a changed image"
-echo "PASS v1-reborn-release: both boards' images built without a rabbit's key, each signed Ed25519 + ML-DSA-65 and verified; other keys, a changed image, the bridge's domain refused$T ($OUT)"
+echo "PASS v1-reborn-release: both boards' images built without a rabbit's key, each signed Ed25519 + ML-DSA-65 with the PIC images' own keys and verified; other keys, the bridge's keys, a changed image, the bridge's domain refused$T ($OUT)"
