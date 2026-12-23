@@ -612,7 +612,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 18LF6525.) The card's driver and the IP stack leave the PIC; an ESP32-C3 on
 the serial header J3 (UART1, 115,200 baud) makes the connections. The
 hardware, the protocol, the bridge's firmware and what remains to measure on
-a rabbit are in `../v1-esp32/README.md`.
+a rabbit are in `../v1-esp32/REBORN.md` (the owner's steps in its README.md).
 
 - `src/app/esp.c` replaces `src/app/prism.c`: `esp_cmd()`, one command and its
   answer, 300 ms and three tries, and the calls `main.c` makes to the card.

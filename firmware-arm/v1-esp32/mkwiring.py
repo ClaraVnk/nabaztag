@@ -54,18 +54,13 @@ def main() -> int:
         add(f'<rect x="{EX}" y="{y}" width="16" height="16" rx="3" fill="{col}" stroke="{col}"/>')
         add(f'<text x="{EX + 26}" y="{y + 12}" fill="{INK}" font-weight="600">{esp}</text>')
         add(f'<path d="M {RX + 18} {y + 8} L {EX - 2} {y + 8}" fill="none" stroke="{col}" stroke-width="2.2" stroke-linecap="round"/>')
-    # the capacitor, across the bridge's supply
-    cx, cy = EX - 90, RY + 8
-    add(f'<path d="M {cx} {cy} L {cx} {cy + 10} M {cx - 9} {cy + 10} L {cx + 9} {cy + 10} M {cx - 9} {cy + 22} L {cx + 9} {cy + 22} '
-        f'M {cx} {cy + 22} L {cx} {cy + PAD}" fill="none" stroke="{INK}" stroke-width="1.6"/>')
-    add(f'<text x="{cx - 14}" y="{cy + 14}" text-anchor="end" fill="{MUTED}" font-size="11">+</text>')
-    add(f'<text x="{cx + 14}" y="{cy + 20}" fill="{MUTED}" font-size="11">470 µF</text>')
     y = RY + 4 * PAD + 40
     add(f'<text x="40" y="{y}" fill="{INK}" font-weight="600">before plugging in</text>')
     for i, line in enumerate((
+        "Seen from the front, J3 reads 4, 3, 2, 1: the numbering is reversed (Lazare, 2026-12-22).",
         "Find pin 2 with a meter: continuity to the 8 V adapter's negative contact. Then pin 1: 3.3 V against it, rabbit on.",
         "The PCMCIA card out of its slot: it draws on the same 3.3 V as the bridge.",
-        "The 470 µF capacitor at the bridge, + on 3V3: the Wi-Fi's bursts are short and the wires thin.",
+        "No capacitor on Lazare (2026-12-22); a brownout would show on the Terrier as the bridge's start reason.",
         "Never the bridge's USB and the rabbit's supply together through the 3V3 wire: pull that wire to use USB.",
         "The rabbit's RX is the bridge's TX, and the other way round: wires 3 and 4 cross names, not paths.",
     )):
