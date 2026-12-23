@@ -36,6 +36,47 @@ enforced in lwIP's `ip4_input` before any routing, NAT or not):
 Someone who copies the MAC gets what the internet already gets: the
 Terrier's public pages. WEP would not have done better (broken in minutes).
 
+## Option: a Nabaztag:tag (v2) behind the relay
+
+For a v2 running Naboot that the house's Wi-Fi drops (a TP-Link mesh, its
+roaming and band steering; asked 2026-12-23): the relay's cell on
+**WPA2-PSK** instead of open. The rabbit then sees one small 2.4 GHz
+network that never steers it, and the relay is the mesh's client. **Off by
+default; a v1 cannot join a WPA2 cell**, so one relay serves a v1 or a
+v2, never both.
+
+- on the relay's page, "Option : un Nabaztag:tag (v2) derrière le relais":
+  "WPA2, pour un Nabaztag:tag (v2) seulement" and a key of 8 to 63
+  characters without space; or on USB `sh ../v1-c3/c3.sh cell wpa2 "KEY"`
+  (`cell open` goes back);
+- the rabbit is set up on its own page as on any WPA2 network: network
+  `terrier-XXXX`, WPA2, that key, DHCP. The first station to join within
+  ten minutes is bound, as a v1 is. The relay does not set a v2 up itself;
+- changing the cell's kind forgets the bound rabbit.
+
+What the cell is, chosen from what Naboot's stack takes (`ieee80211.c`,
+`eapol.c`, read in the 1.2.1.8 tree: RSN with CCMP pairwise, a CCMP or
+TKIP group key, AKM PSK or SAE; TKIP pairwise and WPA1 refused; no MFPC
+bit on a PSK network; an RT2501, 802.11b/g): RSN, **CCMP** pairwise and
+group (named: unset, ESP-IDF offers TKIP too, with a TKIP group key), AKM
+PSK, no WPA3/SAE, management frame protection neither required nor
+announced (`esp_wifi_disable_pmf_config`), 802.11b and g, never n; the
+open set-up cell and a v1's stay 802.11b alone. 2.4 GHz is all a C3 has.
+
+**The channel is the house's**, not a fixed one: a C3 has one radio, and
+its access point follows its station. It is fixed as long as the relay
+stays on the same node of the mesh; if the mesh moves the relay to a node
+on another channel, the cell moves with it and the rabbit finds it again
+by scanning (as after a box's restart). A relay near one node, at 8 dBm,
+seldom moves.
+
+The guard opens for a v2 what a v2 needs and a v1 never did: the Terrier's
+**XMPP ports, 5222 and 5223**, beside 80 and 443 -- still the Terrier's
+addresses only, still no house LAN, no ICMP, no other name. With the option
+off they stay refused, as before. The key travels once, in clear, from the
+phone to the relay's page (the set-up cell, or the house's network): choose
+it for this cell alone.
+
 ## Setup (USB, never over the air)
 
 On a Mac, a Linux PC or a Raspberry Pi, the C3 plugged in by USB, from the
@@ -152,9 +193,10 @@ dimensions with calipers against the `.scad`'s first lines before printing.
 
 ## Proof
 
-`sh test/run.sh`: the rules on the host (Alpine, UBSan), 49 checks -- who
-joins, what is routed, what the DNS answers -- then the control: the same
-tests against a relay that routes everything must fail (15 route checks
+`sh test/run.sh`: the rules on the host (Alpine, UBSan), 68 checks -- who
+joins, what is routed, what the DNS answers, the v2 option's ports off and
+on, what is taken for a WPA2 key -- then the control: the same
+tests against a relay that routes everything must fail (24 route checks
 catch it); then the gates of the rabbit's set-up (`test/setup_test.c`):
 what is taken for a rabbit's cell and page, and that nothing is sent to
 what is not. `build.sh` then checks in the ELF that `ip4_input` calls the
@@ -173,6 +215,31 @@ a rabbit not in setup mode is sent nothing. (Found on the way: the
 emulator's card raised no Alloc event after a transmit, so Violet's
 firmware waited 340 ms per frame and the 1.4b's watchdog cut the page in
 the middle; fixed in `../emulator/v1/prism.c`.)
+
+`../emulator/tools/v2-relay-wpa2-proof.sh` (dev VM, ~3 min, ~15 with a
+Terrier image): the v2 option. A C3's radio is not emulated (Espressif's
+QEMU has no Wi-Fi; the soft-AP's 802.11 is a closed library), so there is
+no v2-to-C3 link to run; the nearest thing, each side its real code:
+Naboot 1.2.1.8's 802.11 stack against **hostapd 2.11's own authenticator**
+(`../emulator/hostapd/`, the code ESP-IDF's soft-AP forked) set as
+`cell_apply` sets the cell -- it writes the RSN element, takes the rabbit's
+association request, verifies its MICs with keys it derived alone, and the
+rabbit unwraps its group key; the same announcing PMF capable; the rabbit
+put out and back; control, a wrong key never passes. Then a whole rabbit
+on that cell, its address by DHCP and the Terrier by name **through the
+relay's own `guard.c` and `dnsmsg.c`** (`rabbit-vm --relay`), to a real
+Terrier on 80/5222/5223: the key exchange, XMPP, and after the owner's
+confirmation TLS 1.3 PSK; control, the option off, the pages pass and XMPP
+is refused.
+
+What only a C3 beside a v2 will tell: what the closed soft-AP puts in its
+beacon and answers to the v2's association request (ESS alone in its
+capabilities, 802.11b/g rates); rates, ACKs and range at 8 dBm; the cell
+following the house's channel when the mesh moves the relay, and how long
+the rabbit takes to find it again; the NAT under a v2's traffic (a session
+held for days, sounds of 200 KB); the boot over HTTPS (443) through the
+relay; and whether the mesh treats the C3 better than it treated the
+rabbit. hostapd 2.11 is the upstream of ESP-IDF's fork, not the fork.
 
 What only a C3 beside a rabbit will tell: that `esp_wifi_80211_tx` puts
 these frames in the air and that the Prism card takes them (the emulator

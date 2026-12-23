@@ -21,11 +21,12 @@ typedef struct {
     int  run;                   /* the rabbit's set-up: 0 never, 1 running, 2 ended */
     int  end;                   /* v1setup_end_t, when ended */
     const char *log;            /* its telemetry */
+    bool cell_wpa2;             /* the rabbit's cell is WPA2: a Nabaztag:tag (v2), no v1 */
 } page_view_t;
 
 typedef void (*page_out_t)(void *ctx, const char *text);
 
-enum { PAGE_SAVED, PAGE_SAVED_JOINING, PAGE_SAVED_RESTART, PAGE_RABBIT_STARTED, PAGE_RABBIT_BUSY };
+enum { PAGE_SAVED, PAGE_SAVED_JOINING, PAGE_SAVED_RESTART, PAGE_RABBIT_STARTED, PAGE_RABBIT_BUSY, PAGE_BAD_KEY };
 
 void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v);
 /* The answer to a form: one card, and a way back. */

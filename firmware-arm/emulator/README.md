@@ -160,7 +160,10 @@ at 90000 expect RUN
 |---|---|
 | `ap <bssid> <ssid> <channel> <security> [<rssi>] [pmf]` | one access point |
 | `ap … decline <status>` | …that answers every open-system authentication with that status code (`37`: declined), as a mesh node steering a client away does; the rest of the network is untouched |
+| `ap … hostapd` | …whose RSN element, verdict on the association request and four-way handshake are **hostapd 2.11's own** (`hostapd/hostapd_auth.c`, built by `Containerfile.hostapd`: `wpa_auth.c` and `wpa_auth_ie.c` behind a pipe), not this emulator's: `wpa2-ccmp`, with `mfpc` or without. The AP's own handshake shares the firmware's `prf()`; this one shares nothing. Scenarios in `scenarios/hostapd/`, outside `make check` (the plain image has no hostapd) |
+| `ap … esp-softap` | …with an ESP32 soft-AP's 802.11b/g beacon (TIM, ERP) |
 | `psk <passphrase>` | the pre-shared key |
+| `hostapd-psk <passphrase>` | what a `hostapd` AP knows, when it is not what the rabbit was given: the control |
 | `tick <ms>` | virtual time per main-loop pass |
 | `stop <ms>` | when the run ends |
 | `at <ms> deauth [<bssid>] [reason <n>]` | deauthenticate the rabbit |
@@ -933,6 +936,11 @@ src/vap.c         the virtual access point, in place of the USB radio
 src/vapcrypto.c   AES-128 encryption and RFC 3394 key wrap, which an AP needs
                   and the rabbit does not; self-tested against the standards
 src/gw.c          the network behind the AP: ARP, DHCP, DNS, ICMP, TCP, UDP
+src/relaygw.c     ./rabbit-vm --relay NAME: the gateway is a v1 relay, every
+                  packet and DNS question judged by ../v1-relay/main/guard.c
+                  and dnsmsg.c themselves (--relay-v1: its WPA2 option off)
+hostapd/          hostapd 2.11's authenticator as a helper of vap.c
+                  (Containerfile.hostapd; tools/v2-relay-wpa2-proof.sh)
 src/sim.c         the virtual clock and the scenario parser
 stubs/hw.c        the EEPROM, the LEDs, the ears, the buttons, the tags
 stubs/audio.c     the VLSI decoder, as a file you can listen to

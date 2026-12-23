@@ -51,6 +51,13 @@ FW += $(NABGCC)/testvm/stubs/usb/usbhcore.c
 SIM  = src/sim.c src/vap.c src/vapcrypto.c src/vaph2e.c src/gw.c src/phone.c
 SIM += stubs/console.c stubs/delay.c stubs/hcdmem.c stubs/uart.c stubs/hw.c stubs/zero32.c
 
+# The v1 relay as the gateway (rabbit-vm --relay, 2026-12-23): its own
+# guard.c and dnsmsg.c, where the tree has them beside the emulator. An
+# image built before, or one that copies only emulator/, builds without.
+ifneq ($(and $(wildcard ../v1-relay/main/guard.c),$(wildcard src/relaygw.c)),)
+RELAY_GW = src/relaygw.c ../v1-relay/main/guard.c ../v1-relay/main/dnsmsg.c
+endif
+
 # The Metal VM and the hardware it expects, for the full-rabbit target.
 VM  = $(NABGCC)/src/vm/vinterp.c
 VM += $(NABGCC)/src/vm/vmem.c
@@ -146,6 +153,7 @@ endif
 TWEETNACL ?= $(firstword $(wildcard $(NABGCC)/src/crypto/tweetnacl.c) ../upstream/tweetnacl/tweetnacl.c)
 VM += $(TWEETNACL)
 VM += obj/dumpbc.c
+VM += $(RELAY_GW)
 VM += src/vm_main.c
 
 # NAB_EMU_TREE (2026-12-15): our crypto from the tree apply-mods.py patched,
@@ -178,6 +186,9 @@ CFLAGS += -Wno-unused-but-set-variable -Wno-return-type -Wno-pointer-sign
 CFLAGS += -Wno-missing-field-initializers -Wno-unused-function
 ifdef HAS_ECDSA
 CFLAGS += -DNAB_HAS_ECDSA
+endif
+ifdef RELAY_GW
+obj/vm_main.o obj/relaygw.o obj/guard.o obj/dnsmsg.o: CFLAGS += -DNAB_RELAY_GW -I../v1-relay/main
 endif
 ifdef CHACHA_ONLY
 CFLAGS += -DNAB_TLS_CHACHA_ONLY
