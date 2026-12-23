@@ -45,6 +45,9 @@ extern void mypassword_to_pmk(const uint8_t *password, uint8_t *ssid,
 #include "vap.h"
 #include "hw.h"
 #include "gw.h"
+#ifdef NAB_RELAY_GW
+#include "relaygw.h"
+#endif
 #include "phone.h"
 #include "vapcrypto.h"
 
@@ -283,6 +286,10 @@ int main(int argc, char **argv)
   const char *warren = NULL;
   const char *gateway_ip = NULL;
   const char *lease_ip = NULL;
+#ifdef NAB_RELAY_GW
+  const char *relay = NULL;     /* --relay: the Terrier's name, a v1 relay as the gateway */
+  int relay_v1 = 0;
+#endif
   int trace_net = 0;
   int realtime = 0;
   int last_state = -1;
@@ -299,6 +306,10 @@ int main(int argc, char **argv)
     else if(!strcmp(argv[i], "--xmpp-port") && i + 1 < argc) gw_set_xmpp_port((uint16_t)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--port80") && i + 1 < argc) gw_set_port80((uint16_t)atoi(argv[++i]));
     else if(!strcmp(argv[i], "--port443") && i + 1 < argc) gw_set_port443((uint16_t)atoi(argv[++i]));
+#ifdef NAB_RELAY_GW
+    else if(!strcmp(argv[i], "--relay") && i + 1 < argc) relay = argv[++i];
+    else if(!strcmp(argv[i], "--relay-v1")) relay_v1 = 1;
+#endif
     else if(!strcmp(argv[i], "--upload") && i + 1 < argc) phone_set_upload(argv[++i]);
     else if(!strcmp(argv[i], "--save-dir") && i + 1 < argc) phone_set_save_dir(argv[++i]);
     else if(!strcmp(argv[i], "--flash-out") && i + 1 < argc) hw_flash_out(argv[++i]);
@@ -319,6 +330,11 @@ int main(int argc, char **argv)
         "                bookkeeping and expect-xmpp-opens\n"
         "  --port80      the warren's port that connections to port 80 go to\n"
         "  --port443     the host port that connections to port 443 go to\n"
+        "  --relay       the gateway is a v1 relay (ESP32-C3) with its WPA2 option\n"
+        "                on: its own guard and DNS (v1-relay/main/guard.c), which\n"
+        "                know this one name, the Terrier's\n"
+        "  --relay-v1    with --relay: the option off, a v1's open cell (the control:\n"
+        "                a v2's XMPP ports are refused)\n"
         "  --upload      the .sim the phone POSTs to the upgrade page of a\n"
         "                rabbit in config mode (scenario: config-mode, upload)\n"
         "  --save-dir    keep every answer the phone gets, under the page's name\n"
@@ -381,6 +397,9 @@ int main(int argc, char **argv)
   gw_set_subnet(gateway_ip, lease_ip);
   gw_set_trace(trace_net);
   gw_init(warren);
+#ifdef NAB_RELAY_GW
+  if(relay) relaygw_init(relay, !relay_v1, gateway_ip ? gateway_ip : "10.0.0.1");
+#endif
   hw_eeprom_open(eeprom);
   hw_audio_dir(audio_dir);
   hw_audio_rate(sim.decoder_kbps);
@@ -505,6 +524,9 @@ int main(int argc, char **argv)
     sim_pace();
   }
 
+#ifdef NAB_RELAY_GW
+  relaygw_report();
+#endif
   printf("\n==== run summary ====\n");
   printf("virtual time        %u ms\n", sim_now());
   printf("final state         %s (radio %d)\n",

@@ -1386,6 +1386,31 @@ Building and proving it:
     # the card's ad hoc cell as 802.11 frames on UDP), clean and with 20 % of
     # the frames lost; controls: ToDS set is dropped, no setup mode = nothing sent
 
+The option, a Nabaztag:tag (v2) behind the relay (0.3.0, not released; a
+v2 on Naboot that a mesh drops): the cell on WPA2-PSK/CCMP, 802.11b/g, and
+the Terrier's XMPP ports opened in the guard. Off by default; a v1 cannot
+join a WPA2 cell.
+
+    sh firmware-arm/v1-c3/c3.sh cell wpa2 "KEY"   # 8 to 63 characters, no space; or the relay's page, "Option"
+    sh firmware-arm/v1-c3/c3.sh cell open         # back to a v1's cell
+    # then the rabbit's own page: network terrier-XXXX, WPA2, that key, DHCP
+
+    cd firmware-arm/emulator && tools/v2-relay-wpa2-proof.sh   # dev VM, ~3 min, PASS/FAIL:
+    # Naboot 1.2.1.8's 802.11 against hostapd 2.11's own authenticator
+    # (Containerfile.hostapd, hostapd/hostapd_auth.c: the code ESP-IDF's
+    # soft-AP forked) set as the relay sets its cell; PMF capable too; out and
+    # back; control: a wrong key never passes (scenarios/hostapd/)
+    tools/v2-relay-wpa2-proof.sh --terrier ghcr.io/claravnk/terrier:latest \
+        --bytecode <runtime.hybrid> --elf <bin/naboot-1.2.1.8/Nab.elf>
+    # ~12 min more: a whole v2 on that cell, DHCP, the Terrier by name through
+    # the relay's own guard.c (rabbit-vm --relay, src/relaygw.c), plain XMPP
+    # then TLS 1.3 PSK on a real Terrier on 80/5222/5223 (xmpp-tls-proof.sh
+    # --private-net); control: the option off, XMPP refused (--relay-v1)
+
+No C3 radio in an emulator: the soft-AP's own beacon and association, the
+cell's channel following the house's, the NAT under a v2 and the boot over
+443 wait for a C3 beside a v2.
+
 2026-12-22, first run of 0.1.0 on a real C3: at 20 dBm an iPhone never
 associated with `terrier-reglage-XXXX`, at 8 dBm at the first try (8 is
 the default since 0.2.0, on the bridge too); and every `c3.sh status`

@@ -56,7 +56,7 @@ project brings them back:
     open networks: the first real one, adopted on 17 November 2026, joined
     through a phone's hotspot.
   - **Violet's firmware with an ESP32-C3 relay** beside it
-    ([v1-relay-0.2.0](https://github.com/ClaraVnk/nabaztag/releases/tag/v1-relay-0.2.0),
+    ([v1-relay-0.3.0](https://github.com/ClaraVnk/nabaztag/releases/tag/v1-relay-0.3.0),
     `firmware-arm/v1-relay/`, written by `firmware-arm/v1-c3/c3.sh flash violet`): the C3 joins your WPA2/WPA3
     Wi-Fi, opens an 802.11b cell for the rabbit alone, fills the rabbit's
     setup page itself and lets it reach the Terrier only. Nothing to open,

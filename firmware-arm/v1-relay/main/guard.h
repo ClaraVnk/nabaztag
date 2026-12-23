@@ -34,6 +34,7 @@ typedef struct {
     uint32_t addrs[GUARD_MAX_ADDRS];   /* the names' addresses, as resolved */
     int      n_addrs;
     bool     setup;             /* the set-up cell (terrier-reglage-XXXX) is up instead */
+    bool     v2;                /* the cell is WPA2, for a Nabaztag:tag: its XMPP ports too */
     uint32_t dropped;           /* packets refused, for the status line */
     uint32_t refused_joins;
 } guard_t;
@@ -57,6 +58,15 @@ void guard_bind(guard_t *g, const uint8_t mac[6]);
  * reaches the relay's page, DHCP and DNS and nothing else -- not even the
  * Terrier: the cell is open, so it must not be a way out. */
 void guard_setup(guard_t *g, bool on);
+
+/* The cell as an option (2026-12-23): WPA2 for a Nabaztag:tag (v2) behind a
+ * mesh that drops it. A v2 keeps a session with the Terrier on XMPP, plain
+ * (5222) or TLS (5223): those two ports open with it, to the Terrier's
+ * addresses only. Off, the default, nothing changes for a v1. */
+void guard_v2(guard_t *g, bool on);
+/* What is taken for the WPA2 cell's key: 8 to 63 printable ASCII
+ * characters, no space (the USB line and the form carry it whole). */
+bool guard_key_ok(const char *key);
 
 /* One IPv4 packet that arrived from the rabbit's cell: true to forward. */
 bool guard_packet(guard_t *g, const uint8_t *ip, size_t len);

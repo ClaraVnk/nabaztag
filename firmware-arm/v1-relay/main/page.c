@@ -98,8 +98,9 @@ void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v)
 
     out(ctx, fr ? "<!doctype html><html lang=fr><head>" : "<!doctype html><html lang=en><head>");
     out(ctx, HEAD);
-    out(ctx, T("<title>Relais Nabaztag</title></head><body><h1>Nabaztag</h1><p>Relais Wi-Fi du Nabaztag v1 ",
-               "<title>Nabaztag relay</title></head><body><h1>Nabaztag</h1><p>Wi-Fi relay of the Nabaztag v1 "));
+    out(ctx, T("<title>Relais Nabaztag</title></head><body><h1>Nabaztag</h1><p>Relais Wi-Fi du Nabaztag",
+               "<title>Nabaztag relay</title></head><body><h1>Nabaztag</h1><p>Wi-Fi relay of the Nabaztag"));
+    out(ctx, v->cell_wpa2 ? ":tag (v2) " : " v1 ");
     out(ctx, "<small style=opacity:.7>");
     esc(out, ctx, v->cell);
     out(ctx, "</small></p>");
@@ -118,6 +119,10 @@ void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v)
     if (v->house_up)
         out(ctx, v->addrs ? T(" · <span class=ok>trouvé</span>", " · <span class=ok>found</span>")
                           : T(" · <span class=e>pas trouvé</span>", " · <span class=e>not found</span>"));
+    out(ctx, T("</dd><dt>Réseau du lapin</dt><dd>", "</dd><dt>Rabbit's network</dt><dd>"));
+    esc(out, ctx, v->cell);
+    out(ctx, v->cell_wpa2 ? T(" · WPA2, pour un Nabaztag:tag (v2)", " · WPA2, for a Nabaztag:tag (v2)")
+                          : T(" · ouvert, pour un Nabaztag v1", " · open, for a Nabaztag v1"));
     out(ctx, T("</dd><dt>Lapin</dt><dd>", "</dd><dt>Rabbit</dt><dd>"));
     if (!v->bound) {
         out(ctx, T("pas encore venu", "not come yet"));
@@ -145,7 +150,53 @@ void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v)
     snprintf(b, sizeof b, "\"></label><label><small>%s</small><input name=tx type=number min=2 max=20 value=%d></label>"
              "</fieldset></details>", T("Puissance d'émission, 2 à 20 dBm", "Transmit power, 2 to 20 dBm"), v->tx_dbm);
     out(ctx, b);
+    /* The option (2026-12-23): a WPA2 cell for a Nabaztag:tag (v2) that the
+     * house's mesh drops. Said where it is chosen: a v1 cannot join it. */
+    out(ctx, v->cell_wpa2 ? "<details open>" : "<details>");
+    out(ctx, T("<summary>Option : un Nabaztag:tag (v2) derrière le relais</summary>"
+               "<fieldset><legend>Réseau du lapin</legend>"
+               "<p>D'origine, le réseau du relais est ouvert : c'est tout ce qu'un Nabaztag v1 sait rejoindre. "
+               "En WPA2, il sert à un <b>Nabaztag:tag (v2)</b> que le Wi-Fi de la maison décroche (mesh). "
+               "<b>Un v1 ne peut pas rejoindre un réseau WPA2.</b> Changer ce réglage fait oublier le lapin lié.</p>"
+               "<label><small>Sécurité du réseau du lapin</small><select name=cell>",
+               "<summary>Option: a Nabaztag:tag (v2) behind the relay</summary>"
+               "<fieldset><legend>Rabbit's network</legend>"
+               "<p>As shipped, the relay's network is open: all a Nabaztag v1 can join. "
+               "On WPA2 it serves a <b>Nabaztag:tag (v2)</b> that the house's Wi-Fi drops (mesh). "
+               "<b>A v1 cannot join a WPA2 network.</b> Changing this forgets the rabbit bound.</p>"
+               "<label><small>Security of the rabbit's network</small><select name=cell>"));
+    out(ctx, v->cell_wpa2 ? "<option value=open>" : "<option value=open selected>");
+    out(ctx, T("Ouvert, pour un Nabaztag v1 (d'origine)", "Open, for a Nabaztag v1 (as shipped)"));
+    out(ctx, v->cell_wpa2 ? "<option value=wpa2 selected>" : "<option value=wpa2>");
+    out(ctx, T("WPA2, pour un Nabaztag:tag (v2) seulement</select></label>"
+               "<label><small>Clé WPA2, 8 à 63 caractères sans espace (vide : inchangée)</small>",
+               "WPA2, for a Nabaztag:tag (v2) only</select></label>"
+               "<label><small>WPA2 key, 8 to 63 characters, no space (empty: unchanged)</small>"));
+    out(ctx, "<div class=x><input id=k name=cellkey type=password maxlength=63 autocomplete=off>"
+             "<button type=button onclick=\"var e=document.getElementById('k');e.type=e.type=='text'?'password':'text'\">");
+    out(ctx, T("voir</button></div></label></fieldset></details>", "show</button></div></label></fieldset></details>"));
     out(ctx, T("<button class=cta>Enregistrer</button></form>", "<button class=cta>Save</button></form>"));
+
+    if (v->cell_wpa2) {
+        /* A v2 is set up on its own page, from a phone: the relay has
+         * nothing to write in it, and its v1 set-up would find no v1. */
+        out(ctx, T("<fieldset><legend>Le lapin</legend><p>Un Nabaztag:tag se règle sur sa propre page :</p><ol>"
+                   "<li>Mettez le lapin en mode réglage (ventre bleu) et ouvrez sa page depuis un téléphone.</li>"
+                   "<li>Réseau : <b>",
+                   "<fieldset><legend>The rabbit</legend><p>A Nabaztag:tag is set up on its own page:</p><ol>"
+                   "<li>Put the rabbit in setup mode (blue belly) and open its page from a phone.</li>"
+                   "<li>Network: <b>"));
+        esc(out, ctx, v->cell);
+        out(ctx, T("</b>, chiffrement WPA2, la clé choisie ci-dessus, DHCP.</li>"
+                   "<li>Enregistrez : le lapin redémarre et rejoint le relais. Le premier venu est lié.</li></ol>"
+                   "<p style=color:var(--mut);font-size:12px>Le relais laisse passer vers le serveur ce dont un v2 a besoin "
+                   "(pages, session), rien d'autre de la maison.</p></fieldset>",
+                   "</b>, WPA2 encryption, the key chosen above, DHCP.</li>"
+                   "<li>Save: the rabbit restarts and joins the relay. The first to come is bound.</li></ol>"
+                   "<p style=color:var(--mut);font-size:12px>The relay lets through to the server what a v2 needs "
+                   "(pages, session), nothing else of the house.</p></fieldset>"));
+        goto foot;
+    }
 
     /* the rabbit */
     out(ctx, T("<fieldset><legend>Le lapin</legend><p>Le relais règle le lapin lui-même :</p><ol>"
@@ -175,6 +226,7 @@ void page_main(page_out_t out, void *ctx, bool fr, const page_view_t *v)
              "document.getElementById('log').textContent=t.slice(j+1);"
              "g.disabled=w=='run';g.style.opacity=w=='run'?.5:1}).catch(function(){})}"
              "setInterval(u,2000)</script>");
+foot:
     out(ctx, T("<footer>relais ", "<footer>relay "));
     esc(out, ctx, v->version);
     out(ctx, T(" · par <a href=\"https://cyberloutre.fr\">Loutre</a></footer></body></html>",
@@ -195,7 +247,7 @@ void page_note(page_out_t out, void *ctx, bool fr, int what)
 {
     static const char *const tag[][2] = {
         { "enregistré", "saved" }, { "connexion", "joining" }, { "redémarrage", "restarting" },
-        { "réglage", "setting up" }, { "réglage", "setting up" },
+        { "réglage", "setting up" }, { "réglage", "setting up" }, { "clé refusée", "key refused" },
     };
     static const char *const say[][2] = {
         { "Les réglages sont enregistrés.", "The settings are saved." },
@@ -207,10 +259,12 @@ void page_note(page_out_t out, void *ctx, bool fr, int what)
         { "Le relais cherche le lapin. Ce réseau peut se couper un instant : revenez sur la page pour suivre.",
           "The relay is looking for the rabbit. This network may drop for a moment: come back to the page to follow." },
         { "Un réglage est déjà en cours.", "A set-up is already running." },
+        { "La clé WPA2 du réseau du lapin doit faire 8 à 63 caractères, sans espace ni accent. Rien n'a été changé.",
+          "The WPA2 key of the rabbit's network must be 8 to 63 characters, no space, no accent. Nothing was changed." },
     };
     out(ctx, fr ? "<!doctype html><html lang=fr><head>" : "<!doctype html><html lang=en><head>");
     out(ctx, HEAD);
-    out(ctx, what >= PAGE_RABBIT_STARTED ? "<meta http-equiv=refresh content=\"3;url=/\">" : "");
+    out(ctx, what == PAGE_RABBIT_STARTED || what == PAGE_RABBIT_BUSY ? "<meta http-equiv=refresh content=\"3;url=/\">" : "");
     out(ctx, T("<title>Relais Nabaztag</title></head><body class=c><h1>Nabaztag</h1><div class=card><span class=tag>",
                "<title>Nabaztag relay</title></head><body class=c><h1>Nabaztag</h1><div class=card><span class=tag>"));
     out(ctx, tag[what][fr ? 0 : 1]);

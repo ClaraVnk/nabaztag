@@ -28,12 +28,18 @@ static void improv_rpc(const uint8_t *d, uint8_t n){
 static time_t t0; static int join_at;
 static void line(char*l){
   long up=(long)(time(NULL)-t0);
-  if(!strncmp(l,"status",6)){dprintf(fd,"relay 0.2.0: cell terrier-beef, house %s (%s), Terrier terrier.example.com (%d address), "
+  if(!strncmp(l,"status",6)){dprintf(fd,"relay 0.3.0: cell terrier-beef (open, v1), house %s (%s), Terrier terrier.example.com (%d address), "
     "rabbit none, 8 dBm, 0 packets refused, 0 joins refused, up %ld s, pass-len %zu\n",s_ssid[0]?s_ssid:"-",up>=join_at?"up":"down",up>=join_at,up,strlen(s_pass));}
   else if(!strncmp(l,"rabbit",6)){dprintf(fd,"rabbit set-up: started (its head held at power-on, belly blinking blue)\n"
     "rabbit: +0 ms  start: looking for a rabbit in setup mode (belly blinking blue), 120 s\nI (123) wifi: noise\n"
     "rabbit: +1620 ms  find: cell nabaztagEF on channel 11, rabbit ..beef, -41 dBm, after 1 round\nrabbit set-up: done\n");}
-  else if(l[0]) dprintf(fd,"wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status\n");}
+  else if(!strncmp(l,"cell ",5)){char a[65]={0},b[65]={0}; size_t n=0;
+    if(sscanf(l,"cell %7s %64s",a,b)>=1&&!strcmp(a,"open")) dprintf(fd,"rabbit's cell open (a Nabaztag v1's): the rabbit bound is forgotten\n");
+    else if(!strcmp(a,"wpa2")){ for(;b[n]&&b[n]>=0x21&&b[n]<=0x7e;n++); /* guard_key_ok */
+      if(b[n]||n<8||n>63) dprintf(fd,"cell wpa2 KEY: the key is 8 to 63 characters, no space; nothing changed\n");
+      else dprintf(fd,"rabbit's cell on WPA2 (a Nabaztag:tag's only, a v1 cannot join it): the rabbit bound is forgotten\n");}}
+  else if(l[0]) dprintf(fd,"wifi SSID [PASSWORD] | host NAME | tx DBM (2-20) | rabbit [stop] | forget | status | "
+    "cell open | cell wpa2 KEY (a v2 only)\n");}
 int main(int argc,char**argv){
   t0=time(NULL); join_at=argc>1?atoi(argv[1]):0;
   fd=posix_openpt(O_RDWR|O_NOCTTY); grantpt(fd); unlockpt(fd);

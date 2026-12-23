@@ -1,0 +1,16 @@
+# The relay's WPA2 cell (relay-wpa2.txt), and the rabbit put out of it and
+# back: the relay restarts (its house network moved, a new key, a power
+# cut), which a soft-AP says with nothing at all, or with a deauthenticate.
+# hostapd's authenticator starts a second four-way handshake from nothing,
+# with a new ANonce; the rabbit must take the new pairwise key and the
+# group key again.
+ap 02:00:5e:10:00:01 terrier-ab12 11 wpa2-ccmp -40 esp-softap hostapd
+psk carotte-secrete
+tick 50
+stop 40000
+
+at 10000 expect RUN
+at 10000 expect-ptk-installs 1
+at 12000 deauth 02:00:5e:10:00:01 reason 3
+at 30000 expect RUN
+at 30000 expect-ptk-installs 2
