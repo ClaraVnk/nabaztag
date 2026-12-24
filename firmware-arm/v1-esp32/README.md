@@ -103,7 +103,7 @@ The picture is generated: `./mkwiring.py -o wiring.svg` (`--lang fr -o wiring.fr
    4  TX  (the PIC's RC6/TX1)          GPIO7  (its RX)
 ```
 
-**Seen from the front, J3 reads 4, 3, 2, 1**: the numbering is reversed
+**Seen from the front, J3 stands upright, 4 at the top, 1 at the bottom**: the numbering is reversed
 (Lazare, 2026-12-22). Check with a meter: pin 2 has continuity to the
 adapter's negative, and pin 1 reads 3.3 V against it, rabbit on.
 
@@ -154,7 +154,7 @@ in `docs/RUNBOOK.md`.
   Terrier, nobody's, waiting for colours (2026-12-22). A bridge built from
   `main` now tells the Terrier, which drops that first rabbit if nobody
   owns it.
-- **J3 is numbered backwards seen from the front.** Swapping 3V3 and GND
+- **J3 is numbered backwards seen from the front (4 at the top).** Swapping 3V3 and GND
   is the mistake that costs a board: measure first.
 - **No capacitor needed on Lazare.** It runs its bridge on J3 without one
   (2026-12-22). If the rail sagged, the bridge would restart on a

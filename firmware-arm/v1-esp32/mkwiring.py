@@ -7,8 +7,9 @@ bridge, an ESP32-C3 SuperMini, laid out as they are seen on the bench.
 
 The first picture was four straight lines between two lists (2026-12-22).
 Clara asked for one like the JTAG station's (2026-12-24): the headers where
-they are, J3 read from the front (4, 3, 2, 1: the numbering is reversed,
-Lazare 2026-12-22), the board's header as its silkscreen prints it. The
+they are, J3 upright read from the front (4 at the top down to 1: the
+numbering is reversed, Lazare 2026-12-22; drawn flat at first, Clara put
+it upright the same day), the board's header as its silkscreen prints it. The
 ESP32-C3's pins are those of main/bridge.h (GPIO6 its TX, GPIO7 its RX).
 
 Colours are explicit and the background is opaque, as in ../jtag/mkwiring.py.
@@ -49,7 +50,7 @@ TEXT = {
         "tx": "its TX", "rx": "its RX",
         "bite": "before plugging in",
         "notes": [
-            "J3 is numbered backwards seen from the front: 4, 3, 2, 1, left to right.",
+            "J3 is numbered backwards seen from the front: 4 at the top, 1 at the bottom.",
             "Check with a meter: pin 2 has continuity to the adapter's negative; pin 1 reads 3.3 V, rabbit on.",
             "The Wi-Fi card out of its slot: it draws on the same 3.3 V.",
             "Never the board's USB and the rabbit's supply together: pull the 3V3 wire to use USB.",
@@ -70,7 +71,7 @@ TEXT = {
         "tx": "son TX", "rx": "son RX",
         "bite": "avant de brancher",
         "notes": [
-            "Vu de face, J3 est numéroté à l'envers : 4, 3, 2, 1, de gauche à droite.",
+            "Vu de face, J3 est numéroté à l'envers : 4 en haut, 1 en bas.",
             "Vérifie au multimètre : la broche 2 est reliée au moins de l'adaptateur ; la 1 donne 3,3 V, lapin allumé.",
             "La carte Wi-Fi sortie de son logement : elle tire sur le même 3,3 V.",
             "Jamais l'USB de la carte et l'alimentation du lapin ensemble : retire le fil 3V3 pour l'USB.",
@@ -81,8 +82,8 @@ TEXT = {
 }
 
 BG, INK, MUTED, PCB, LINE = "#fdfdfb", "#161616", "#6b6b6b", "#eef1ec", "#cfcfcf"
-W, H = 1040, 720
-JX, JY, JP = 110, 190, 44          # J3: first pin (pin 4) x, y, pitch
+W, H = 1040, 700
+JX, JY, JP = 250, 170, 30          # J3, upright: pin 4's centre x, y, pitch down to pin 1
 BX, BY, BP = 700, 150, 30          # the board: its outline x, y, pin pitch
 BW = 190                           # the board's width
 
@@ -103,27 +104,24 @@ def main() -> int:
         f'font-weight="600">{t["title"]}</text>')
     add(f'<text x="{W // 2}" y="58" text-anchor="middle" fill="{MUTED}">{t["sub"]}</text>')
 
-    # ---- the rabbit's board: J3, a row of four, and J2 under it
-    add(f'<rect x="{JX - 60}" y="{JY - 100}" width="380" height="220" rx="14" fill="{PCB}" stroke="{LINE}"/>')
-    add(f'<text x="{JX - 44}" y="{JY - 72}" fill="{INK}" font-weight="600">{t["rabbit"]}</text>')
-    add(f'<text x="{JX - 44}" y="{JY - 56}" fill="{MUTED}" font-size="11">{t["rabbit2"]}</text>')
-    add(f'<rect x="{JX - 14}" y="{JY - 14}" width="{3 * JP + 28}" height="28" rx="4" fill="#2b2b2b"/>')
+    # ---- the rabbit's board: J3 upright, 4 at the top, and J2 under it
+    add(f'<rect x="50" y="{JY - 84}" width="320" height="{4 * JP + 170}" rx="14" fill="{PCB}" stroke="{LINE}"/>')
+    add(f'<text x="66" y="{JY - 58}" fill="{INK}" font-weight="600">{t["rabbit"]}</text>')
+    add(f'<text x="66" y="{JY - 42}" fill="{MUTED}" font-size="11">{t["rabbit2"]}</text>')
+    add(f'<rect x="{JX - 14}" y="{JY - 14}" width="28" height="{3 * JP + 28}" rx="4" fill="#2b2b2b"/>')
     j3 = {}
     for i, pin in enumerate((4, 3, 2, 1)):
-        x = JX + i * JP
+        y = JY + i * JP
         _, name, _, col = WIRES[pin - 1]
-        add(f'<rect x="{x - 8}" y="{JY - 8}" width="16" height="16" rx="3" fill="{col}" stroke="#ffffff"/>')
-        add(f'<text x="{x}" y="{JY - 36}" text-anchor="middle" fill="{MUTED}" font-size="11">{pin}</text>')
-        j3[pin] = (x, JY + 8)
+        add(f'<rect x="{JX - 8}" y="{y - 8}" width="16" height="16" rx="3" fill="{col}" stroke="#ffffff"/>')
+        add(f'<text x="{JX - 70}" y="{y + 4}" text-anchor="end" fill="{MUTED}">{pin}</text>')
+        add(f'<text x="{JX - 22}" y="{y + 4}" text-anchor="end" fill="{col}" font-weight="600">{name}</text>')
+        j3[pin] = (JX + 8, y)
     # J2, drawn plain: its pins are the PICkit's, nothing of ours goes there
-    add(f'<rect x="{JX - 14}" y="{JY + 70}" width="{3 * JP + 28}" height="28" rx="4" fill="#ffffff" '
+    jy2 = JY + 3 * JP + 34
+    add(f'<rect x="{JX - 14}" y="{jy2}" width="28" height="44" rx="4" fill="#ffffff" '
         f'stroke="#9a9a9a" stroke-dasharray="4 3"/>')
-    add(f'<text x="{JX + 3 * JP + 24}" y="{JY + 89}" fill="{MUTED}" font-size="11">{t["j2"]}</text>')
-    for i, pin in enumerate((4, 3, 2, 1)):
-        x = JX + i * JP
-        _, name, _, col = WIRES[pin - 1]
-        add(f'<text x="{x}" y="{JY - 18}" text-anchor="middle" fill="{col}" font-weight="600" '
-            f'font-size="11">{name}</text>')
+    add(f'<text x="{JX - 22}" y="{jy2 + 26}" text-anchor="end" fill="{MUTED}" font-size="11">{t["j2"]}</text>')
 
     # ---- the board, its USB-C at the top
     rows = len(LEFT)
@@ -133,8 +131,8 @@ def main() -> int:
     add(f'<text x="{BX + BW // 2}" y="{BY + 4}" text-anchor="middle" fill="#3a3a3a" font-size="10">USB-C</text>')
     add(f'<rect x="{BX + BW // 2 - 26}" y="{BY + 110}" width="52" height="52" rx="4" fill="#2f2f2f"/>')
     add(f'<text x="{BX + BW // 2}" y="{BY + 140}" text-anchor="middle" fill="#bdbdbd" font-size="10">C3</text>')
-    add(f'<text x="{BX}" y="{BY - 46}" fill="{INK}" font-weight="600">{t["board"]}</text>')
-    add(f'<text x="{BX}" y="{BY - 30}" fill="{MUTED}" font-size="11">{t["board2"]}</text>')
+    add(f'<text x="{BX}" y="{BY + bh + 26}" fill="{INK}" font-weight="600">{t["board"]}</text>')
+    add(f'<text x="{BX}" y="{BY + bh + 42}" fill="{MUTED}" font-size="11">{t["board2"]}</text>')
     used = {w[2]: w[3] for w in WIRES}
     board = {}
     for side, names in ((0, LEFT), (1, RIGHT)):
@@ -149,24 +147,22 @@ def main() -> int:
                 f'{"font-weight=\"600\"" if col else ""}>{name}</text>')
             board[name] = (x, y, side)
 
-    # ---- the wires: down from J3, then to the left row straight in, to the
-    # right row round the board's bottom and up its right side, so none
-    # crosses the board
+    # ---- the wires. GND and 3V3 straight across to the left row. TX and RX
+    # over the board's top and down its right side: TX, the higher on J3,
+    # turns up first and stays outside, so no two wires cross.
     for pin, name, to, col in WIRES:
         x1, y1 = j3[pin]
         x2, y2, side = board[to]
         if side == 0:
-            # out of J3 downwards, turned right above J2, then up to the board
-            turn = JY + (28 if pin == 1 else 44)
-            d = (f"M {x1} {y1} L {x1} {turn - 12} Q {x1} {turn}, {x1 + 12} {turn} "
-                 f"L {x1 + 120} {turn} C {x1 + 260} {turn}, {x2 - 200} {y2}, {x2 - 8} {y2}")
+            d = f"M {x1} {y1} C {x1 + 200} {y1}, {x2 - 200} {y2}, {x2 - 8} {y2}"
         else:
-            # straight down past J2 and the legend, under the board, up its right side
-            low = BY + bh + 24 + (pin - 3) * 16
-            right = BX + BW + 26 + (pin - 3) * 16
-            d = (f"M {x1} {y1} L {x1} {low - 20} Q {x1} {low}, {x1 + 20} {low} "
-                 f"L {right - 20} {low} Q {right} {low}, {right} {low - 20} L {right} {y2 + 14} "
-                 f"Q {right} {y2}, {x2 + 8} {y2}")
+            k = pin - 3                                # TX 1 (outside), RX 0
+            up = BX - 90 - 30 * k
+            top = BY - 26 - 16 * k
+            right = BX + BW + 26 + 16 * k
+            d = (f"M {x1} {y1} L {up - 16} {y1} Q {up} {y1}, {up} {y1 - 16} L {up} {top + 16} "
+                 f"Q {up} {top}, {up + 16} {top} L {right - 16} {top} Q {right} {top}, {right} {top + 16} "
+                 f"L {right} {y2 - 16} Q {right} {y2}, {right - 16} {y2} L {x2 + 8} {y2}")
         add(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="3" stroke-linecap="round" '
             f'stroke-linejoin="round" opacity="0.92"/>')
     for name, (x, y, side) in board.items():          # the used pins on top of their wires
@@ -174,7 +170,7 @@ def main() -> int:
             add(f'<circle cx="{x}" cy="{y}" r="7" fill="{used[name]}" stroke="#ffffff"/>')
 
     # ---- the legend, the thing people copy
-    ly, lx = JY + 170, JX + 110
+    ly, lx = JY + 4 * JP + 130, 50
     add(f'<text x="{lx}" y="{ly}" fill="{INK}" font-weight="600">{t["legend"]}</text>')
     for i, (pin, name, to, col) in enumerate(WIRES):
         y = ly + 24 + i * 22
@@ -187,9 +183,9 @@ def main() -> int:
 
     # ---- what bites, on the picture itself
     ny = H - 24 - 19 * len(t["notes"])
-    add(f'<text x="{JX - 60}" y="{ny - 12}" fill="{INK}" font-weight="600">{t["bite"]}</text>')
+    add(f'<text x="50" y="{ny - 12}" fill="{INK}" font-weight="600">{t["bite"]}</text>')
     for i, n in enumerate(t["notes"]):
-        add(f'<text x="{JX - 60}" y="{ny + 10 + i * 19}" fill="{MUTED}" font-size="12">• {n}</text>')
+        add(f'<text x="50" y="{ny + 10 + i * 19}" fill="{MUTED}" font-size="12">• {n}</text>')
 
     add("</svg>")
     args.output.write_text("\n".join(s) + "\n", encoding="utf-8")
