@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 640" width="1040" height="640" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
-<rect width="1040" height="640" fill="#fdfdfb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 665" width="1040" height="665" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
+<rect width="1040" height="665" fill="#fdfdfb"/>
 <text x="520" y="36" text-anchor="middle" fill="#161616" font-size="18" font-weight="600">Nabaztag v1 : J2 → PICkit 3 (ICSP)</text>
 <text x="520" y="58" text-anchor="middle" fill="#6b6b6b">cinq fils tout droit ; le lapin sur son adaptateur, le PICkit ne l'alimente pas</text>
 <rect x="50" y="90" width="320" height="310" rx="14" fill="#eef1ec" stroke="#cfcfcf"/>
@@ -67,12 +67,13 @@
 <text x="420" y="440" fill="#161616" font-weight="600">avant de brancher</text>
 <text x="420" y="462" fill="#6b6b6b" font-size="11.5">• Avec une nappe de six fils : le fil noir, broche 6 du PICkit, reste libre</text>
 <text x="420" y="479" fill="#6b6b6b" font-size="11.5">  entre J3 et J2.</text>
-<text x="420" y="499" fill="#6b6b6b" font-size="11.5">• La broche du haut de J2, la plus proche de J3, prend donc le fil blanc (5,</text>
-<text x="420" y="516" fill="#6b6b6b" font-size="11.5">  PGC) ; le vert (MCLR) en bas.</text>
-<text x="420" y="536" fill="#6b6b6b" font-size="11.5">• Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de</text>
-<text x="420" y="553" fill="#6b6b6b" font-size="11.5">  l'adaptateur.</text>
-<text x="420" y="573" fill="#6b6b6b" font-size="11.5">• MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit</text>
-<text x="420" y="590" fill="#6b6b6b" font-size="11.5">  from tool » coupé.</text>
-<text x="420" y="610" fill="#6b6b6b" font-size="11.5">• firmware-arm/v1-icsp/reborn.sh garde une copie de ce que le lapin faisait</text>
-<text x="420" y="627" fill="#6b6b6b" font-size="11.5">  tourner avant d'écrire.</text>
+<text x="420" y="499" fill="#6b6b6b" font-size="11.5">• Le PICkit se retrouve donc face contre le bureau : c'est normal.</text>
+<text x="420" y="519" fill="#6b6b6b" font-size="11.5">• La broche du haut de J2, la plus proche de J3, prend donc le fil blanc (5,</text>
+<text x="420" y="536" fill="#6b6b6b" font-size="11.5">  PGC) ; le vert (MCLR) en bas.</text>
+<text x="420" y="556" fill="#6b6b6b" font-size="11.5">• Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de</text>
+<text x="420" y="573" fill="#6b6b6b" font-size="11.5">  l'adaptateur.</text>
+<text x="420" y="593" fill="#6b6b6b" font-size="11.5">• MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit</text>
+<text x="420" y="610" fill="#6b6b6b" font-size="11.5">  from tool » coupé.</text>
+<text x="420" y="630" fill="#6b6b6b" font-size="11.5">• firmware-arm/v1-icsp/reborn.sh garde une copie de ce que le lapin faisait</text>
+<text x="420" y="647" fill="#6b6b6b" font-size="11.5">  tourner avant d'écrire.</text>
 </svg>
