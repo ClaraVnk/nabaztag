@@ -1242,6 +1242,31 @@ tools/xmpp-tls-proof.sh --terrier <terrier image with /reload> --bytecode <runti
 # bytecode" and a new session in /tmp/rl/terrier.log; control: neither
 ```
 
+### The bytecode optimiser (`mtl_opt`, 2026-12-24)
+
+`firmware-arm/tools/mtl_opt.py` makes a compiled bytecode smaller without
+changing what it does: a jump to a `ret` becomes the `ret`, a push made only
+to be dropped goes, code no path reaches goes; no function or global is
+ever renumbered. The apply-mods step `mtl_opt` runs it on the bootloader
+after `mtl_compiler` (obj/dumpbc.c), so it frees flash: Naboot 1.2.1.6's
+bootloader 24 677 -> 24 001 bytes. It is in no mode yet: a mode takes it
+after that mode's emulator proofs and Nabazprout.
+
+```sh
+python3 -I firmware-arm/tools/mtl_opt.py in.bin -o out.bin --stats
+python3 -I firmware-arm/tools/test_mtl_opt.py         # also in tools/run-tests.sh
+# every whole-rabbit scenario: as built, as built again (the emulator's own
+# noise), optimised; the verdicts must be the same
+flock -o ~/heavy.lock firmware-arm/emulator/tools/mtl-opt-proof.sh \
+    --elf <bin/naboot-1.2.1.6/Nab.elf> --mode naboot-1.2.1.6
+```
+
+2026-12-24, 1.2.1.6: 60 PASS / 12 FAIL in all three runs, the same final
+state for every scenario; transcripts with the same events 51/72 between the
+two controls and 45/72 with the optimiser. The six that only the optimiser
+moves were read: the heap starts 169 words earlier (676 bytes / 4), so the
+GC runs at other moments; the same events, GC count and final state.
+
 ## 6. The JTAG station
 
 Details: [`firmware-arm/jtag/README.md`](../firmware-arm/jtag/README.md) and

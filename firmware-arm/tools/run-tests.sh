@@ -16,6 +16,8 @@
 #                                   mtl_pyc must refuse it with the twin's
 #                                   NAME.err lines, and write nothing
 #   5. bootcode.hybrid            — bin -> masm -> bin round-trip
+#   7. test_mtl_opt.py            — mtl_opt.py's steps one by one, and the
+#                                   fixtures and bootcode.hybrid through it
 #   6. the real bootcode and the bootloader, when their sources are at hand:
 #        BOOTCODE_MTL=path/to/bootcode.mtl  [BOOTCODE_REF=path/to/reference.bin]
 #        BOOT_MTL=path/to/boot.0.0.0.13.mtl [BOOT_REF=path/to/boot.bin]
@@ -239,6 +241,12 @@ check_big() {
 }
 check_big BOOTCODE "${BOOTCODE_MTL:-}" "$HERE/fixtures/oracle/bootcode.types" "${BOOTCODE_REF:-}"
 check_big BOOT "${BOOT_MTL:-}" "$HERE/fixtures/oracle/boot.0.0.0.13.types" "${BOOT_REF:-}"
+
+if "$PY" -I "$HERE/test_mtl_opt.py" > "$TMP/opt.log" 2>&1; then
+    ok "mtl_opt" "$(grep -o 'Ran [0-9]* tests' "$TMP/opt.log")"
+else
+    bad "mtl_opt" "$(grep -m1 -E 'FAIL|Error' "$TMP/opt.log")"
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then

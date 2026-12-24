@@ -6910,6 +6910,41 @@ def patch_cold_state(root: Path) -> None:
           + (f" ({skipped} already there)" if skipped else ""))
 
 
+def patch_mtl_opt(root: Path) -> None:
+    """Run tools/mtl_opt.py on the bootloader bytecode before it is linked.
+
+    `make mtl_boot` has mtl_compiler write obj/dumpbc.c (src/bc.c links to
+    it); this adds one line after the compiler, mtl_opt.py --dumpbc, which
+    rewrites that array smaller and doing the same: jumps to a `ret` become
+    the `ret`, pushes made only to be dropped go, code no path reaches goes,
+    never a function or a global renumbered (mtl_opt.py's docstring).
+    Measured on Naboot 1.2.1.6's bootloader, 2026-12-24: 24 677 -> 24 001
+    bytes, 676 of flash; every whole-rabbit scenario the same verdict and
+    final state before and after (emulator/tools/mtl-opt-proof.sh).
+
+    Clara, 2026-12-24: « update du langage métal pour l'améliorer et le
+    durcir ». A step and not a default, like every layout change here: it
+    ships in a mode only after that mode's emulator proofs and Nabazprout.
+    The tool is next to this file (/build/tools in the build image).
+    """
+    p = root / "Makefile"
+    s = p.read_text()
+    if "mtl_opt.py" in s:
+        print(f"[skip] {p}: mtl_opt already runs after mtl_compiler")
+        return
+    tool = Path(__file__).resolve().parent / "tools" / "mtl_opt.py"
+    if not tool.is_file():
+        sys.exit(f"FAIL mtl_opt: {tool} is not there (the build image copies tools/mtl_opt.py "
+                 "and tools/mtl_dis.py next to apply-mods.py)")
+    old = "\t../mtl/mtl_linux/mtl_compiler ../mtl/boot/$(MTL_BOOT).mtl ../bin/$(MTL_BOOT).bin\n"
+    if s.count(old) != 1:
+        sys.exit(f"FAIL mtl_opt: the mtl_compiler line of mtl_boot matched {s.count(old)} times in {p}")
+    new = ("\t../mtl/mtl_linux/mtl_compiler ../mtl/boot/$(MTL_BOOT).mtl ../bin/$(MTL_BOOT).bin && \\\n"
+           f"\tpython3 -I {tool} --dumpbc --stats dumpbc.c -o dumpbc.c\n")
+    p.write_text(s.replace(old, new))
+    print(f"[ok]   {p}: mtl_opt.py after mtl_compiler (obj/dumpbc.c)")
+
+
 def patch_gc_sections(root: Path) -> None:
     """Enable --gc-sections in the linker so dead code (the ~6 KB of
     newlib printf glue made unreachable by patch_makefile's DEBUG_*
@@ -12686,6 +12721,7 @@ def main() -> int:
         "vm_bounds": patch_vm_bounds,
         "linker_keep": patch_linker_keep,
         "gc_sections": patch_gc_sections,
+        "mtl_opt": patch_mtl_opt,
         "audio_fifo_data": patch_audio_fifo_data,
         "audio_halfduplex": patch_audio_halfduplex,
         "bounded_waits": patch_bounded_waits,
