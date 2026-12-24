@@ -19,7 +19,7 @@ Beta. Lazare, Clara's v1 (a 1.4b board, PIC18LF6525), has run it since
 - its ears moved at the Terrier's word, sounds played, the Advent door
   opened with its tune and its line.
 
-Firmware 31 (2026-12-24, written to Lazare by `v1-icsp/reborn.sh`, its
+Firmware 31 (2026-12-24, written to Lazare by PICkit, the steps of `../v1-icsp/reborn.sh`, its
 bridge on 0.4.0): a sound plays while it arrives, where it used to wait
 for the whole file; the Advent's lights and choreographies play under
 their sound; its ears find their home at each start. Everything here is proven in
@@ -171,7 +171,7 @@ in `docs/RUNBOOK.md`.
   3V3 wire before plugging USB into the board inside the rabbit.
 - **Wires 3 and 4 cross names**: the rabbit's RX goes to the board's TX.
 - **`make` alone builds the test key in.** Fine for the emulator, not for
-  a rabbit: `v1-icsp/reborn.sh` (step 1) makes the rabbit's own key.
+  a rabbit: `../v1-icsp/reborn.sh` (step 1) makes the rabbit's own key.
 - **The set-up network's list was empty on Lazare** (2026-12-22): fixed,
   the bridge now scans while its access point is open. A typed network
   name works either way.
