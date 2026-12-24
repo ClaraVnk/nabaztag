@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 700" width="1040" height="700" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
-<rect width="1040" height="700" fill="#fdfdfb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 730" width="1040" height="730" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
+<rect width="1040" height="730" fill="#fdfdfb"/>
 <text x="520" y="36" text-anchor="middle" fill="#161616" font-size="18" font-weight="600">Nabaztag v1 Reborn: J3 → ESP32-C3 SuperMini</text>
 <text x="520" y="58" text-anchor="middle" fill="#6b6b6b">four Dupont wires; the rabbit powers the board; J2 stays the PICkit's</text>
-<rect x="50" y="86" width="320" height="290" rx="14" fill="#eef1ec" stroke="#cfcfcf"/>
+<rect x="50" y="86" width="320" height="320" rx="14" fill="#eef1ec" stroke="#cfcfcf"/>
 <text x="66" y="112" fill="#161616" font-weight="600">rabbit, J3 (seen from the front)</text>
 <text x="66" y="128" fill="#6b6b6b" font-size="11">above J2, near the Wi-Fi card's slot</text>
 <rect x="236" y="156" width="28" height="118" rx="4" fill="#2b2b2b"/>
@@ -18,8 +18,13 @@
 <rect x="242" y="252" width="16" height="16" rx="3" fill="#c2410c" stroke="#ffffff"/>
 <text x="180" y="264" text-anchor="end" fill="#6b6b6b">1</text>
 <text x="228" y="264" text-anchor="end" fill="#c2410c" font-weight="600">3V3</text>
-<rect x="236" y="294" width="28" height="44" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="4 3"/>
-<text x="228" y="320" text-anchor="end" fill="#6b6b6b" font-size="11">J2 · PICkit (stays free)</text>
+<rect x="236" y="290" width="28" height="96" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="4 3"/>
+<rect x="244" y="296" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="314" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="332" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="350" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="368" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<text x="228" y="342" text-anchor="end" fill="#6b6b6b" font-size="11">J2 · PICkit (stays free)</text>
 <rect x="700" y="150" width="190" height="320" rx="12" fill="#1f3b2d" stroke="#14271e"/>
 <rect x="767" y="138" width="56" height="24" rx="8" fill="#b9bcc0" stroke="#8d9094"/>
 <text x="795" y="154" text-anchor="middle" fill="#3a3a3a" font-size="10">USB-C</text>
@@ -67,20 +72,20 @@
 <circle cx="718" cy="260" r="7" fill="#c2410c" stroke="#ffffff"/>
 <circle cx="872" cy="230" r="7" fill="#1d4ed8" stroke="#ffffff"/>
 <circle cx="872" cy="260" r="7" fill="#15803d" stroke="#ffffff"/>
-<text x="50" y="420" fill="#161616" font-weight="600">the four wires</text>
-<rect x="50" y="434" width="12" height="12" rx="2" fill="#c2410c"/>
-<text x="70" y="444" fill="#161616" font-size="12.5">J3 1 3V3<tspan fill="#6b6b6b">  →  </tspan>board 3V3<tspan fill="#6b6b6b"> </tspan></text>
-<rect x="50" y="456" width="12" height="12" rx="2" fill="#444444"/>
-<text x="70" y="466" fill="#161616" font-size="12.5">J3 2 GND<tspan fill="#6b6b6b">  →  </tspan>board GND<tspan fill="#6b6b6b"> </tspan></text>
-<rect x="50" y="478" width="12" height="12" rx="2" fill="#1d4ed8"/>
-<text x="70" y="488" fill="#161616" font-size="12.5">J3 3 RX<tspan fill="#6b6b6b">  →  </tspan>board GPIO6<tspan fill="#6b6b6b">  (its TX)</tspan></text>
-<rect x="50" y="500" width="12" height="12" rx="2" fill="#15803d"/>
-<text x="70" y="510" fill="#161616" font-size="12.5">J3 4 TX<tspan fill="#6b6b6b">  →  </tspan>board GPIO7<tspan fill="#6b6b6b">  (its RX)</tspan></text>
-<text x="50" y="550" fill="#161616" font-weight="600">before plugging in</text>
-<text x="50" y="572" fill="#6b6b6b" font-size="12">• J3 is numbered backwards seen from the front: 4 at the top, 1 at the bottom.</text>
-<text x="50" y="591" fill="#6b6b6b" font-size="12">• Check with a meter: pin 2 has continuity to the adapter's negative; pin 1 reads 3.3 V, rabbit on.</text>
-<text x="50" y="610" fill="#6b6b6b" font-size="12">• The Wi-Fi card out of its slot: it draws on the same 3.3 V.</text>
-<text x="50" y="629" fill="#6b6b6b" font-size="12">• Never the board's USB and the rabbit's supply together: pull the 3V3 wire to use USB.</text>
-<text x="50" y="648" fill="#6b6b6b" font-size="12">• Wires 3 and 4 cross names, not paths: the rabbit's RX is the board's TX.</text>
-<text x="50" y="667" fill="#6b6b6b" font-size="12">• Another ESP32-C3 board: the same names (3V3, GND, 6, 7), wherever its silkscreen puts them.</text>
+<text x="50" y="446" fill="#161616" font-weight="600">the four wires</text>
+<rect x="50" y="460" width="12" height="12" rx="2" fill="#c2410c"/>
+<text x="70" y="470" fill="#161616" font-size="12.5">J3 1 3V3<tspan fill="#6b6b6b">  →  </tspan>board 3V3<tspan fill="#6b6b6b"> </tspan></text>
+<rect x="50" y="482" width="12" height="12" rx="2" fill="#444444"/>
+<text x="70" y="492" fill="#161616" font-size="12.5">J3 2 GND<tspan fill="#6b6b6b">  →  </tspan>board GND<tspan fill="#6b6b6b"> </tspan></text>
+<rect x="50" y="504" width="12" height="12" rx="2" fill="#1d4ed8"/>
+<text x="70" y="514" fill="#161616" font-size="12.5">J3 3 RX<tspan fill="#6b6b6b">  →  </tspan>board GPIO6<tspan fill="#6b6b6b">  (its TX)</tspan></text>
+<rect x="50" y="526" width="12" height="12" rx="2" fill="#15803d"/>
+<text x="70" y="536" fill="#161616" font-size="12.5">J3 4 TX<tspan fill="#6b6b6b">  →  </tspan>board GPIO7<tspan fill="#6b6b6b">  (its RX)</tspan></text>
+<text x="50" y="580" fill="#161616" font-weight="600">before plugging in</text>
+<text x="50" y="602" fill="#6b6b6b" font-size="12">• J3 is numbered backwards seen from the front: 4 at the top, 1 at the bottom.</text>
+<text x="50" y="621" fill="#6b6b6b" font-size="12">• Check with a meter: pin 2 has continuity to the adapter's negative; pin 1 reads 3.3 V, rabbit on.</text>
+<text x="50" y="640" fill="#6b6b6b" font-size="12">• The Wi-Fi card out of its slot: it draws on the same 3.3 V.</text>
+<text x="50" y="659" fill="#6b6b6b" font-size="12">• Never the board's USB and the rabbit's supply together: pull the 3V3 wire to use USB.</text>
+<text x="50" y="678" fill="#6b6b6b" font-size="12">• Wires 3 and 4 cross names, not paths: the rabbit's RX is the board's TX.</text>
+<text x="50" y="697" fill="#6b6b6b" font-size="12">• Another ESP32-C3 board: the same names (3V3, GND, 6, 7), wherever its silkscreen puts them.</text>
 </svg>

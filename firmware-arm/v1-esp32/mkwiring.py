@@ -82,7 +82,7 @@ TEXT = {
 }
 
 BG, INK, MUTED, PCB, LINE = "#fdfdfb", "#161616", "#6b6b6b", "#eef1ec", "#cfcfcf"
-W, H = 1040, 700
+W, H = 1040, 730
 JX, JY, JP = 250, 170, 30          # J3, upright: pin 4's centre x, y, pitch down to pin 1
 BX, BY, BP = 700, 150, 30          # the board: its outline x, y, pin pitch
 BW = 190                           # the board's width
@@ -105,7 +105,7 @@ def main() -> int:
     add(f'<text x="{W // 2}" y="58" text-anchor="middle" fill="{MUTED}">{t["sub"]}</text>')
 
     # ---- the rabbit's board: J3 upright, 4 at the top, and J2 under it
-    add(f'<rect x="50" y="{JY - 84}" width="320" height="{4 * JP + 170}" rx="14" fill="{PCB}" stroke="{LINE}"/>')
+    add(f'<rect x="50" y="{JY - 84}" width="320" height="{4 * JP + 200}" rx="14" fill="{PCB}" stroke="{LINE}"/>')
     add(f'<text x="66" y="{JY - 58}" fill="{INK}" font-weight="600">{t["rabbit"]}</text>')
     add(f'<text x="66" y="{JY - 42}" fill="{MUTED}" font-size="11">{t["rabbit2"]}</text>')
     add(f'<rect x="{JX - 14}" y="{JY - 14}" width="28" height="{3 * JP + 28}" rx="4" fill="#2b2b2b"/>')
@@ -118,10 +118,13 @@ def main() -> int:
         add(f'<text x="{JX - 22}" y="{y + 4}" text-anchor="end" fill="{col}" font-weight="600">{name}</text>')
         j3[pin] = (JX + 8, y)
     # J2, drawn plain: its pins are the PICkit's, nothing of ours goes there
-    jy2 = JY + 3 * JP + 34
-    add(f'<rect x="{JX - 14}" y="{jy2}" width="28" height="44" rx="4" fill="#ffffff" '
+    # five pins, right under J3 (Clara's photo, 2026-12-24)
+    jy2 = JY + 3 * JP + 30
+    add(f'<rect x="{JX - 14}" y="{jy2}" width="28" height="{4 * 18 + 24}" rx="4" fill="#ffffff" '
         f'stroke="#9a9a9a" stroke-dasharray="4 3"/>')
-    add(f'<text x="{JX - 22}" y="{jy2 + 26}" text-anchor="end" fill="{MUTED}" font-size="11">{t["j2"]}</text>')
+    for i in range(5):
+        add(f'<rect x="{JX - 6}" y="{jy2 + 6 + i * 18}" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>')
+    add(f'<text x="{JX - 22}" y="{jy2 + 52}" text-anchor="end" fill="{MUTED}" font-size="11">{t["j2"]}</text>')
 
     # ---- the board, its USB-C at the top
     rows = len(LEFT)
@@ -170,7 +173,7 @@ def main() -> int:
             add(f'<circle cx="{x}" cy="{y}" r="7" fill="{used[name]}" stroke="#ffffff"/>')
 
     # ---- the legend, the thing people copy
-    ly, lx = JY + 4 * JP + 130, 50
+    ly, lx = JY + 4 * JP + 156, 50
     add(f'<text x="{lx}" y="{ly}" fill="{INK}" font-weight="600">{t["legend"]}</text>')
     for i, (pin, name, to, col) in enumerate(WIRES):
         y = ly + 24 + i * 22

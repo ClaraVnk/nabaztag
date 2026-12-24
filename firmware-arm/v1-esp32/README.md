@@ -90,6 +90,10 @@ minutes. From the house's network the page is at
 
 ## Wiring
 
+![J3 and J2 inside the rabbit](j3-photo.webp)
+
+J3, four pins, upright; J2, the PICkit's five, right under it (Lazare, 2026-12-24).
+
 ![wiring](wiring.svg)
 
 The picture is generated: `./mkwiring.py -o wiring.svg` (`--lang fr -o wiring.fr.svg` for the Terrier's guide page).
