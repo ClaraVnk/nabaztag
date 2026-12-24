@@ -92,7 +92,7 @@ minutes. From the house's network the page is at
 
 ![wiring](wiring.svg)
 
-The picture is generated: `./mkwiring.py -o wiring.svg`.
+The picture is generated: `./mkwiring.py -o wiring.svg` (`--lang fr -o wiring.fr.svg` for the Terrier's guide page).
 
 ```
    rabbit, J3 (4 pins, above J2)       ESP32-C3 board
