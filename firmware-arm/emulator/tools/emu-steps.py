@@ -69,6 +69,10 @@ emu += ["kx_commit"]
 # verify_inplace (2026-12-20): the tree's tweetnacl.c, nab_sig.c and
 # vinterp.c, so the VM's verifySig allocates no scratch, as the image's.
 emu += ["verify_inplace"]
+# vm_verify (2026-12-24): the VM checks a runtime before loading it. mtl_opt
+# is not here: it rewrites the image's bootloader, which the emulator lifts
+# from the Nab.elf (bootbc.py), so it is tested through the image.
+emu += ["vm_verify"]
 # --tree (2026-12-15): for an emulator built with NAB_EMU_TREE, which takes
 # our crypto from the patched tree: the steps that rewrite those files, and
 # the two only an ARM build sees (Containerfile.arm). Without the flag the

@@ -1300,6 +1300,27 @@ everywhere; the six broken runtimes refused (reason 7), where the control
 ran five of them to RUN and crashed on the truncated one. Flash: +687 bytes
 (loaderCheck at -Os), about what `mtl_opt` frees (676).
 
+### Naboot 1.2.1.8-metal (test image, 2026-12-24)
+
+1.2.1.8 plus `mtl_opt` and `vm_verify`, for Nabazprout only. Its bootloader
+is mtl_opt(1.2.1.8's) byte for byte but the build date (bootbc.py on both
+ELFs, `cmp`: 4 bytes, the timestamp). Nab.bin 123,692 -> 123,648 bytes.
+
+```sh
+./build.sh --mode naboot-1.2.1.8-metal --remote <dev-vm> --runtime podman
+flock -o ~/heavy.lock firmware-arm/emulator/tools/mtl-opt-proof.sh \
+    --elf <bin/naboot-1.2.1.8/Nab.elf> --mode naboot-1.2.1.8-metal
+flock -o ~/heavy.lock firmware-arm/emulator/tools/vm-verify-proof.sh \
+    --elf <bin/naboot-1.2.1.8-metal/Nab.elf> --mode naboot-1.2.1.8
+```
+
+2026-12-24: mtl-opt-proof 63 PASS / 9 FAIL in all three runs, SAME verdict
+and final state for every scenario (the nine need a warren the script does
+not start, kx or TLS); transcripts alike 52/72 between the controls, 49/72
+with the optimiser. vm-verify-proof on the metal ELF: 63 PASS / 9 FAIL with
+and without, same final state; the six broken runtimes refused (reason 7),
+where the control ran five to RUN and crashed on the truncated one.
+
 ## 6. The JTAG station
 
 Details: [`firmware-arm/jtag/README.md`](../firmware-arm/jtag/README.md) and
