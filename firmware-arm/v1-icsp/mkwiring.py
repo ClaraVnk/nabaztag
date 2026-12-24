@@ -18,6 +18,7 @@ J2, so J2's pin 5 (PGC) at the top and pin 1 (MCLR) at the bottom. The
 colours are those of that lead (her photo, top to bottom: black, white,
 grey, purple, blue, green).
 J3, the bridge's, is the header right above (../v1-esp32/mkwiring.py).
+Plugged this way the PICkit lies face down on the desk (Clara, same day).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ TEXT = {
         "bite": "before plugging in",
         "notes": [
             "On a six-wire lead: the black wire, the PICkit's pin 6, stays free between J3 and J2.",
+            "So the PICkit lies face down on the desk: that is right.",
             "So J2's top pin, the nearest to J3, takes the white wire (pin 5, PGC); green (MCLR) at the bottom.",
             "Check with a meter: GND (pin 3, the middle) has continuity to the adapter's negative.",
             "MPLAB X 6.20 (6.30 no longer knows the PICkit 3); \"Power target circuit from tool\" off.",
@@ -70,6 +72,7 @@ TEXT = {
         "bite": "avant de brancher",
         "notes": [
             "Avec une nappe de six fils : le fil noir, broche 6 du PICkit, reste libre entre J3 et J2.",
+            "Le PICkit se retrouve donc face contre le bureau : c'est normal.",
             "La broche du haut de J2, la plus proche de J3, prend donc le fil blanc (5, PGC) ; le vert (MCLR) en bas.",
             "Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de l'adaptateur.",
             "MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit from tool » coupé.",
@@ -79,7 +82,7 @@ TEXT = {
 }
 
 BG, INK, MUTED, PCB, LINE = "#fdfdfb", "#161616", "#6b6b6b", "#eef1ec", "#cfcfcf"
-W, H = 1040, 640
+W, H = 1040, 665
 JX, JY, P = 250, 250, 30           # J2: pin 5's centre (the top), pitch down to pin 1
 KX = 700                           # the PICkit's header x
 
