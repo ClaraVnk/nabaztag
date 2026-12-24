@@ -1267,6 +1267,28 @@ two controls and 45/72 with the optimiser. The six that only the optimiser
 moves were read: the heap starts 169 words earlier (676 bytes / 4), so the
 GC runs at other moments; the same events, GC count and final state.
 
+### A runtime checked before it is loaded (`vm_verify`, 2026-12-24)
+
+The apply-mods step `vm_verify` adds `loaderCheck()` to the VM: the runtime
+a warren sends is read rule by rule (sections inside the bytes, globals,
+function starts, operands, locals inside their frame, globals by index,
+jumps on an instruction of their own function, no function falling into the
+next) before it replaces the bootloader. One broken rule: nothing is loaded
+and the rabbit restarts, reset reason 7. A call to a function number past
+the table restarts it too, reason 8. In no mode yet.
+
+```sh
+# the real runtime under both (same verdicts), then six runtimes each broken
+# on one rule (tools/mtl_mutate.py): the fix must refuse every one
+flock -o ~/heavy.lock firmware-arm/emulator/tools/vm-verify-proof.sh \
+    --elf <bin/naboot-1.2.1.6/Nab.elf> --mode naboot-1.2.1.6
+```
+
+2026-12-24, 1.2.1.6: 60 PASS / 12 FAIL with and without, same final state
+everywhere; the six broken runtimes refused (reason 7), where the control
+ran five of them to RUN and crashed on the truncated one. Flash: +687 bytes
+(loaderCheck at -Os), about what `mtl_opt` frees (676).
+
 ## 6. The JTAG station
 
 Details: [`firmware-arm/jtag/README.md`](../firmware-arm/jtag/README.md) and

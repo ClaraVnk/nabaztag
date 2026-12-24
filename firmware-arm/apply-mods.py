@@ -6945,6 +6945,175 @@ def patch_mtl_opt(root: Path) -> None:
     print(f"[ok]   {p}: mtl_opt.py after mtl_compiler (obj/dumpbc.c)")
 
 
+VM_VERIFY_C = """
+/* vm_verify (Clara, 2026-12-24: « améliorer et durcir » le Metal). The
+ * loader took any bytes it was given: no section length, function start or
+ * jump was checked, and OPbytecode copies a warren's runtime over the
+ * bootloader that fetched it, with no way back. loaderCheck() reads the
+ * bytecode the way loaderInit() and the interpreter will, without running
+ * any of it, and says which rule broke first (0: none):
+ *   1-3  the three sections inside the bytes received
+ *   4    a global that runs past its section, or nests deeper than 16
+ *        (loaderInitRec recurses on the 16 KB internal stack)
+ *   5    a function that starts outside the code
+ *   6    an instruction whose operand runs past its function
+ *   7    getlocalb/setlocalb past the frame (setlocalb could overwrite the
+ *        saved pc the next OPret jumps to)
+ *   8    getglobalb past the globals
+ *   9    a jump outside its function, or into the middle of an instruction
+ *   10   a function whose last instruction falls into the next one
+ * Every bytecode in use passes (tools/test_mtl_opt.py and the Python model,
+ * 2026-12-24: 472 and 236 functions, none breaks a rule). */
+/* Where the restart says why (reset_reason's word, reasons 7 and 8): weak,
+ * so a mode without reset_reason (and the emulator, stubs/counters.c) still
+ * links, and reset_reason's own definition wins where it is. */
+__attribute__((weak)) int32_t nab_reset_reason;
+/* -Os here only: the image is -O1, and these run once a boot (-131 bytes
+ * of flash, 2026-12-24). */
+#define CHK_SMALL __attribute__((optimize("Os")))
+
+CHK_SMALL static int32_t chkOpnd(int32_t op)
+{
+  switch (op)
+  {
+    case OPint: return 4;
+    case OPgoto: case OPelse: return 2;
+    case OPintb: case OPgetlocalb: case OPmktabb: case OPdeftabb: case OPfetchb:
+    case OPgetglobalb: case OPsetlocalb: case OPsetstructb: case OPcallrb: return 1;
+  }
+  return 0;
+}
+
+CHK_SMALL static uint8_t *chkGlobal(uint8_t *p, uint8_t *end, int32_t depth)
+{
+  int32_t l,i;
+  if ((p==NULL)||(depth>16)||(end-p<4)) return NULL;
+  l=loaderGetInt(p);
+  p+=4;
+  if ((l==-1)||!(l&1)) return p;
+  l>>=1;
+  if (l&1)
+  {
+    l>>=1;
+    for(i=0;(i<l)&&p;i++) p=chkGlobal(p,end,depth+1);
+    return p;
+  }
+  l>>=1;
+  if ((l<0)||(l>end-p)) return NULL;
+  return p+l;
+}
+
+CHK_SMALL static int32_t chkAt(uint8_t *code, int32_t b, int32_t t)
+{
+  while(b<t) b+=1+chkOpnd(code[b]);
+  return b==t;
+}
+
+CHK_SMALL int32_t loaderCheck(uint8_t *src, int32_t len)
+{
+  int32_t g,c,nb,ng,i,j,s,e,b,pc,op,n,v,frame;
+  uint8_t *p,*code,*tab;
+  if (len<10) return 1;
+  g=loaderGetInt(src);
+  if ((g<4)||(g>len-6)) return 1;
+  c=loaderGetInt(src+g);
+  if ((c<0)||(c>len-g-6)) return 2;
+  code=src+g+4;
+  tab=code+c+2;
+  nb=loaderGetShort(code+c)&0xFFFF;
+  if ((nb==0)||((nb<<2)>len-g-6-c)) return 3;
+  for(ng=0,p=src+4;p&&(p<src+g);ng++) p=chkGlobal(p,src+g,0);
+  if (p!=src+g) return 4;
+  for(i=0;i<nb;i++)
+  {
+    s=loaderGetInt(tab+(i<<2));
+    if ((s<0)||(s>c-3)) return 5;
+    for(e=c,j=0;j<nb;j++)
+    {
+      v=loaderGetInt(tab+(j<<2));
+      if ((v>s)&&(v<e)) e=v;
+    }
+    frame=code[s]+(loaderGetShort(code+s+1)&0xFFFF);
+    b=s+3;
+    for(pc=b,op=-1;pc<e;pc+=1+n)
+    {
+      op=code[pc];
+      n=chkOpnd(op);
+      if (pc+1+n>e) return 6;
+      v=code[pc+1];
+      if (((op==OPgetlocalb)||(op==OPsetlocalb))&&(v>=frame)) return 7;
+      if ((op==OPgetglobalb)&&(v>=ng)) return 8;
+      if ((op==OPgoto)||(op==OPelse))
+      {
+        v=b+(loaderGetShort(code+pc+1)&0xFFFF);
+        if ((v>=e)||!chkAt(code,b,v)) return 9;
+      }
+    }
+    if ((op!=OPret)&&(op!=OPgoto)) return 10;
+  }
+  return 0;
+}
+"""
+
+
+def patch_vm_verify(root: Path) -> None:
+    """Check a bytecode before it is loaded, and a function number before
+    it is called (VM_VERIFY_C says which rules, and why each).
+
+    OPbytecode now runs loaderCheck() on the runtime a warren sent before
+    loaderInit() copies it over the bootloader: a bytecode that breaks a
+    rule is not loaded and the rabbit restarts (reset reason 7), as it
+    would after a power cut, rather than run it. OPexec refuses a function number past the function table:
+    loaderFunstart() read whatever lay after it as the next pc (reason 8).
+    Reasons 5 (the USB host stopped) and 6 (configBoot) were taken.
+
+    Clara, 2026-12-24: « update du langage métal pour l'améliorer et le
+    durcir », step 2. Proven in the emulator: tools/vm-verify-proof.sh.
+    """
+    q = root / "src/vm/vloader.c"
+    t, nl = read_flat(q)
+    if "loaderCheck" in t:
+        print(f"[skip] {q}: loaderCheck already there")
+    else:
+        a = "int32_t loaderFunstart(int32_t funnumber)"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL vm_verify: {a} matched {t.count(a)} times in {q}")
+        if '#include "vm/vbc.h"' not in t:
+            t = t.replace('#include "vm/vloader.h"', '#include "vm/vloader.h"\n#include "vm/vbc.h"', 1)
+        i = t.index(a)
+        i = t.rindex("/**", 0, i)
+        t = t[:i] + VM_VERIFY_C.lstrip("\n") + "\n" + t[i:]
+        write_flat(q, t, nl)
+        print(f"[ok]   {q}: loaderCheck")
+    h = root / "inc/vm/vloader.h"
+    t, nl = read_flat(h)
+    if "loaderCheck" not in t:
+        a = "void loaderInit(uint8_t *src);"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL vm_verify: {a} matched {t.count(a)} times in {h}")
+        t = t.replace(a, a + "\nint32_t loaderCheck(uint8_t *src, int32_t len);", 1)
+        write_flat(h, t, nl)
+        print(f"[ok]   {h}: loaderCheck declared")
+    p = root / "src/vm/vinterp.c"
+    t, nl = read_flat(p)
+    if "loaderCheck(q" in t:
+        print(f"[skip] {p}: OPbytecode already checks")
+        return
+    def why(n: int) -> str:
+        return f"{{ extern int32_t nab_reset_reason; nab_reset_reason={n}; }} "
+    a = "          q=VSTARTBIN(VALTOPNT(VSTACKGET(0)));\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL vm_verify: OPbytecode's q= matched {t.count(a)} times in {p}")
+    t = t.replace(a, a + "          if (loaderCheck(q,VSIZEBIN(VALTOPNT(VSTACKGET(0)))))\n"
+                         f"          {{ {why(7)}sysReboot(); break; }}\n", 1)
+    a = "          npc=loaderFunstart(fun);\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL vm_verify: OPexec's loaderFunstart matched {t.count(a)} times in {p}")
+    t = t.replace(a, f"          if (fun>=_bc_nbfun) {{ {why(8)}sysReboot(); break; }}\n" + a, 1)
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: OPbytecode checks before loading, OPexec checks the function number")
+
+
 def patch_gc_sections(root: Path) -> None:
     """Enable --gc-sections in the linker so dead code (the ~6 KB of
     newlib printf glue made unreachable by patch_makefile's DEBUG_*
@@ -12722,6 +12891,7 @@ def main() -> int:
         "linker_keep": patch_linker_keep,
         "gc_sections": patch_gc_sections,
         "mtl_opt": patch_mtl_opt,
+        "vm_verify": patch_vm_verify,
         "audio_fifo_data": patch_audio_fifo_data,
         "audio_halfduplex": patch_audio_halfduplex,
         "bounded_waits": patch_bounded_waits,
