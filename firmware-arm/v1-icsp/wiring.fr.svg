@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 640" width="1040" height="640" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
+<rect width="1040" height="640" fill="#fdfdfb"/>
+<text x="520" y="36" text-anchor="middle" fill="#161616" font-size="18" font-weight="600">Nabaztag v1 : J2 → PICkit 3 (ICSP)</text>
+<text x="520" y="58" text-anchor="middle" fill="#6b6b6b">cinq fils tout droit ; le lapin sur son adaptateur, le PICkit ne l'alimente pas</text>
+<rect x="50" y="90" width="320" height="310" rx="14" fill="#eef1ec" stroke="#cfcfcf"/>
+<text x="66" y="116" fill="#161616" font-weight="600">lapin, J2 (vu de face)</text>
+<text x="66" y="132" fill="#6b6b6b" font-size="11">juste sous J3, celui du pont</text>
+<rect x="236" y="148" width="28" height="36" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="4 3"/>
+<text x="228" y="170" text-anchor="end" fill="#6b6b6b" font-size="11">J3 · celui du pont</text>
+<rect x="242" y="212" width="16" height="16" rx="3" fill="none" stroke="#9a9a9a" stroke-dasharray="3 3"/>
+<text x="228" y="224" text-anchor="end" fill="#6b6b6b" font-size="11">6 · libre, entre J3 et J2</text>
+<rect x="236" y="236" width="28" height="148" rx="4" fill="#2b2b2b"/>
+<rect x="242" y="362" width="16" height="16" rx="3" fill="#15803d" stroke="#555555"/>
+<text x="170" y="374" text-anchor="end" fill="#6b6b6b">1</text>
+<text x="228" y="374" text-anchor="end" fill="#161616" font-weight="600">MCLR</text>
+<rect x="242" y="332" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#555555"/>
+<text x="170" y="344" text-anchor="end" fill="#6b6b6b">2</text>
+<text x="228" y="344" text-anchor="end" fill="#161616" font-weight="600">3V3</text>
+<rect x="242" y="302" width="16" height="16" rx="3" fill="#7c3aed" stroke="#555555"/>
+<text x="170" y="314" text-anchor="end" fill="#6b6b6b">3</text>
+<text x="228" y="314" text-anchor="end" fill="#161616" font-weight="600">GND</text>
+<rect x="242" y="272" width="16" height="16" rx="3" fill="#9ca3af" stroke="#555555"/>
+<text x="170" y="284" text-anchor="end" fill="#6b6b6b">4</text>
+<text x="228" y="284" text-anchor="end" fill="#161616" font-weight="600">PGD</text>
+<rect x="242" y="242" width="16" height="16" rx="3" fill="#e5e7eb" stroke="#555555"/>
+<text x="170" y="254" text-anchor="end" fill="#6b6b6b">5</text>
+<text x="228" y="254" text-anchor="end" fill="#161616" font-weight="600">PGC</text>
+<text x="678" y="116" fill="#161616" font-weight="600">PICkit 3</text>
+<text x="678" y="132" fill="#6b6b6b" font-size="11">broche 1 à la flèche ▶</text>
+<rect x="678" y="200" width="44" height="190" rx="8" fill="#b91c1c"/>
+<rect x="692" y="362" width="16" height="16" rx="3" fill="#15803d" stroke="#555555"/>
+<text x="734" y="374" fill="#161616" font-weight="600">1 · MCLR/VPP</text>
+<text x="710" y="375" fill="#ffffff" font-size="12">▶</text>
+<rect x="692" y="332" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#555555"/>
+<text x="734" y="344" fill="#161616" font-weight="600">2 · VDD</text>
+<rect x="692" y="302" width="16" height="16" rx="3" fill="#7c3aed" stroke="#555555"/>
+<text x="734" y="314" fill="#161616" font-weight="600">3 · VSS (GND)</text>
+<rect x="692" y="272" width="16" height="16" rx="3" fill="#9ca3af" stroke="#555555"/>
+<text x="734" y="284" fill="#161616" font-weight="600">4 · ICSPDAT</text>
+<rect x="692" y="242" width="16" height="16" rx="3" fill="#e5e7eb" stroke="#555555"/>
+<text x="734" y="254" fill="#161616" font-weight="600">5 · ICSPCLK</text>
+<rect x="692" y="212" width="16" height="16" rx="3" fill="#161616" stroke="#555555"/>
+<text x="734" y="224" fill="#6b6b6b" >6 · LVP  (libre, entre J3 et J2)</text>
+<path d="M 258 370 L 692 370" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 370 L 692 370" fill="none" stroke="#15803d" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 340 L 692 340" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 340 L 692 340" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 310 L 692 310" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 310 L 692 310" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 280 L 692 280" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 280 L 692 280" fill="none" stroke="#9ca3af" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 250 L 692 250" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 250 L 692 250" fill="none" stroke="#e5e7eb" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 692 220 L 290 220" fill="none" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="272" y="211" width="18" height="18" rx="2" fill="#161616"/>
+<text x="50" y="440" fill="#161616" font-weight="600">les cinq fils</text>
+<rect x="50" y="452" width="12" height="12" rx="2" fill="#15803d" stroke="#555555"/>
+<text x="70" y="462" fill="#161616" font-size="12.5">J2 1 MCLR<tspan fill="#6b6b6b">  →  </tspan>PICkit 1<tspan fill="#6b6b6b"> MCLR/VPP</tspan></text>
+<rect x="50" y="472" width="12" height="12" rx="2" fill="#1d4ed8" stroke="#555555"/>
+<text x="70" y="482" fill="#161616" font-size="12.5">J2 2 3V3<tspan fill="#6b6b6b">  →  </tspan>PICkit 2<tspan fill="#6b6b6b"> VDD</tspan></text>
+<rect x="50" y="492" width="12" height="12" rx="2" fill="#7c3aed" stroke="#555555"/>
+<text x="70" y="502" fill="#161616" font-size="12.5">J2 3 GND<tspan fill="#6b6b6b">  →  </tspan>PICkit 3<tspan fill="#6b6b6b"> VSS (GND)</tspan></text>
+<rect x="50" y="512" width="12" height="12" rx="2" fill="#9ca3af" stroke="#555555"/>
+<text x="70" y="522" fill="#161616" font-size="12.5">J2 4 PGD<tspan fill="#6b6b6b">  →  </tspan>PICkit 4<tspan fill="#6b6b6b"> ICSPDAT</tspan></text>
+<rect x="50" y="532" width="12" height="12" rx="2" fill="#e5e7eb" stroke="#555555"/>
+<text x="70" y="542" fill="#161616" font-size="12.5">J2 5 PGC<tspan fill="#6b6b6b">  →  </tspan>PICkit 5<tspan fill="#6b6b6b"> ICSPCLK</tspan></text>
+<text x="420" y="440" fill="#161616" font-weight="600">avant de brancher</text>
+<text x="420" y="462" fill="#6b6b6b" font-size="11.5">• Avec une nappe de six fils : le fil noir, broche 6 du PICkit, reste libre</text>
+<text x="420" y="479" fill="#6b6b6b" font-size="11.5">  entre J3 et J2.</text>
+<text x="420" y="499" fill="#6b6b6b" font-size="11.5">• La broche du haut de J2, la plus proche de J3, prend donc le fil blanc (5,</text>
+<text x="420" y="516" fill="#6b6b6b" font-size="11.5">  PGC) ; le vert (MCLR) en bas.</text>
+<text x="420" y="536" fill="#6b6b6b" font-size="11.5">• Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de</text>
+<text x="420" y="553" fill="#6b6b6b" font-size="11.5">  l'adaptateur.</text>
+<text x="420" y="573" fill="#6b6b6b" font-size="11.5">• MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit</text>
+<text x="420" y="590" fill="#6b6b6b" font-size="11.5">  from tool » coupé.</text>
+<text x="420" y="610" fill="#6b6b6b" font-size="11.5">• firmware-arm/v1-icsp/reborn.sh garde une copie de ce que le lapin faisait</text>
+<text x="420" y="627" fill="#6b6b6b" font-size="11.5">  tourner avant d'écrire.</text>
+</svg>

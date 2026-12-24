@@ -695,6 +695,17 @@ firmware-arm/emulator/tools/violet-vasm/review-proof.sh   # repo root, dev VM, ~
 # keeps the program, polls on, and takes the next order.
 ```
 
+A v1 Reborn's PIC from the published release, in one command
+(`firmware-arm/v1-icsp/reborn.sh [PIC18LF6525|PIC18LF6627]`, 2026-12-24):
+fetches `loader-<board>.hex` and `app-<board>-31.hex`, checks them against
+the release's SHA256SUMS, reads the PIC into `~/nabaztag-v1-original.hex`
+first, makes `~/nabaztag-v1.key` (`openssl rand -hex 32`, mode 600), builds
+the full image with `mkimage.py full` into a temporary file, erases, writes
+and reads back (`Verify Succeeded`). The same ipecmd steps wrote Lazare
+(1.4b) that day, from an image built from the tag with the key the Terrier
+held; the script itself ran against a stub only;
+`IPECMD=<a stub>` runs it without a PICkit.
+
 A real v1's firmware, read over ICSP with a PICkit (read only):
 `firmware-arm/v1-icsp/README.md`, `firmware-arm/v1-icsp/read.sh <out.hex>
 [PIC18LF6525|PIC18LF6627]` (MPLAB X 6.20 on the Mac: 6.30 dropped the

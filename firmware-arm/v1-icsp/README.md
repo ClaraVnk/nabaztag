@@ -6,17 +6,22 @@ published its 2.0b firmware; Clara's rabbit (Lazare, 1.4b) has a
 `dumps/violet-v1-1.4b.hex` (sha256 74a9d1be…), a second version of Violet's
 firmware. Code protection off (CONFIG5L 0F, CONFIG5H C0), program up to
 0xBFA7, the internal EEPROM blank (the settings live elsewhere), no
-personal data in it. **Read only**: never Program or Erase, there is no
-other copy of a given rabbit's firmware.
+personal data in it. **Read first**: there is no other copy of a given
+rabbit's firmware. Writing a v1 Reborn's (`reborn.sh`) reads it into
+`~/nabaztag-v1-original.hex` before it erases anything.
 
 ![J2 to a PICkit](wiring.svg)
 
-`./mkwiring.py -o wiring.svg` regenerates the picture from its table.
+`./mkwiring.py -o wiring.svg` (and `--lang fr -o wiring.fr.svg`) regenerates the picture from its table:
+J2 upright as it stands in the rabbit, the PICkit plugged straight on, its pin 6 free
+between J3 and J2 (on a six-wire lead, its black wire): J2's pin 5 (PGC) at the top, pin 1
+(MCLR) at the bottom (Clara, 2026-12-24).
 
 - J2 is MCLR, 3.3v, GND, PGD (RB7), PGC (RB6) in Violet's schematic (the FCC
   filing), the order of a PICkit's own pins 1 to 5: five wires straight
   across, PICkit pin 6 free.
-- J2 has no pin-1 mark. GND is the middle pin (continuity to the 8 V
+- J2 has no pin-1 mark. Seen from the front it stands upright, right under
+  J3, pin 1 at the bottom, the PICkit's free pin 6 between J3 and J2. GND is the middle pin (continuity to the 8 V
   adapter's black wire); with the rabbit powered, pin 2 reads 3.3 V: pin 1
   is the end next to it.
 - The rabbit keeps its own 8 V adapter; in MPLAB IPE, "Power target circuit

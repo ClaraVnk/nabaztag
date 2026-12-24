@@ -1,39 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
-<rect width="900" height="470" fill="#fdfdfb"/>
-<text x="450" y="34" text-anchor="middle" fill="#161616" font-size="17" font-weight="600">Nabaztag v1, J3 → ESP32-C3 (the Wi-Fi bridge)</text>
-<text x="450" y="54" text-anchor="middle" fill="#6b6b6b">four wires; the rabbit powers the bridge; J2 (the PICkit) stays free</text>
-<text x="60" y="100" fill="#161616" font-weight="600">rabbit, J3 (4 pins, above J2)</text>
-<text x="630" y="100" fill="#161616" font-weight="600">ESP32-C3 board</text>
-<text x="630" y="116" fill="#6b6b6b" font-size="11">pins by their silkscreen names</text>
-<rect x="190" y="130" width="16" height="16" rx="3" fill="#c2410c" stroke="#c2410c"/>
-<text x="130" y="142" text-anchor="end" fill="#6b6b6b">1</text>
-<text x="180" y="142" text-anchor="end" fill="#161616" font-weight="600">3V3</text>
-<rect x="640" y="130" width="16" height="16" rx="3" fill="#c2410c" stroke="#c2410c"/>
-<text x="666" y="142" fill="#161616" font-weight="600">3V3</text>
-<path d="M 208 138 L 638 138" fill="none" stroke="#c2410c" stroke-width="2.2" stroke-linecap="round"/>
-<rect x="190" y="164" width="16" height="16" rx="3" fill="#444444" stroke="#444444"/>
-<text x="130" y="176" text-anchor="end" fill="#6b6b6b">2</text>
-<text x="180" y="176" text-anchor="end" fill="#161616" font-weight="600">GND</text>
-<rect x="640" y="164" width="16" height="16" rx="3" fill="#444444" stroke="#444444"/>
-<text x="666" y="176" fill="#161616" font-weight="600">GND</text>
-<path d="M 208 172 L 638 172" fill="none" stroke="#444444" stroke-width="2.2" stroke-linecap="round"/>
-<rect x="190" y="198" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#1d4ed8"/>
-<text x="130" y="210" text-anchor="end" fill="#6b6b6b">3</text>
-<text x="180" y="210" text-anchor="end" fill="#161616" font-weight="600">RX</text>
-<rect x="640" y="198" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#1d4ed8"/>
-<text x="666" y="210" fill="#161616" font-weight="600">GPIO6 (TX)</text>
-<path d="M 208 206 L 638 206" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linecap="round"/>
-<rect x="190" y="232" width="16" height="16" rx="3" fill="#15803d" stroke="#15803d"/>
-<text x="130" y="244" text-anchor="end" fill="#6b6b6b">4</text>
-<text x="180" y="244" text-anchor="end" fill="#161616" font-weight="600">TX</text>
-<rect x="640" y="232" width="16" height="16" rx="3" fill="#15803d" stroke="#15803d"/>
-<text x="666" y="244" fill="#161616" font-weight="600">GPIO7 (RX)</text>
-<path d="M 208 240 L 638 240" fill="none" stroke="#15803d" stroke-width="2.2" stroke-linecap="round"/>
-<text x="40" y="306" fill="#161616" font-weight="600">before plugging in</text>
-<text x="40" y="326" fill="#6b6b6b" font-size="11">• Seen from the front, J3 reads 4, 3, 2, 1: the numbering is reversed (Lazare, 2026-12-22).</text>
-<text x="40" y="343" fill="#6b6b6b" font-size="11">• Find pin 2 with a meter: continuity to the 8 V adapter's negative contact. Then pin 1: 3.3 V against it, rabbit on.</text>
-<text x="40" y="360" fill="#6b6b6b" font-size="11">• The PCMCIA card out of its slot: it draws on the same 3.3 V as the bridge.</text>
-<text x="40" y="377" fill="#6b6b6b" font-size="11">• No capacitor on Lazare (2026-12-22); a brownout would show on the Terrier as the bridge's start reason.</text>
-<text x="40" y="394" fill="#6b6b6b" font-size="11">• Never the bridge's USB and the rabbit's supply together through the 3V3 wire: pull that wire to use USB.</text>
-<text x="40" y="411" fill="#6b6b6b" font-size="11">• The rabbit's RX is the bridge's TX, and the other way round: wires 3 and 4 cross names, not paths.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 730" width="1040" height="730" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13">
+<rect width="1040" height="730" fill="#fdfdfb"/>
+<text x="520" y="36" text-anchor="middle" fill="#161616" font-size="18" font-weight="600">Nabaztag v1 Reborn: J3 → ESP32-C3 SuperMini</text>
+<text x="520" y="58" text-anchor="middle" fill="#6b6b6b">four Dupont wires; the rabbit powers the board; J2 stays the PICkit's</text>
+<rect x="50" y="86" width="320" height="320" rx="14" fill="#eef1ec" stroke="#cfcfcf"/>
+<text x="66" y="112" fill="#161616" font-weight="600">rabbit, J3 (seen from the front)</text>
+<text x="66" y="128" fill="#6b6b6b" font-size="11">above J2, near the Wi-Fi card's slot</text>
+<rect x="236" y="156" width="28" height="118" rx="4" fill="#2b2b2b"/>
+<rect x="242" y="162" width="16" height="16" rx="3" fill="#15803d" stroke="#ffffff"/>
+<text x="180" y="174" text-anchor="end" fill="#6b6b6b">4</text>
+<text x="228" y="174" text-anchor="end" fill="#15803d" font-weight="600">TX</text>
+<rect x="242" y="192" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#ffffff"/>
+<text x="180" y="204" text-anchor="end" fill="#6b6b6b">3</text>
+<text x="228" y="204" text-anchor="end" fill="#1d4ed8" font-weight="600">RX</text>
+<rect x="242" y="222" width="16" height="16" rx="3" fill="#444444" stroke="#ffffff"/>
+<text x="180" y="234" text-anchor="end" fill="#6b6b6b">2</text>
+<text x="228" y="234" text-anchor="end" fill="#444444" font-weight="600">GND</text>
+<rect x="242" y="252" width="16" height="16" rx="3" fill="#c2410c" stroke="#ffffff"/>
+<text x="180" y="264" text-anchor="end" fill="#6b6b6b">1</text>
+<text x="228" y="264" text-anchor="end" fill="#c2410c" font-weight="600">3V3</text>
+<rect x="236" y="290" width="28" height="96" rx="4" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="4 3"/>
+<rect x="244" y="296" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="314" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="332" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="350" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<rect x="244" y="368" width="12" height="12" rx="2" fill="#ffffff" stroke="#bbbbbb"/>
+<text x="228" y="342" text-anchor="end" fill="#6b6b6b" font-size="11">J2 · PICkit (stays free)</text>
+<rect x="700" y="150" width="190" height="320" rx="12" fill="#1f3b2d" stroke="#14271e"/>
+<rect x="767" y="138" width="56" height="24" rx="8" fill="#b9bcc0" stroke="#8d9094"/>
+<text x="795" y="154" text-anchor="middle" fill="#3a3a3a" font-size="10">USB-C</text>
+<rect x="769" y="260" width="52" height="52" rx="4" fill="#2f2f2f"/>
+<text x="795" y="290" text-anchor="middle" fill="#bdbdbd" font-size="10">C3</text>
+<text x="700" y="496" fill="#161616" font-weight="600">ESP32-C3 SuperMini</text>
+<text x="700" y="512" fill="#6b6b6b" font-size="11">seen from above, USB-C at the top</text>
+<circle cx="718" cy="200" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="204" text-anchor="start" fill="#a9c2b3" font-size="11" >5V</text>
+<circle cx="718" cy="230" r="7" fill="#444444" stroke="#ffffff"/>
+<text x="732" y="234" text-anchor="start" fill="#ffffff" font-size="11" font-weight="600">GND</text>
+<circle cx="718" cy="260" r="7" fill="#c2410c" stroke="#ffffff"/>
+<text x="732" y="264" text-anchor="start" fill="#ffffff" font-size="11" font-weight="600">3V3</text>
+<circle cx="718" cy="290" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="294" text-anchor="start" fill="#a9c2b3" font-size="11" >4</text>
+<circle cx="718" cy="320" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="324" text-anchor="start" fill="#a9c2b3" font-size="11" >3</text>
+<circle cx="718" cy="350" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="354" text-anchor="start" fill="#a9c2b3" font-size="11" >2</text>
+<circle cx="718" cy="380" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="384" text-anchor="start" fill="#a9c2b3" font-size="11" >1</text>
+<circle cx="718" cy="410" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="732" y="414" text-anchor="start" fill="#a9c2b3" font-size="11" >0</text>
+<circle cx="872" cy="200" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="204" text-anchor="end" fill="#a9c2b3" font-size="11" >5</text>
+<circle cx="872" cy="230" r="7" fill="#1d4ed8" stroke="#ffffff"/>
+<text x="858" y="234" text-anchor="end" fill="#ffffff" font-size="11" font-weight="600">6</text>
+<circle cx="872" cy="260" r="7" fill="#15803d" stroke="#ffffff"/>
+<text x="858" y="264" text-anchor="end" fill="#ffffff" font-size="11" font-weight="600">7</text>
+<circle cx="872" cy="290" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="294" text-anchor="end" fill="#a9c2b3" font-size="11" >8</text>
+<circle cx="872" cy="320" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="324" text-anchor="end" fill="#a9c2b3" font-size="11" >9</text>
+<circle cx="872" cy="350" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="354" text-anchor="end" fill="#a9c2b3" font-size="11" >10</text>
+<circle cx="872" cy="380" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="384" text-anchor="end" fill="#a9c2b3" font-size="11" >20</text>
+<circle cx="872" cy="410" r="7" fill="#d9b85c" stroke="#9c7f2c"/>
+<text x="858" y="414" text-anchor="end" fill="#a9c2b3" font-size="11" >21</text>
+<path d="M 258 260 C 458 260, 518 260, 710 260" fill="none" stroke="#c2410c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+<path d="M 258 230 C 458 230, 518 230, 710 230" fill="none" stroke="#444444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+<path d="M 258 200 L 594 200 Q 610 200, 610 184 L 610 140 Q 610 124, 626 124 L 900 124 Q 916 124, 916 140 L 916 214 Q 916 230, 900 230 L 880 230" fill="none" stroke="#1d4ed8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+<path d="M 258 170 L 564 170 Q 580 170, 580 154 L 580 124 Q 580 108, 596 108 L 916 108 Q 932 108, 932 124 L 932 244 Q 932 260, 916 260 L 880 260" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+<circle cx="718" cy="230" r="7" fill="#444444" stroke="#ffffff"/>
+<circle cx="718" cy="260" r="7" fill="#c2410c" stroke="#ffffff"/>
+<circle cx="872" cy="230" r="7" fill="#1d4ed8" stroke="#ffffff"/>
+<circle cx="872" cy="260" r="7" fill="#15803d" stroke="#ffffff"/>
+<text x="50" y="446" fill="#161616" font-weight="600">the four wires</text>
+<rect x="50" y="460" width="12" height="12" rx="2" fill="#c2410c"/>
+<text x="70" y="470" fill="#161616" font-size="12.5">J3 1 3V3<tspan fill="#6b6b6b">  →  </tspan>board 3V3<tspan fill="#6b6b6b"> </tspan></text>
+<rect x="50" y="482" width="12" height="12" rx="2" fill="#444444"/>
+<text x="70" y="492" fill="#161616" font-size="12.5">J3 2 GND<tspan fill="#6b6b6b">  →  </tspan>board GND<tspan fill="#6b6b6b"> </tspan></text>
+<rect x="50" y="504" width="12" height="12" rx="2" fill="#1d4ed8"/>
+<text x="70" y="514" fill="#161616" font-size="12.5">J3 3 RX<tspan fill="#6b6b6b">  →  </tspan>board GPIO6<tspan fill="#6b6b6b">  (its TX)</tspan></text>
+<rect x="50" y="526" width="12" height="12" rx="2" fill="#15803d"/>
+<text x="70" y="536" fill="#161616" font-size="12.5">J3 4 TX<tspan fill="#6b6b6b">  →  </tspan>board GPIO7<tspan fill="#6b6b6b">  (its RX)</tspan></text>
+<text x="50" y="580" fill="#161616" font-weight="600">before plugging in</text>
+<text x="50" y="602" fill="#6b6b6b" font-size="12">• J3 is numbered backwards seen from the front: 4 at the top, 1 at the bottom.</text>
+<text x="50" y="621" fill="#6b6b6b" font-size="12">• Check with a meter: pin 2 has continuity to the adapter's negative; pin 1 reads 3.3 V, rabbit on.</text>
+<text x="50" y="640" fill="#6b6b6b" font-size="12">• The Wi-Fi card out of its slot: it draws on the same 3.3 V.</text>
+<text x="50" y="659" fill="#6b6b6b" font-size="12">• Never the board's USB and the rabbit's supply together: pull the 3V3 wire to use USB.</text>
+<text x="50" y="678" fill="#6b6b6b" font-size="12">• Wires 3 and 4 cross names, not paths: the rabbit's RX is the board's TX.</text>
+<text x="50" y="697" fill="#6b6b6b" font-size="12">• Another ESP32-C3 board: the same names (3V3, GND, 6, 7), wherever its silkscreen puts them.</text>
 </svg>
