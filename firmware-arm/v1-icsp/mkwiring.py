@@ -13,8 +13,10 @@ so the wires go straight across and the PICkit's pin 6 stays free.
 Drawn upright as it stands in the rabbit, read from the front (Clara,
 2026-12-24, three corrections in a row: « le fil noir est sur la broche la
 plus proche de J3 », « la broche libre est entre J3 et J2 »): the PICkit
-plugged straight on, its pin 6 free between J3 and J2, so J2's pin 5 (PGC,
-the black wire of Lazare's lead) at the top and pin 1 (MCLR) at the bottom.
+on a six-wire lead, its pin 6 (the lead's black wire) free between J3 and
+J2, so J2's pin 5 (PGC) at the top and pin 1 (MCLR) at the bottom. The
+colours are those of that lead (her photo, top to bottom: black, white,
+grey, purple, blue, green).
 J3, the bridge's, is the header right above (../v1-esp32/mkwiring.py).
 """
 
@@ -24,14 +26,15 @@ import argparse
 from pathlib import Path
 
 # J2 as Violet's schematic numbers it (the PICkit pin is the same number),
-# colour. PGC black: the wire Lazare's PICkit lead has there.
+# colour: the wire Lazare's six-wire lead has on that pin.
 J2 = [
-    (1, "MCLR", "#7c3aed"),
-    (2, "3V3", "#c2410c"),
-    (3, "GND", "#6b7280"),
-    (4, "PGD", "#0369a1"),
-    (5, "PGC", "#161616"),
+    (1, "MCLR", "#15803d"),   # green
+    (2, "3V3", "#1d4ed8"),    # blue
+    (3, "GND", "#7c3aed"),    # purple
+    (4, "PGD", "#9ca3af"),    # grey
+    (5, "PGC", "#e5e7eb"),    # white
 ]
+PIN6 = "#161616"              # black, its socket free between J3 and J2
 PICKIT = {1: "MCLR/VPP", 2: "VDD", 3: "VSS (GND)", 4: "ICSPDAT", 5: "ICSPCLK", 6: "LVP"}
 
 TEXT = {
@@ -47,8 +50,8 @@ TEXT = {
         "legend": "the five wires",
         "bite": "before plugging in",
         "notes": [
-            "The PICkit plugs straight on: its pin 6, free, sticks out between J3 and J2.",
-            "So J2's top pin, the nearest to J3, is pin 5 (PGC, the black wire); pin 1 (MCLR) at the bottom.",
+            "On a six-wire lead: the black wire, the PICkit's pin 6, stays free between J3 and J2.",
+            "So J2's top pin, the nearest to J3, takes the white wire (pin 5, PGC); green (MCLR) at the bottom.",
             "Check with a meter: GND (pin 3, the middle) has continuity to the adapter's negative.",
             "MPLAB X 6.20 (6.30 no longer knows the PICkit 3); \"Power target circuit from tool\" off.",
             "firmware-arm/v1-icsp/reborn.sh keeps a copy of what the rabbit ran before it writes anything.",
@@ -66,8 +69,8 @@ TEXT = {
         "legend": "les cinq fils",
         "bite": "avant de brancher",
         "notes": [
-            "Le PICkit s'enfiche tout droit : sa broche 6, libre, dépasse entre J3 et J2.",
-            "La broche du haut de J2, la plus proche de J3, est donc la 5 (PGC, le fil noir) ; la 1 (MCLR) en bas.",
+            "Avec une nappe de six fils : le fil noir, broche 6 du PICkit, reste libre entre J3 et J2.",
+            "La broche du haut de J2, la plus proche de J3, prend donc le fil blanc (5, PGC) ; le vert (MCLR) en bas.",
             "Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de l'adaptateur.",
             "MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit from tool » coupé.",
             "firmware-arm/v1-icsp/reborn.sh garde une copie de ce que le lapin faisait tourner avant d'écrire.",
@@ -112,9 +115,9 @@ def main() -> int:
     j2 = {}
     for pin, name, col in J2:
         y = JY + (5 - pin) * P
-        add(f'<rect x="{JX - 8}" y="{y - 8}" width="16" height="16" rx="3" fill="{col}" stroke="#ffffff"/>')
+        add(f'<rect x="{JX - 8}" y="{y - 8}" width="16" height="16" rx="3" fill="{col}" stroke="#555555"/>')
         add(f'<text x="{JX - 80}" y="{y + 4}" text-anchor="end" fill="{MUTED}">{pin}</text>')
-        add(f'<text x="{JX - 22}" y="{y + 4}" text-anchor="end" fill="{col}" font-weight="600">{name}</text>')
+        add(f'<text x="{JX - 22}" y="{y + 4}" text-anchor="end" fill="{INK}" font-weight="600">{name}</text>')
         j2[pin] = (JX + 8, y)
 
     # ---- the PICkit's header, upright too: pin 6 free at the top, toward J3
@@ -125,27 +128,32 @@ def main() -> int:
     for pin in range(1, 7):
         y = JY + (5 - pin) * P
         col = next((c for p, _, c in J2 if p == pin), None)
-        add(f'<rect x="{KX - 8}" y="{y - 8}" width="16" height="16" rx="3" fill="{col or "#ffffff"}" '
-            f'stroke="{"#ffffff" if col else "#9a9a9a"}"/>')
+        add(f'<rect x="{KX - 8}" y="{y - 8}" width="16" height="16" rx="3" fill="{col or PIN6}" '
+            f'stroke="#555555"/>')
         label = f'{pin} · {PICKIT[pin]}' + ("" if col else f'  ({t["free"]})')
         weight = 'font-weight="600"' if col else ""
-        add(f'<text x="{KX + 34}" y="{y + 4}" fill="{col or MUTED}" {weight}>{label}</text>')
+        add(f'<text x="{KX + 34}" y="{y + 4}" fill="{INK if col else MUTED}" {weight}>{label}</text>')
         if pin == 1:
             add(f'<text x="{KX + 10}" y="{y + 5}" fill="#ffffff" font-size="12">▶</text>')
         kp[pin] = (KX - 8, y)
 
+    # each wire drawn on a dark edge: the white and the grey would vanish
     for pin, name, col in J2:
         x1, y1 = j2[pin]
         x2, y2 = kp[pin]
-        add(f'<path d="M {x1} {y1} L {x2} {y2}" fill="none" stroke="{col}" stroke-width="3" '
-            f'stroke-linecap="round" opacity="0.92"/>')
+        add(f'<path d="M {x1} {y1} L {x2} {y2}" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>')
+        add(f'<path d="M {x1} {y1} L {x2} {y2}" fill="none" stroke="{col}" stroke-width="3.5" stroke-linecap="round"/>')
+    # the black wire, pin 6, ends in a socket on nothing, between J3 and J2
+    x2, y2 = kp[6]
+    add(f'<path d="M {x2} {y2} L {JX + 40} {y2}" fill="none" stroke="{PIN6}" stroke-width="3.5" stroke-linecap="round"/>')
+    add(f'<rect x="{JX + 22}" y="{y2 - 9}" width="18" height="18" rx="2" fill="{PIN6}"/>')
 
     # ---- the legend and what bites, side by side
     ly = bottom + 40
     add(f'<text x="50" y="{ly}" fill="{INK}" font-weight="600">{t["legend"]}</text>')
     for i, (pin, name, col) in enumerate(J2):
         y = ly + 22 + i * 20
-        add(f'<rect x="50" y="{y - 10}" width="12" height="12" rx="2" fill="{col}"/>')
+        add(f'<rect x="50" y="{y - 10}" width="12" height="12" rx="2" fill="{col}" stroke="#555555"/>')
         add(f'<text x="70" y="{y}" fill="{INK}" font-size="12.5">J2 {pin} {name}'
             f'<tspan fill="{MUTED}">  →  </tspan>PICkit {pin}'
             f'<tspan fill="{MUTED}"> {PICKIT[pin]}</tspan></text>')

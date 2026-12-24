@@ -10,61 +10,69 @@
 <rect x="242" y="212" width="16" height="16" rx="3" fill="none" stroke="#9a9a9a" stroke-dasharray="3 3"/>
 <text x="228" y="224" text-anchor="end" fill="#6b6b6b" font-size="11">6 · free, between J3 and J2</text>
 <rect x="236" y="236" width="28" height="148" rx="4" fill="#2b2b2b"/>
-<rect x="242" y="362" width="16" height="16" rx="3" fill="#7c3aed" stroke="#ffffff"/>
+<rect x="242" y="362" width="16" height="16" rx="3" fill="#15803d" stroke="#555555"/>
 <text x="170" y="374" text-anchor="end" fill="#6b6b6b">1</text>
-<text x="228" y="374" text-anchor="end" fill="#7c3aed" font-weight="600">MCLR</text>
-<rect x="242" y="332" width="16" height="16" rx="3" fill="#c2410c" stroke="#ffffff"/>
+<text x="228" y="374" text-anchor="end" fill="#161616" font-weight="600">MCLR</text>
+<rect x="242" y="332" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#555555"/>
 <text x="170" y="344" text-anchor="end" fill="#6b6b6b">2</text>
-<text x="228" y="344" text-anchor="end" fill="#c2410c" font-weight="600">3V3</text>
-<rect x="242" y="302" width="16" height="16" rx="3" fill="#6b7280" stroke="#ffffff"/>
+<text x="228" y="344" text-anchor="end" fill="#161616" font-weight="600">3V3</text>
+<rect x="242" y="302" width="16" height="16" rx="3" fill="#7c3aed" stroke="#555555"/>
 <text x="170" y="314" text-anchor="end" fill="#6b6b6b">3</text>
-<text x="228" y="314" text-anchor="end" fill="#6b7280" font-weight="600">GND</text>
-<rect x="242" y="272" width="16" height="16" rx="3" fill="#0369a1" stroke="#ffffff"/>
+<text x="228" y="314" text-anchor="end" fill="#161616" font-weight="600">GND</text>
+<rect x="242" y="272" width="16" height="16" rx="3" fill="#9ca3af" stroke="#555555"/>
 <text x="170" y="284" text-anchor="end" fill="#6b6b6b">4</text>
-<text x="228" y="284" text-anchor="end" fill="#0369a1" font-weight="600">PGD</text>
-<rect x="242" y="242" width="16" height="16" rx="3" fill="#161616" stroke="#ffffff"/>
+<text x="228" y="284" text-anchor="end" fill="#161616" font-weight="600">PGD</text>
+<rect x="242" y="242" width="16" height="16" rx="3" fill="#e5e7eb" stroke="#555555"/>
 <text x="170" y="254" text-anchor="end" fill="#6b6b6b">5</text>
 <text x="228" y="254" text-anchor="end" fill="#161616" font-weight="600">PGC</text>
 <text x="678" y="116" fill="#161616" font-weight="600">PICkit 3</text>
 <text x="678" y="132" fill="#6b6b6b" font-size="11">pin 1 at the ▶ arrow</text>
 <rect x="678" y="200" width="44" height="190" rx="8" fill="#b91c1c"/>
-<rect x="692" y="362" width="16" height="16" rx="3" fill="#7c3aed" stroke="#ffffff"/>
-<text x="734" y="374" fill="#7c3aed" font-weight="600">1 · MCLR/VPP</text>
+<rect x="692" y="362" width="16" height="16" rx="3" fill="#15803d" stroke="#555555"/>
+<text x="734" y="374" fill="#161616" font-weight="600">1 · MCLR/VPP</text>
 <text x="710" y="375" fill="#ffffff" font-size="12">▶</text>
-<rect x="692" y="332" width="16" height="16" rx="3" fill="#c2410c" stroke="#ffffff"/>
-<text x="734" y="344" fill="#c2410c" font-weight="600">2 · VDD</text>
-<rect x="692" y="302" width="16" height="16" rx="3" fill="#6b7280" stroke="#ffffff"/>
-<text x="734" y="314" fill="#6b7280" font-weight="600">3 · VSS (GND)</text>
-<rect x="692" y="272" width="16" height="16" rx="3" fill="#0369a1" stroke="#ffffff"/>
-<text x="734" y="284" fill="#0369a1" font-weight="600">4 · ICSPDAT</text>
-<rect x="692" y="242" width="16" height="16" rx="3" fill="#161616" stroke="#ffffff"/>
+<rect x="692" y="332" width="16" height="16" rx="3" fill="#1d4ed8" stroke="#555555"/>
+<text x="734" y="344" fill="#161616" font-weight="600">2 · VDD</text>
+<rect x="692" y="302" width="16" height="16" rx="3" fill="#7c3aed" stroke="#555555"/>
+<text x="734" y="314" fill="#161616" font-weight="600">3 · VSS (GND)</text>
+<rect x="692" y="272" width="16" height="16" rx="3" fill="#9ca3af" stroke="#555555"/>
+<text x="734" y="284" fill="#161616" font-weight="600">4 · ICSPDAT</text>
+<rect x="692" y="242" width="16" height="16" rx="3" fill="#e5e7eb" stroke="#555555"/>
 <text x="734" y="254" fill="#161616" font-weight="600">5 · ICSPCLK</text>
-<rect x="692" y="212" width="16" height="16" rx="3" fill="#ffffff" stroke="#9a9a9a"/>
+<rect x="692" y="212" width="16" height="16" rx="3" fill="#161616" stroke="#555555"/>
 <text x="734" y="224" fill="#6b6b6b" >6 · LVP  (free, between J3 and J2)</text>
-<path d="M 258 370 L 692 370" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
-<path d="M 258 340 L 692 340" fill="none" stroke="#c2410c" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
-<path d="M 258 310 L 692 310" fill="none" stroke="#6b7280" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
-<path d="M 258 280 L 692 280" fill="none" stroke="#0369a1" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
-<path d="M 258 250 L 692 250" fill="none" stroke="#161616" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
+<path d="M 258 370 L 692 370" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 370 L 692 370" fill="none" stroke="#15803d" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 340 L 692 340" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 340 L 692 340" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 310 L 692 310" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 310 L 692 310" fill="none" stroke="#7c3aed" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 280 L 692 280" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 280 L 692 280" fill="none" stroke="#9ca3af" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 258 250 L 692 250" fill="none" stroke="#555555" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M 258 250 L 692 250" fill="none" stroke="#e5e7eb" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M 692 220 L 290 220" fill="none" stroke="#161616" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="272" y="211" width="18" height="18" rx="2" fill="#161616"/>
 <text x="50" y="440" fill="#161616" font-weight="600">the five wires</text>
-<rect x="50" y="452" width="12" height="12" rx="2" fill="#7c3aed"/>
+<rect x="50" y="452" width="12" height="12" rx="2" fill="#15803d" stroke="#555555"/>
 <text x="70" y="462" fill="#161616" font-size="12.5">J2 1 MCLR<tspan fill="#6b6b6b">  →  </tspan>PICkit 1<tspan fill="#6b6b6b"> MCLR/VPP</tspan></text>
-<rect x="50" y="472" width="12" height="12" rx="2" fill="#c2410c"/>
+<rect x="50" y="472" width="12" height="12" rx="2" fill="#1d4ed8" stroke="#555555"/>
 <text x="70" y="482" fill="#161616" font-size="12.5">J2 2 3V3<tspan fill="#6b6b6b">  →  </tspan>PICkit 2<tspan fill="#6b6b6b"> VDD</tspan></text>
-<rect x="50" y="492" width="12" height="12" rx="2" fill="#6b7280"/>
+<rect x="50" y="492" width="12" height="12" rx="2" fill="#7c3aed" stroke="#555555"/>
 <text x="70" y="502" fill="#161616" font-size="12.5">J2 3 GND<tspan fill="#6b6b6b">  →  </tspan>PICkit 3<tspan fill="#6b6b6b"> VSS (GND)</tspan></text>
-<rect x="50" y="512" width="12" height="12" rx="2" fill="#0369a1"/>
+<rect x="50" y="512" width="12" height="12" rx="2" fill="#9ca3af" stroke="#555555"/>
 <text x="70" y="522" fill="#161616" font-size="12.5">J2 4 PGD<tspan fill="#6b6b6b">  →  </tspan>PICkit 4<tspan fill="#6b6b6b"> ICSPDAT</tspan></text>
-<rect x="50" y="532" width="12" height="12" rx="2" fill="#161616"/>
+<rect x="50" y="532" width="12" height="12" rx="2" fill="#e5e7eb" stroke="#555555"/>
 <text x="70" y="542" fill="#161616" font-size="12.5">J2 5 PGC<tspan fill="#6b6b6b">  →  </tspan>PICkit 5<tspan fill="#6b6b6b"> ICSPCLK</tspan></text>
 <text x="420" y="440" fill="#161616" font-weight="600">before plugging in</text>
-<text x="420" y="462" fill="#6b6b6b" font-size="11.5">• The PICkit plugs straight on: its pin 6, free, sticks out between J3 and J2.</text>
-<text x="420" y="482" fill="#6b6b6b" font-size="11.5">• So J2's top pin, the nearest to J3, is pin 5 (PGC, the black wire); pin 1</text>
-<text x="420" y="499" fill="#6b6b6b" font-size="11.5">  (MCLR) at the bottom.</text>
-<text x="420" y="519" fill="#6b6b6b" font-size="11.5">• Check with a meter: GND (pin 3, the middle) has continuity to the adapter's</text>
-<text x="420" y="536" fill="#6b6b6b" font-size="11.5">  negative.</text>
-<text x="420" y="556" fill="#6b6b6b" font-size="11.5">• MPLAB X 6.20 (6.30 no longer knows the PICkit 3); "Power target circuit from</text>
-<text x="420" y="573" fill="#6b6b6b" font-size="11.5">  tool" off.</text>
-<text x="420" y="593" fill="#6b6b6b" font-size="11.5">• firmware-arm/v1-icsp/reborn.sh keeps a copy of what the rabbit ran before it</text>
-<text x="420" y="610" fill="#6b6b6b" font-size="11.5">  writes anything.</text>
+<text x="420" y="462" fill="#6b6b6b" font-size="11.5">• On a six-wire lead: the black wire, the PICkit's pin 6, stays free between</text>
+<text x="420" y="479" fill="#6b6b6b" font-size="11.5">  J3 and J2.</text>
+<text x="420" y="499" fill="#6b6b6b" font-size="11.5">• So J2's top pin, the nearest to J3, takes the white wire (pin 5, PGC); green</text>
+<text x="420" y="516" fill="#6b6b6b" font-size="11.5">  (MCLR) at the bottom.</text>
+<text x="420" y="536" fill="#6b6b6b" font-size="11.5">• Check with a meter: GND (pin 3, the middle) has continuity to the adapter's</text>
+<text x="420" y="553" fill="#6b6b6b" font-size="11.5">  negative.</text>
+<text x="420" y="573" fill="#6b6b6b" font-size="11.5">• MPLAB X 6.20 (6.30 no longer knows the PICkit 3); "Power target circuit from</text>
+<text x="420" y="590" fill="#6b6b6b" font-size="11.5">  tool" off.</text>
+<text x="420" y="610" fill="#6b6b6b" font-size="11.5">• firmware-arm/v1-icsp/reborn.sh keeps a copy of what the rabbit ran before it</text>
+<text x="420" y="627" fill="#6b6b6b" font-size="11.5">  writes anything.</text>
 </svg>

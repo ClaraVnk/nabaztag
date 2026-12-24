@@ -14,7 +14,8 @@ rabbit's firmware. Writing a v1 Reborn's (`reborn.sh`) reads it into
 
 `./mkwiring.py -o wiring.svg` (and `--lang fr -o wiring.fr.svg`) regenerates the picture from its table:
 J2 upright as it stands in the rabbit, the PICkit plugged straight on, its pin 6 free
-between J3 and J2: J2's pin 5 (PGC) at the top, pin 1 (MCLR) at the bottom (Clara, 2026-12-24).
+between J3 and J2 (on a six-wire lead, its black wire): J2's pin 5 (PGC) at the top, pin 1
+(MCLR) at the bottom (Clara, 2026-12-24).
 
 - J2 is MCLR, 3.3v, GND, PGD (RB7), PGC (RB6) in Violet's schematic (the FCC
   filing), the order of a PICkit's own pins 1 to 5: five wires straight
