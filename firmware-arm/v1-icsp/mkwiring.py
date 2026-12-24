@@ -10,11 +10,12 @@ Violet's schematic (the FCC filing,
 3.3v, GND, RB7 (PGD), RB6 (PGC): the order of a PICkit's own pins 1 to 5,
 so the wires go straight across and the PICkit's pin 6 stays free.
 
-Drawn upright as it stands in the rabbit, read from the front: pin 1 at the
-bottom, pin 5 at the top, the PICkit's pin 6 free above them (Clara,
-2026-12-24: « c'est à l'envers, le fil noir est branché sur la première
-broche et la dernière broche du pickit reste libre vers le haut »). J3, the
-bridge's, is the header right above it (../v1-esp32/mkwiring.py).
+Drawn upright as it stands in the rabbit, read from the front (Clara,
+2026-12-24, three corrections in a row: « le fil noir est sur la broche la
+plus proche de J3 », « la broche libre est entre J3 et J2 »): the PICkit
+plugged straight on, its pin 6 free between J3 and J2, so J2's pin 5 (PGC,
+the black wire of Lazare's lead) at the top and pin 1 (MCLR) at the bottom.
+J3, the bridge's, is the header right above (../v1-esp32/mkwiring.py).
 """
 
 from __future__ import annotations
@@ -23,13 +24,13 @@ import argparse
 from pathlib import Path
 
 # J2 as Violet's schematic numbers it (the PICkit pin is the same number),
-# colour. Pin 1 black: the wire Lazare's PICkit lead has there.
+# colour. PGC black: the wire Lazare's PICkit lead has there.
 J2 = [
-    (1, "MCLR", "#161616"),
+    (1, "MCLR", "#7c3aed"),
     (2, "3V3", "#c2410c"),
     (3, "GND", "#6b7280"),
     (4, "PGD", "#0369a1"),
-    (5, "PGC", "#15803d"),
+    (5, "PGC", "#161616"),
 ]
 PICKIT = {1: "MCLR/VPP", 2: "VDD", 3: "VSS (GND)", 4: "ICSPDAT", 5: "ICSPCLK", 6: "LVP"}
 
@@ -42,12 +43,12 @@ TEXT = {
         "j3": "J3 · the bridge's",
         "pickit": "PICkit 3",
         "pickit2": "pin 1 at the ▶ arrow",
-        "free": "free, at the top",
+        "free": "free, between J3 and J2",
         "legend": "the five wires",
         "bite": "before plugging in",
         "notes": [
-            "Upright and numbered backwards seen from the front: pin 1 at the bottom, the black wire on it.",
-            "The PICkit's pin 6 stays free, above J2's pin 5.",
+            "The PICkit plugs straight on: its pin 6, free, sticks out between J3 and J2.",
+            "So J2's top pin, the nearest to J3, is pin 5 (PGC, the black wire); pin 1 (MCLR) at the bottom.",
             "Check with a meter: GND (pin 3, the middle) has continuity to the adapter's negative.",
             "MPLAB X 6.20 (6.30 no longer knows the PICkit 3); \"Power target circuit from tool\" off.",
             "firmware-arm/v1-icsp/reborn.sh keeps a copy of what the rabbit ran before it writes anything.",
@@ -61,12 +62,12 @@ TEXT = {
         "j3": "J3 · celui du pont",
         "pickit": "PICkit 3",
         "pickit2": "broche 1 à la flèche ▶",
-        "free": "libre, en haut",
+        "free": "libre, entre J3 et J2",
         "legend": "les cinq fils",
         "bite": "avant de brancher",
         "notes": [
-            "Vertical et numéroté à l'envers vu de face : la broche 1 en bas, le fil noir dessus.",
-            "La broche 6 du PICkit reste libre, au-dessus de la broche 5 de J2.",
+            "Le PICkit s'enfiche tout droit : sa broche 6, libre, dépasse entre J3 et J2.",
+            "La broche du haut de J2, la plus proche de J3, est donc la 5 (PGC, le fil noir) ; la 1 (MCLR) en bas.",
             "Vérifie au multimètre : GND (broche 3, au milieu) est reliée au moins de l'adaptateur.",
             "MPLAB X 6.20 (la 6.30 ne connaît plus le PICkit 3) ; « Power target circuit from tool » coupé.",
             "firmware-arm/v1-icsp/reborn.sh garde une copie de ce que le lapin faisait tourner avant d'écrire.",
@@ -75,8 +76,8 @@ TEXT = {
 }
 
 BG, INK, MUTED, PCB, LINE = "#fdfdfb", "#161616", "#6b6b6b", "#eef1ec", "#cfcfcf"
-W, H = 1040, 600
-JX, JY, P = 250, 220, 30           # J2: pin 5's centre (the top), pitch down to pin 1
+W, H = 1040, 640
+JX, JY, P = 250, 250, 30           # J2: pin 5's centre (the top), pitch down to pin 1
 KX = 700                           # the PICkit's header x
 
 
@@ -103,6 +104,10 @@ def main() -> int:
     add(f'<rect x="{JX - 14}" y="148" width="28" height="36" rx="4" fill="#ffffff" stroke="#9a9a9a" '
         f'stroke-dasharray="4 3"/>')
     add(f'<text x="{JX - 22}" y="170" text-anchor="end" fill="{MUTED}" font-size="11">{t["j3"]}</text>')
+    # where the PICkit's free pin 6 hangs: between J3 and J2, nothing under it
+    add(f'<rect x="{JX - 8}" y="{JY - P - 8}" width="16" height="16" rx="3" fill="none" stroke="#9a9a9a" '
+        f'stroke-dasharray="3 3"/>')
+    add(f'<text x="{JX - 22}" y="{JY - P + 4}" text-anchor="end" fill="{MUTED}" font-size="11">6 · {t["free"]}</text>')
     add(f'<rect x="{JX - 14}" y="{JY - 14}" width="28" height="{4 * P + 28}" rx="4" fill="#2b2b2b"/>')
     j2 = {}
     for pin, name, col in J2:
@@ -112,7 +117,7 @@ def main() -> int:
         add(f'<text x="{JX - 22}" y="{y + 4}" text-anchor="end" fill="{col}" font-weight="600">{name}</text>')
         j2[pin] = (JX + 8, y)
 
-    # ---- the PICkit's header, upright too: pin 6 at the top, free
+    # ---- the PICkit's header, upright too: pin 6 free at the top, toward J3
     add(f'<text x="{KX - 22}" y="116" fill="{INK}" font-weight="600">{t["pickit"]}</text>')
     add(f'<text x="{KX - 22}" y="132" fill="{MUTED}" font-size="11">{t["pickit2"]}</text>')
     add(f'<rect x="{KX - 22}" y="{JY - P - 20}" width="44" height="{5 * P + 40}" rx="8" fill="#b91c1c"/>')

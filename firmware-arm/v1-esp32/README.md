@@ -44,7 +44,8 @@ No capacitor so far (see "What bites").
 
 On a Mac, a Linux PC or a Raspberry Pi, from the repository's root.
 
-**1. The PIC**, once: the PICkit 3 on J2, the rabbit on its own adapter,
+**1. The PIC**, once: the PICkit 3 plugged straight on J2 (its pin 6 free
+between J3 and J2, [the picture](../v1-icsp/wiring.svg)), the rabbit on its own adapter,
 MPLAB X 6.20 installed. One command fetches the published firmware,
 checks it, keeps a copy of what the rabbit runs (the only way back), makes
 the rabbit's own key, and writes the PIC, verified:
