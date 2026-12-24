@@ -19,10 +19,10 @@ Beta. Lazare, Clara's v1 (a 1.4b board, PIC18LF6525), has run it since
 - its ears moved at the Terrier's word, sounds played, the Advent door
   opened with its tune and its line.
 
-Found on Lazare and fixed since, proven in the emulator but not yet on
-the rabbit (it needs its PIC written again): a sound now plays while it
-arrives, where it used to wait for the whole file; the Advent's lights
-and choreographies play under their sound. Everything here is proven in
+Firmware 31 (2026-12-24, written to Lazare by `v1-icsp/reborn.sh`, its
+bridge on 0.4.0): a sound plays while it arrives, where it used to wait
+for the whole file; the Advent's lights and choreographies play under
+their sound; its ears find their home at each start. Everything here is proven in
 the emulators first ([REBORN.md](REBORN.md), "Proven in the emulator").
 
 Only the 1.4b board has run it. The 2.0b board (PIC18F6627) builds
@@ -44,34 +44,30 @@ No capacitor so far (see "What bites").
 
 On a Mac, a Linux PC or a Raspberry Pi, from the repository's root.
 
-**1. The bridge**, the board on USB. The published release (0.2.0) has
-no adoption key yet, so build it (podman), then write it:
+**1. The PIC**, once: the PICkit 3 on J2, the rabbit on its own adapter,
+MPLAB X 6.20 installed. One command fetches the published firmware,
+checks it, keeps a copy of what the rabbit runs (the only way back), makes
+the rabbit's own key, and writes the PIC, verified:
 
 ```
-sh firmware-arm/v1-esp32/build.sh            # leaves out/v1-bridge.bin
+sh firmware-arm/v1-icsp/reborn.sh PIC18LF6525   # the 1.4b board
+```
+
+It leaves `~/nabaztag-v1-original.hex` and `~/nabaztag-v1.key`: keep
+both. The key never leaves the rabbit: its PIC gives it to its bridge at
+each start, and the bridge checks every later update (two signatures)
+before the PIC takes it. Unplug the PICkit's USB when it is done.
+
+**2. The bridge**, the board on USB (a data cable): the published release
+(0.4.0), checked against its SHA-256 before anything is written.
+
+```
 sh firmware-arm/v1-c3/c3.sh setup            # once
-sh firmware-arm/v1-c3/c3.sh flash reborn     # writes the local build
+sh firmware-arm/v1-c3/c3.sh flash reborn
 ```
 
-**2. The PIC**, once: the PICkit on J2, the rabbit on its own adapter.
-First keep a copy of what the rabbit runs: it is the only way back.
-
-```
-cd firmware-arm/v1-icsp
-./read.sh ~/my-v1-original.hex PIC18LF6525   # keep this file
-cd ../v1-native
-openssl rand -hex 32 > ~/my-v1.key           # the rabbit's own key: keep it
-podman build -t v1native-toolchain -f Containerfile .
-podman run --rm -v "$PWD:/src:Z" -w /src v1native-toolchain \
-    sh -c 'make clean && make loader app LINK=esp'
-python3 mkimage.py full --loader out/18f6525/loader.hex \
-    --app out/18f6525/app-30.hex --key ~/my-v1.key --out ~/my-v1-reborn.hex
-ipecmd.sh -P18LF6525 -TPPK3 -E                             # erase
-ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F$HOME/my-v1-reborn.hex  # write, verify
-```
-
-The PIC's image is not published yet: each one carries its rabbit's key,
-and the PIC takes an update only under that key.
+Later updates, the PIC's and the bridge's, are a click on the rabbit's
+page on the Terrier.
 
 **3. The wires.** Unplug the rabbit. Take the Wi-Fi card out of its slot.
 Four wires from J3 to the board (picture below). Plug the rabbit in.
@@ -134,8 +130,9 @@ from its own page, on the access point's side only, and goes back to its
 old image by itself if the new one does not hold 30 s. A USB cable
 (`c3.sh flash reborn`) always writes anything: that is the owner's way.
 
-To put the rabbit back as it was: the two `ipecmd.sh` lines of step 2
-with the copy you kept, and the card back in its slot.
+To put the rabbit back as it was: `ipecmd.sh -P18LF6525 -TPPK3 -E`, then
+`ipecmd.sh -P18LF6525 -TPPK3 -M -Y -F$HOME/nabaztag-v1-original.hex`,
+and the card back in its slot.
 
 ## How it works
 
@@ -170,7 +167,7 @@ in `docs/RUNBOOK.md`.
   3V3 wire before plugging USB into the board inside the rabbit.
 - **Wires 3 and 4 cross names**: the rabbit's RX goes to the board's TX.
 - **`make` alone builds the test key in.** Fine for the emulator, not for
-  a rabbit: build the image with your own key, as in step 2.
+  a rabbit: `v1-icsp/reborn.sh` (step 1) makes the rabbit's own key.
 - **The set-up network's list was empty on Lazare** (2026-12-22): fixed,
   the bridge now scans while its access point is open. A typed network
   name works either way.
