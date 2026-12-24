@@ -107,6 +107,9 @@ ENV NAB_BOOT_HTTPS_HOST=$BOOT_HTTPS_HOST NAB_BOOT_FLOOR=$BOOT_FLOOR NAB_KX_HTTPT
 
 # Apply our source modifications (idempotent, prints what landed).
 COPY apply-mods.py /build/apply-mods.py
+# mtl_opt (2026-12-24): the bytecode optimiser the step runs after
+# mtl_compiler, and the decoder it reads with.
+COPY tools/mtl_opt.py tools/mtl_dis.py /build/tools/
 COPY pages/ /build/pages/
 COPY boot-mods/ /build/boot-mods/
 
