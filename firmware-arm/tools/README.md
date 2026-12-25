@@ -506,6 +506,23 @@ float globals are still rejected outright.
 These come incrementally — each is ~30-100 lines added with a fresh
 byte-identical test case to anchor it.
 
+## `mtl_opt.py` — a smaller bytecode, the same program
+
+`mtl_opt.py` rewrites a compiled `.bin` without changing what it does: a
+jump to a `ret` becomes the `ret`, a push made only to be dropped goes, code
+no path reaches goes. No function or global is ever renumbered, so whatever
+calls into the bytecode by number still lands in the same place. The
+apply-mods step `mtl_opt` runs it on the bootloader (1.2.1.6: 24,677 ->
+24,001 bytes).
+
+```sh
+python3 -I mtl_opt.py in.bin -o out.bin --stats
+python3 -I test_mtl_opt.py          # also in run-tests.sh
+```
+
+Its whole-rabbit proof is `../emulator/tools/mtl-opt-proof.sh`
+(`docs/RUNBOOK.md`, "The bytecode optimiser").
+
 ## `mtl_pyc.py` — Python source compiler (Phase 7b)
 
 The "view as Python" forward path: write Metal programs in idiomatic

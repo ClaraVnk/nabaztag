@@ -1260,8 +1260,9 @@ changing what it does: a jump to a `ret` becomes the `ret`, a push made only
 to be dropped goes, code no path reaches goes; no function or global is
 ever renumbered. The apply-mods step `mtl_opt` runs it on the bootloader
 after `mtl_compiler` (obj/dumpbc.c), so it frees flash: Naboot 1.2.1.6's
-bootloader 24 677 -> 24 001 bytes. It is in no mode yet: a mode takes it
-after that mode's emulator proofs and Nabazprout.
+bootloader 24 677 -> 24 001 bytes. Only the test mode `naboot-1.2.1.8-metal`
+(below) takes it so far; a release takes it after its emulator proofs and
+Nabazprout.
 
 ```sh
 python3 -I firmware-arm/tools/mtl_opt.py in.bin -o out.bin --stats
@@ -1286,7 +1287,8 @@ function starts, operands, locals inside their frame, globals by index,
 jumps on an instruction of their own function, no function falling into the
 next) before it replaces the bootloader. One broken rule: nothing is loaded
 and the rabbit restarts, reset reason 7. A call to a function number past
-the table restarts it too, reason 8. In no mode yet.
+the table restarts it too, reason 8. Only in the test mode
+`naboot-1.2.1.8-metal` (below) so far.
 
 ```sh
 # the real runtime under both (same verdicts), then six runtimes each broken
@@ -1320,6 +1322,18 @@ not start, kx or TLS); transcripts alike 52/72 between the controls, 49/72
 with the optimiser. vm-verify-proof on the metal ELF: 63 PASS / 9 FAIL with
 and without, same final state; the six broken runtimes refused (reason 7),
 where the control ran five to RUN and crashed on the truncated one.
+
+Signed by the release workflow (by hand, `-f mode=naboot-1.2.1.8-metal`,
+run 51680490500) as a **draft** release, never published: its Nab.bin is the
+build above but the build date (6 bytes, twice the stamp), both signatures
+verify (`verify_sim.py`, `--slh-header`). Offered to Nabazprout alone as
+`naboot-<mac>.signed.sim` in the Terrier's OTA directory (`podman cp`).
+
+2026-12-25, Nabazprout: the image went over inside the TLS session (123,648
+bytes, 3.3 s), the rabbit restarted on it (its boot URL's `z=` is the build
+date, 2612242244, the Terrier logged it "confirmed running"), then TLS 1.3,
+the runtime served, the session bound and sounds played inside it. Still to
+see on the rabbit: ears, sound and button, and a day without a drop.
 
 ## 6. The JTAG station
 

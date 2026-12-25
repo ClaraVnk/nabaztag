@@ -259,6 +259,16 @@ is an open one. The check carries its author's own doubt —
 `/* FIXME: 20170822: Really necessary ? */` — eleven years after the bytecode
 it has to agree with.
 
+A change to the bytecode itself, not to its source, is proven against every
+scenario at once. `tools/mtl-opt-proof.sh` runs them all on the bootloader as
+built, as built a second time (the emulator's own noise) and through
+`firmware-arm/tools/mtl_opt.py`; the verdicts and final states must be the
+same. `tools/vm-verify-proof.sh` does the same with and without the VM's
+`vm_verify` check, then feeds it six runtimes each broken on one rule
+(`tools/mtl_mutate.py`): the check must refuse every one (reset reason 7).
+Commands and results: `docs/RUNBOOK.md`, "The bytecode optimiser" and "A
+runtime checked before it is loaded".
+
 ## What it already answers
 
 **How much an HTTP answer may weigh, 2026-11-11.** Both HTTP clients -- the
