@@ -1,0 +1,6 @@
+# jsdom, to run a page's own JavaScript the way a phone's browser does
+# (config-wifi-pick.sh). Alpine, as every tool here.
+FROM docker.io/library/node:22-alpine
+WORKDIR /j
+RUN npm install --no-audit --no-fund jsdom@26 >/dev/null
+ENV NODE_PATH=/j/node_modules

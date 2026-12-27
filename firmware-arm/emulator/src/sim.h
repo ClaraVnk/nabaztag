@@ -154,7 +154,7 @@ struct sim_event {
   /* `rfid <16 hex>`: the tag's eight bytes; arg says whether one is there. */
   uint8_t  tag[8];
   /* `get <path>`: the page the phone asks for. */
-  char     path[128];   /* a setup save with its server is 66 characters (2026-11-18) */
+  char     path[512];   /* the whole setup form, as a browser sends it, is ~160 (2026-12-27) */
 };
 
 /* The scenario, parsed once from a file. */

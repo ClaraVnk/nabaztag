@@ -786,6 +786,18 @@ keeps each answer whole. `tools/config-pages.sh <Nab.elf>` runs
 page plain with its fields filled, the stylesheet and the fixed pages
 gzipped behind the right Content-Type.
 
+`tools/config-wifi-pick.sh <Nab.elf>` checks that a network picked in the
+setup page's list is the one the rabbit joins (a user, 2026-12-27: after a
+flash the list did nothing, he had to type the name). The rabbit knows a
+network "Ancien" (`mkconf.py`); the page and `/v.js` it serves run in jsdom
+(`tools/jsdom/Containerfile`, `tools/config-wifi-pick.js`), which picks
+"Terrier" and sends the whole form in page order; the rabbit must join
+"Terrier". On naboot 1.2.1.8 it fails: the "or type the SSID" field still
+holds "Ancien", is sent after the list, and Violet's `useparam` keeps the
+last. The fix (`pages/page_a.html`): picking in the list copies the name
+into that field. A path in a scenario's `get` may now be 512 characters:
+the whole form is ~160, and at 128 its `z=1` was cut off.
+
 ## Naboot 1.2.0.0's first boot over HTTPS
 
 `boot_https` sends kx.jsp and bc.jsp to the pinned warren on port 443, the
