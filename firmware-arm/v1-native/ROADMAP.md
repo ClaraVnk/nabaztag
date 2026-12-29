@@ -1,104 +1,82 @@
 # Nabaztag v1: our firmware, the road ahead
 
-Where the native firmware for the Nabaztag v1 (2005, PIC18LF6525 or
-PIC18F6627, Prism 2.5 Wi-Fi card) stands and what comes next, in order.
-Each step is proven in the v1 emulator first (`../emulator/tools/`), then
-confirmed on Lazare, Clara's 1.4b, one PICkit write per proven fix.
+Where our firmware for the Nabaztag v1 (2005, PIC18LF6525 or PIC18F6627)
+stands and what comes next, in order (2026-12-29). Each step is proven in
+the v1 emulator first (`../emulator/tools/`), then confirmed on Lazare,
+Clara's 1.4b.
 
-## Done (2026-11-25)
+It comes in two builds:
 
-- **Boot, loader, signed updates.** Our loader checks the application with
-  HMAC-SHA-256 and a key per rabbit; frame 10 offers an update, the rabbit
-  fetches `/vl/v1/fw`, writes slot A or B, falls back on a broken image.
-  Violet's firmware can never be updated over the network (proven): ours
-  needs the PICkit once.
-- **Reaches the Terrier on a real v1.** Four causes found on Lazare through
-  EEPROM reports read over ICSP (`../v1-icsp/card-report.py`): card strobes
-  held one cycle instead of Violet's eight; card set-up differences; the
-  DHCP discover asking for a broadcast reply, which an access point sending
-  broadcasts at an OFDM rate never delivers to an 802.11b card.
-- **Diagnostics without a serial cable.** The card report, the boot count
-  and reset cause, a network report every 40 s (DHCP, DNS, TCP, HTTP, the
-  card's events, the access point, our MAC), in the PIC's EEPROM.
+- **Reborn** (`LINK=esp`): the Wi-Fi card out, an ESP32-C3 bridge on J3 in
+  its place ([`../v1-esp32/`](../v1-esp32/README.md)). This is the one
+  released, the one Lazare runs and the one new work goes to.
+- **The card's build**: the rabbit's own Prism 2.5 card, open or WEP
+  networks only, in the clear. It fills the 1.4b's PIC (40,432 of 40,960
+  bytes): nothing more goes in without taking something out.
 
-## 1. The rabbit's own functions (done; the sound proven on Lazare 2026-11-30)
+An owner who does not want to open the rabbit has the relay
+([`../v1-relay/`](../v1-relay/README.md)), beside Violet's own firmware.
 
-Frames from the Terrier, the rabbit's reports in `sd=` as Violet's v1:
+## Done
 
-| | Firmware | Terrier |
+| | Proven on Lazare | |
 |---|---|---|
-| Ears to a place (frame 11), one after the other | done | done (#499) |
-| An ear that restarted the rabbit never driven again | done | — |
-| LEDs (frame 12): the weather in Violet's belly colours | done | done |
-| Sounds (frame 13): Faire parler, fetched then played | done | done |
-| Asleep (frame 14): LEDs out for the night | done | done |
-| Settings (frame 15): network and server, next boot | done | no form yet |
-| Head: click, double click, long press (`sd=`) | done | click replays, double drops, long adopts |
-| Ears turned by hand (`sd=8R0L`): lovers' ears | done | done |
-| Sound switch (AN0, three positions, as Violet reads it) | read at start-up, reported (`vl=`), silent obeyed | shown |
-| The sound's bytes checked (`sc=`), its pace reported (`sp=`) | done | read |
+| Boot, loader, two slots, the old image kept when the new one is refused | yes | 2026-11-25; the refusal, 2026-12-23 |
+| The rabbit's own functions: ears, LEDs, sounds, night, the head's presses, ears turned by hand | yes; it speaks since 2026-11-30 | sections 6 and 8 of [DESIGN.md](DESIGN.md) |
+| Everyday use: the ears' home found at each start, a blocked ear left alone, a sound once the ears are still, a queue said in one go | firmware 31 runs there since 2026-12-24; what it measures (`eh=`) is not noted yet | `../emulator/tools/v1-everyday-proof.sh` |
+| **The house's Wi-Fi, WPA2 or WPA3**, by the bridge | it joins its house's; which of the two is not noted | 2026-12-22 |
+| The adoption key by five colours, TLS 1.3 to the Terrier, commands at once | yes | 2026-12-22, [REBORN.md](../v1-esp32/REBORN.md) |
+| A sound of up to a minute, played while it arrives; choreographies and scenes under their sound | firmware 31 | 2026-12-24 |
+| The PIC written from the published release in one command | yes, its steps | `../v1-icsp/reborn.sh`, 2026-12-24 |
+| The Terrier's side: the rabbit's page (versions, updates, bridge, signal, ears), the guide with its wiring, the API, signs of life | on the Terrier | 2026-12-21 to 25 |
 
-On Lazare (2026-11-30): it speaks, once the serial flash is read with
-Violet's opcode E8 (52 misreads on its chip). Still to see there: which ear
-is left (the dead right one is the one that gets marked), the switch's
-three positions (it read FD/FE in all three).
+Published: `v1-reborn-31` (the PIC, "Reborn 3.1" on the Terrier),
+`v1-bridge-0.4.0`, `v1-relay-0.3.0`. Lazare runs the first two.
 
-## 2. Everyday use (firmware done 2026-12-16, to confirm on Lazare)
+WPA2 in the PIC itself, once the next step here, is dropped: it takes
+9,440 bytes where 530 are free, a new firmware in the Wi-Fi card, and
+would still leave the rabbit without TLS. The bridge does all of it.
 
-Proven in the emulator against the firmware before
-(`../emulator/tools/v1-everyday-proof.sh`), not yet on a rabbit:
+## 1. The PIC updated from the Terrier's page
 
-| | Firmware | Terrier |
-|---|---|---|
-| The ears' home: the gap of the wheel found at each start, as Violet's v2 does; the hole after it is place 15, two before upright | done | nothing to change: frame 11's places are the wheel's now |
-| An ear with no hole for 3 s left alone until the next start; an ear driven at three restarts in a row never driven again (one until now) | done | — |
-| `eh=`: what each ear found (state, the gap's length, holes before it) | done | to read and show (DESIGN.md section 8) |
-| A sound played once the ears are still, never under a turning ear | done | — |
-| Sounds while asleep held back: not fetched while the answer carries frame 14 | done | nothing to change (it keeps the sound and offers it again) |
-| A queue of more than one sound: the poll after a sound goes at once | done | nothing to change (its queue comes out one after the other) |
-| `st=00` on the first poll of a start only, also after 65 536 polls | done | — |
-| Frame 15 from the page: change network or server without the Pi | done (2026-11-25) | no form yet |
-| The Terrier's page for a native v1: its own card (firmware version, update button, the diagnostic read back when it reaches the Terrier) | — | to do |
+The bridge has it since 0.4.0: it fetches the PIC's image, checks its two
+signatures, and hands it to the PIC under the rabbit's own key. **Proven in
+the emulators only.** The one try on a rabbit (Lazare, 2026-12-23, 30 to
+31) was refused by its loader, the image not being signed with the key
+written in that rabbit; 31 went in by PICkit the next day.
 
-Then on Lazare, one PICkit write (`build-rabbit.sh`, v=31): the gap's
-length its wheels really give (`eh=`), the right ear left alone after three
-restarts, the left one upright from anywhere, a queue said in one go. (The
-coding is settled: the Terrier sends a v1 ADPCM2 only, since 2026-12-01.)
+Lazare now has what the update needs: firmware 31, which tells its bridge
+that key, and the bridge 0.4.0. Left:
 
-The 6525 is full: the application is 40 432 of 40 960 bytes (four
-library routines went to make room, DESIGN.md section 6). What comes next
-in the application must first take something out, or live on the 6627.
+- a version 32, the first that can be offered to it;
+- its update by a click on the page, with no PICkit, read back after;
+- the bridge's own next version the same way, and the "restart" button:
+  neither is noted as run on a rabbit.
 
-A few days of Lazare on it before anyone else.
+## 2. To look at on Lazare
 
-## 3. WPA2
+- the colours of the adoption: orange (red with green at half), and the
+  LEDs' order against the page's drawing;
+- the ears at rest: upright from anywhere, and the gap their wheels give
+  (`eh=`);
+- the sound button: normal, loud, silent, one press each, as the page says;
+- the "old radio" crackle heard on 2026-11-30: still there or not;
+- the 3.3 V rail with the bridge transmitting: 3.2 V or more
+  ([REBORN.md](../v1-esp32/REBORN.md), "To measure on the rabbit").
 
-The Prism 2.5 of Lazare runs station firmware 1.4.2: no WPA. The way:
+## 3. The 2.0b board
 
-1. **The card's firmware to 1.7.4** (Intersil's, kept off the public
-   repository): written by our firmware through the card's download mode,
-   proven in the emulator, tried first on Gengar's spare card, never on
-   Lazare's before that.
-2. **Host encryption**: the Prism 2.5 has no AES engine, but leaves the
-   encryption to the host (as Linux's hostap driver did): the PIC does
-   CCMP itself, about 40 ms for a poll, a few seconds for a sound.
-3. **The WPA2 handshake in the PIC**: the four messages (HMAC-SHA1,
-   PRF, the group key unwrapped with AES). The PMK (PBKDF2, 4096 rounds,
-   about 30 s on the PIC) computed by the Terrier or the Pi and sent once
-   by frame 15.
-4. Proven in the emulator against hostapd (as the v2's WPA3 was), then on
-   a real access point in WPA2-only mode.
+`v1-reborn-31` has an image for it (PIC18F6627). It is built and signed and
+has never run on a rabbit: it needs an owner with a 2.0b and a PICkit, who
+keeps the copy of the original firmware `reborn.sh` makes first.
 
-## 4. Getting it to other owners
+## 4. Easier for other owners
 
-- **The case for it**, on the Terrier's v1 guide once Lazare has run it for
-  a while: updates over the network for ever after one PICkit write, a
-  faster start, a diagnostic instead of a silent blue belly, ears that
-  cannot restart the rabbit, the Terrier's functions (weather, sounds,
-  night, head), WPA2 when step 3 is done.
-- **The install**: today a PICkit and the rabbit opened. A Raspberry Pi
-  ICSP station (as the v2's JTAG station: a few wires, three commands)
-  would take the PICkit away; its key generated with the owner, the
-  rabbit's Violet firmware read and kept first so it can always go back.
-- **The way back**: Violet's firmware and its configuration page are kept
-  (pages 0-3 of the serial flash are never written), one ICSP write away.
+- **The install without a PICkit**: a Raspberry Pi ICSP station, as the
+  v2's JTAG station (a few wires, one command). Not started.
+- **The relay on a second board**, Seeed's XIAO ESP32C3: written
+  ([#371](https://github.com/ClaraVnk/nabaztag/pull/371)), waits for a real
+  board. The SuperMini's is proven and released.
+- **The way back** stays: Violet's configuration (pages 0-3 of the serial
+  flash) is never written, and the original firmware, read before the first
+  write, goes back with the PICkit.

@@ -4,7 +4,8 @@ What is done and what comes next.
 
 The long, dated story of every phase — what was tried, what broke, what was
 measured — lives in **[`docs/HISTORY.md`](HISTORY.md)**, unabridged. This
-is the short version.
+is the short version. The Nabaztag v1 has its own:
+[`firmware-arm/v1-native/ROADMAP.md`](../firmware-arm/v1-native/ROADMAP.md).
 
 **Done — Naboot 1.1.0.0 (2026-11; a beta, emulator only; all of it shipped in 1.2.0.0)**
 
