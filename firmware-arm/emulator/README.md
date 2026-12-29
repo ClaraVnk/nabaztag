@@ -794,7 +794,7 @@ network "Ancien" (`mkconf.py`); the page and `/v.js` it serves run in jsdom
 "Terrier" and sends the whole form in page order; the rabbit must join
 "Terrier". On naboot 1.2.1.8 it fails: the "or type the SSID" field still
 holds "Ancien", is sent after the list, and Violet's `useparam` keeps the
-last. The fix (`pages/page_a.html`): picking in the list copies the name
+last. The fix (`../pages/page_a.html`): picking in the list copies the name
 into that field. A path in a scenario's `get` may now be 512 characters:
 the whole form is ~160, and at 128 its `z=1` was cut off.
 
