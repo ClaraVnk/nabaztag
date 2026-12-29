@@ -2,9 +2,10 @@
 
 A v1 whose Wi-Fi is the ESP32-C3 bridge (README.md) can do what its PIC
 never could: agree a key with the Terrier, prove itself with it, and keep
-its traffic inside TLS. This is the design. Nothing here is released yet;
-it is proven in the emulators (see "Steps"), and Lazare has run it since
-2026-12-22 (README.md, "Where it stands"). Part two, below, is the
+its traffic inside TLS. This is the design. It
+is released (`v1-bridge-0.4.0`, `v1-reborn-31`), proven in the emulators
+(see "Steps"), and Lazare has run it since 2026-12-22 (README.md, "Where it
+stands"). Part two, below, is the
 hardware, the serial line and the bridge's firmware.
 
 The goal is parity with a Nabaztag:tag under Naboot and with a Karotz:

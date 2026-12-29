@@ -325,7 +325,7 @@ Done in phase 2 (2026-11-24, `../emulator/tools/v1-loader-proof.sh`):
   EEPROM read path and its content from the hex, the PIC's flash kept
   across runs (`--pic-flash`) so that a run cut short is a power cut.
 
-Done on 2026-12-16, **everyday use** (ROADMAP.md section 2;
+Done on 2026-12-16, **everyday use** (ROADMAP.md, "Done";
 `../emulator/tools/v1-everyday-proof.sh`, each point against the firmware
 before it):
 

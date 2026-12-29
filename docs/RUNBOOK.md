@@ -3018,7 +3018,7 @@ V1_NOSOUND=1 V1_FAST=1 V1_EARS="10 10" V1_ASLEEP=6 V1_AWAKE=9999 V1_SECONDS=1500
   restarts that rabbit is not in the emulator.
 
 **Everyday use on the native v1 firmware (2026-12-16, emulator only).**
-ROADMAP section 2, the firmware's side: the ears find their home on the
+The firmware's side: the ears find their home on the
 wheel's gap at each start (the hole after it is place 15, two before
 upright, as Violet's v2 and as the Terrier's program for Violet's v1
 firmware); an ear with no hole for 3 s is left alone until the next start,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Everyday use on the native v1 firmware (v1-native/ROADMAP.md section 2),
+# Everyday use on the native v1 firmware (v1-native/ROADMAP.md, "Done"),
 # on Lazare's board in the v1 emulator, each point against the firmware
 # before it (V1_BASE, built here from git): the witness first, then the
 # control that must fail.

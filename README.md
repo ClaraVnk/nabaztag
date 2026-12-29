@@ -13,8 +13,8 @@
 
 <p align="center">
   <a href="https://terrier.cyberloutre.fr/"><img src="https://img.shields.io/badge/warren-Le%20Terrier-8957e5?style=flat-square" alt="Le Terrier, the hosted warren"></a>
-  <img src="https://img.shields.io/badge/firmware-Naboot%201.2.1.7-8957e5?style=flat-square" alt="Naboot 1.2.1.7">
-  <a href="https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.1"><img src="https://img.shields.io/badge/Karotz-Terrier%20OS%201.0.1%20%C2%B7%20Linux%206.1-8957e5?style=flat-square" alt="Terrier OS 1.0.1, Linux 6.1"></a>
+  <img src="https://img.shields.io/badge/firmware-Naboot%201.2.1.8-8957e5?style=flat-square" alt="Naboot 1.2.1.8">
+  <a href="https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.3"><img src="https://img.shields.io/badge/Karotz-Terrier%20OS%201.0.3%20%C2%B7%20Linux%206.1-8957e5?style=flat-square" alt="Terrier OS 1.0.3, Linux 6.1"></a>
   <a href="https://github.com/ClaraVnk/terrier-ha"><img src="https://img.shields.io/badge/HACS-integration-41BDF5?style=flat-square&logo=home-assistant&logoColor=white" alt="HACS integration"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="License: Apache 2.0"></a>
 </p>
@@ -34,10 +34,10 @@ project brings them back:
 ## Which rabbit?
 
 - **Nabaztag:tag (v2, 2006)** — the rabbit this project was built on, tested
-  every day on real hardware. Naboot 1.2.1.7, stable.
+  every day on real hardware. Naboot 1.2.1.8, stable.
   Guide: <https://terrier.cyberloutre.fr/naboot> · details: [`docs/NABOOT.md`](docs/NABOOT.md).
 - **Nabaztag:tag with a TagTagTag board (a v2 on [Pynab](https://github.com/nabaztag2018/pynab))**
-  — beta, on Le Terrier (client 0.1.24, 27 November 2026), as one more Pynab service: the Terrier's client
+  — beta, on Le Terrier (client 0.1.33, 27 December 2026), as one more Pynab service: the Terrier's client
   (the Karotz's, the same binary on the Pi Zero) talks to Pynab's `nabd` on
   the rabbit and moves nothing itself. Pynab stays the master and keeps
   everything it does alone; with the client stopped or uninstalled the
@@ -71,11 +71,17 @@ project brings them back:
     once over MQTT, signed updates (Ed25519 + ML-DSA-65) on the owner's
     click, a setup page like Naboot's. **On 22 December 2026 Lazare was
     reborn**: flashed, adopted by its colours, and it moved its ears at
-    the Terrier's word, the first v1 driven live.
+    the Terrier's word, the first v1 driven live. It now runs the published
+    [Reborn 3.1](https://github.com/ClaraVnk/nabaztag/releases/tag/v1-reborn-31)
+    and [bridge 0.4.0](https://github.com/ClaraVnk/nabaztag/releases/tag/v1-bridge-0.4.0).
+    Only the 1.4b board has run it; updating the PIC over the air is proven
+    in the emulators, not on a rabbit yet.
+    [Quick start](firmware-arm/v1-esp32/README.md) ·
+    [what comes next](firmware-arm/v1-native/ROADMAP.md).
 
   It has no microphone and no RFID reader.
 - **Karotz (v3, 2011)** — works, on Le Terrier, two ways:
-  - **Terrier OS** (beta, [1.0.1](https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.1)): our build of
+  - **Terrier OS** (beta, [1.0.3](https://github.com/ClaraVnk/nabaztag/releases/tag/terrier-os-1.0.3)): our build of
     [LapinLibre](https://github.com/sweetlilmre/LapinLibre), written to a USB
     key with Raspberry Pi Imager ([the guide](https://terrier.cyberloutre.fr/karotz);
     `karotz/lapinlibre/`). The Wi-Fi is set in Imager, WPA3 included; the
@@ -90,7 +96,8 @@ project brings them back:
   included, each one made to answer on a real Karotz by
   `karotz/kernel/drivers-check.sh` (17 of 17 on Gengar). Terrier OS 1.0.1
   (December 2026) fixes Wi-Fi on access points with management frame
-  protection (WPA3/WPA2 transition) and the head button under Linux 6.1.
+  protection (WPA3/WPA2 transition) and the head button under Linux 6.1;
+  1.0.3 installs an update from the rabbit's page at the next start.
 
   Either way the client adopts it like a v2 (its own key, TLS 1.3), takes the
   same commands, updates itself signed, and sends a Wi-Fi and a diagnostic
