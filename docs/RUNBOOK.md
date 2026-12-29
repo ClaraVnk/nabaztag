@@ -1260,9 +1260,8 @@ changing what it does: a jump to a `ret` becomes the `ret`, a push made only
 to be dropped goes, code no path reaches goes; no function or global is
 ever renumbered. The apply-mods step `mtl_opt` runs it on the bootloader
 after `mtl_compiler` (obj/dumpbc.c), so it frees flash: Naboot 1.2.1.6's
-bootloader 24 677 -> 24 001 bytes. Only the test mode `naboot-1.2.1.8-metal`
-(below) takes it so far; a release takes it after its emulator proofs and
-Nabazprout.
+bootloader 24 677 -> 24 001 bytes. The modes `naboot-1.2.1.8-metal` (the test
+image) and `naboot-1.2.1.9` (the next release, both below) take it.
 
 ```sh
 python3 -I firmware-arm/tools/mtl_opt.py in.bin -o out.bin --stats
@@ -1287,8 +1286,8 @@ function starts, operands, locals inside their frame, globals by index,
 jumps on an instruction of their own function, no function falling into the
 next) before it replaces the bootloader. One broken rule: nothing is loaded
 and the rabbit restarts, reset reason 7. A call to a function number past
-the table restarts it too, reason 8. Only in the test mode
-`naboot-1.2.1.8-metal` (below) so far.
+the table restarts it too, reason 8. In the modes `naboot-1.2.1.8-metal` and
+`naboot-1.2.1.9` (below).
 
 ```sh
 # the real runtime under both (same verdicts), then six runtimes each broken
@@ -1334,6 +1333,48 @@ bytes, 3.3 s), the rabbit restarted on it (its boot URL's `z=` is the build
 date, 2612242244, the Terrier logged it "confirmed running"), then TLS 1.3,
 the runtime served, the session bound and sounds played inside it. Still to
 see on the rabbit: ears, sound and button, and a day without a drop.
+
+### Naboot 1.2.1.9 (the next release, 2026-12-29)
+
+`naboot-1.2.1.9` is 1.2.1.8 plus `mtl_opt` and `vm_verify`: the steps of
+`-metal` under a number of its own. Built from main, it also has the setup
+page of #387. Not signed, not released, on no rabbit yet; what the metal
+image still has to show on Nabazprout (above) comes before its release.
+
+```sh
+./build.sh --mode naboot-1.2.1.9 --remote <dev-vm> --runtime podman     # and naboot-1.2.1.8, the witness
+flock -o ~/heavy.lock firmware-arm/emulator/tools/mtl-opt-proof.sh \
+    --elf <bin/naboot-1.2.1.8/Nab.elf> --mode naboot-1.2.1.9
+flock -o ~/heavy.lock firmware-arm/emulator/tools/vm-verify-proof.sh \
+    --elf <bin/naboot-1.2.1.9/Nab.elf> --mode naboot-1.2.1.9
+STEPS=$(python3 firmware-arm/emulator/tools/emu-steps.py naboot-1.2.1.9) \
+    firmware-arm/emulator/tools/config-wifi-pick.sh <bin/naboot-1.2.1.9/Nab.elf>
+fs flash --resident <1.2.1.8 Nab.elf> --image <1.2.1.9 Nab.elf> --expect BOOTS-NEW   # fs: the 1.2.1.8-space section
+```
+
+2026-12-29, away from the dev VM, with neither Rocky nor Arm's tarball: the
+Dockerfile's and Containerfile's steps run natively on Ubuntu 24.04, with
+Ubuntu's gcc-arm-none-eabi 12.2.rel1. The witness for that compiler: 9a026e2's
+`-metal` rebuilt with the CI's build mark has the size of the signed image,
+123,648 bytes, 722 of them different. Rebuild with `build.sh` before a release.
+
+- Nab.bin: 1.2.1.8 from this main 123,724 bytes, 1.2.1.9 123,680 (3,296
+  spare); preflight passes on both. The bootloader is mtl_opt(1.2.1.8's)
+  but for the version digit and the build date (`cmp`: 9 bytes).
+- vm-verify-proof: 63 PASS / 9 FAIL with and without the check, same final
+  state (the nine fail without the check too); the six broken
+  runtimes refused (reason 7), where the control ran five and crashed on the
+  truncated one; the TLS, HTTPS, OpenJabNab, Violet and first hybrid runtimes
+  all accepted, same final state as the control.
+- mtl-opt-proof: 63 PASS / 9 FAIL in all three runs, the same verdict and final
+  state for every scenario; transcripts alike 47/72 between the two controls
+  and 47/72 with the optimiser.
+- config-wifi-pick: PASS; the `-metal` image, before #387, FAILs.
+- flashsim: 1.2.1.8 writes 1.2.1.9 and 1.2.1.9 writes 1.2.1.8 back, both boot.
+
+Not run: `xmpp-tls-proof.sh` and the update inside the session, which need
+the Terrier's image and, for the update, a signed one. Both belong to the
+release (section 2).
 
 ## 6. The JTAG station
 

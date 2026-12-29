@@ -4,15 +4,20 @@
 #   firmware-arm/emulator/tools/vm-verify-proof.sh --elf <Nab.elf> --mode <naboot-x.y.z.w> \
 #       [--hybrid <runtime.hybrid>] [--runtime podman]
 #
-# Two emulators of the same release (--mode, as mtl-opt-proof.sh): its own
-# steps (control) and its steps plus vm_verify (fix), both running the
-# bootloader lifted from the Nab.elf.
+# Two emulators of the same release (--mode, as mtl-opt-proof.sh): its steps
+# without vm_verify (control) and with it (fix), both running the bootloader
+# lifted from the Nab.elf. A mode that carries the step has it taken out of
+# the control (naboot-1.2.1.9, 2026-12-29).
 #   1. every whole-rabbit scenario, the real runtime: the same verdict and
 #      final state under both (vm_verify refuses nothing that runs today);
 #   2. scenarios/vm/boot-open.txt once for each bytecode tools/mtl_mutate.py
 #      breaks (one rule each), served by plain_warren.py: the fix must
 #      restart with reason 7 before the runtime runs; what the control does
-#      with the same bytes is printed beside it.
+#      with the same bytes is printed beside it;
+#   3. the same boot with every other runtime this repository ships or
+#      vendors (the TLS and HTTPS ones a Naboot is served, OpenJabNab's,
+#      Violet's): never refused, the same final state as the control. A
+#      stable image meets them all (2026-12-29).
 #
 # Clara, 2026-12-24: « update du langage métal pour l'améliorer et le
 # durcir », step 2.
@@ -24,7 +29,7 @@ while [ $# -gt 0 ]; do
     --mode)    MODE="$2"; shift 2 ;;
     --hybrid)  HYBRID="$2"; shift 2 ;;
     --runtime) RUNTIME="$2"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -37,8 +42,13 @@ echo "== work in $OUT"
 python3 -I "$HERE/bootbc.py" "$ELF" -o "$OUT/boot.bc"
 cp "$HYBRID" "$OUT/runtime.hybrid"
 python3 -I "$HERE/mtl_mutate.py" "$OUT/runtime.hybrid" "$OUT/broken"
+mkdir -p "$OUT/shipped"
+for f in nabaztag-violet/bootcode.tls nabaztag-violet/bootcode.https firmware/bootcode_hybrid.bin \
+         nabaztag-violet/vendor/openjabnab/bootcode.ojn nabaztag-violet/vendor/openjabnab/bootcode.violet; do
+  cp "$ROOT/$f" "$OUT/shipped/$(basename "$f" .bin).hybrid"
+done
 
-STEPS=$(python3 -I "$HERE/emu-steps.py" "$MODE" --tree)
+STEPS=$(python3 -I "$HERE/emu-steps.py" "$MODE" --tree | sed 's/,vm_verify//')
 echo "== building the two emulator images"
 for img in control fix; do
   steps=$STEPS; [ "$img" = fix ] && steps="$STEPS,vm_verify"
@@ -61,14 +71,14 @@ rm -rf /proof/logs-$img; cp -r obj/logs /proof/logs-$img; rm -rf obj/logs
 python3 mkconf.py --ssid Terrier --security open --server 127.0.0.1:8080/vl --ip 10.0.0.42 \
   --gateway 10.0.0.1 --dns 10.0.0.1 --login rabbit --password secret --xmpp-password nabaztagpass \
   -o /tmp/open.eeprom >/dev/null
-mkdir -p /proof/broken-$img
-for b in /proof/broken/*.hybrid; do
-  n=$(basename "$b" .hybrid)
+mkdir -p /proof/broken-$img /proof/shipped-$img
+for b in /proof/broken/*.hybrid /proof/shipped/*.hybrid; do
+  n=$(basename "$b" .hybrid); d=$(basename "$(dirname "$b")")-$img
   python3 tools/plain_warren.py --port 8080 --bytecode "$b" >/dev/null 2>&1 &
   w=$!; sleep 1
   timeout 300 /proof/vm-boot-$img scenarios/vm/boot-open.txt --eeprom /tmp/open.eeprom \
-    --warren 127.0.0.1 > /proof/broken-$img/$n.log 2>&1
-  echo "exit=$?" >> /proof/broken-$img/$n.log
+    --warren 127.0.0.1 > /proof/$d/$n.log 2>&1
+  echo "exit=$?" >> /proof/$d/$n.log
   kill $w 2>/dev/null; wait $w 2>/dev/null
 done
 exit 0    # the last wait is the warren's TERM (143), not a failure
@@ -98,6 +108,15 @@ for f in "$OUT"/broken-fix/*.log; do
   printf '  %-10s %-32s | %s\n' "$n" "$(what "$f")" "$(what "$c")"
   grep -q 'processor reset (reason 7' "$f" || ok=0
   if grep -q 'processor reset (reason 7' "$c"; then ok=0; fi
+done
+echo "== the other runtimes a rabbit is served (fix | control):"
+for f in "$OUT"/shipped-fix/*.log; do
+  n=$(basename "$f" .log); c="$OUT/shipped-control/$n.log"
+  printf '  %-16s %-32s | %s\n' "$n" "$(what "$f")" "$(what "$c")"
+  [ "$(what "$f")" = "$(what "$c")" ] || ok=0
+  # a run that never fetched its runtime proves nothing about the check
+  grep -q 'final state' "$c" || ok=0
+  if grep -q 'processor reset (reason 7' "$f"; then ok=0; fi
 done
 [ "$ok" = 1 ] && { echo "== PASS"; exit 0; }
 echo "== FAIL"; exit 1
