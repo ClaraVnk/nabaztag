@@ -40,11 +40,11 @@ podman run --rm \
 echo "== 1. Violet's 1.4b plays it"
 WNAME="v1audio-$PORT"
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
-podman run -d --rm --network host --name "$WNAME" -v "$PWD/tools/violet-vasm":/t:ro,z -v "$OUT":/img:ro,z \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$PWD/tools/violet-vasm":/t:ro,z -v "$OUT":/img:ro,z \
   docker.io/library/python:3.13-alpine python3 -u /t/violet_warren.py --port "$PORT" --frame /img/sound.frame --after 99 >/dev/null
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 sleep 2
-podman run --rm --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$DUMPS":/d:ro,z nabaztag-v1-native \
   --warren 127.0.0.1 --port80 "$PORT" --hex /d/violet-v1-1.4b.hex --flash-chip 081 --seconds 20 --trace-oki \
   > "$OUT/violet.log" 2>&1 || true
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
@@ -65,7 +65,7 @@ for i in range(0, len(audi), PAGE):
 open(sys.argv[2], "wb").write(sf)
 print(f"   {len(audi)} bytes of Audi at page {DIR + 1}, directory at {DIR}")
 EOF
-podman run --rm --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
+podman run --rm --log-driver none --network host -v "$OUT/fw":/img:z nabaztag-v1-native \
   --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --seconds 14 --trace-oki \
   > "$OUT/ours.log" 2>&1 || true
 

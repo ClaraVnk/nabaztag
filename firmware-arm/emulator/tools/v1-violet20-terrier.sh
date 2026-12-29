@@ -53,7 +53,7 @@ RT=--realtime
 WNAME="v1v20-$PORT"
 podman rm -f "$WNAME" >/dev/null 2>&1 || true
 trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
-podman run -d --rm --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -v "$OUT":/snd:ro,z -w /t \
+podman run -d --rm --log-driver k8s-file --network host --name "$WNAME" -v "$TERRIER":/t:ro,z -v "$OUT":/snd:ro,z -w /t \
   docker.io/library/python:3.13-slim sh -c "pip install -q -r requirements.txt >/dev/null 2>&1; \
   python3 tools/v1_warren.py --port $PORT --violet-cold 0019db00beef $EARS \
   $SOUNDS \

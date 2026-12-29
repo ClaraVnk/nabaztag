@@ -1,0 +1,22 @@
+# hostapd's own authenticator behind the emulator's virtual AP (2026-12-23):
+# an emulator image, plus hostapd-auth (hostapd/hostapd_auth.c) built from
+# hostapd 2.11's sources -- src/ap/wpa_auth.c and wpa_auth_ie.c, the code
+# ESP-IDF's soft-AP runs its WPA2 handshake with. An AP declared with
+# `hostapd` in a scenario then leaves the RSN element, the judgement of the
+# association request and the four-way handshake to it (src/vap.c).
+#
+#   podman build -f firmware-arm/emulator/Containerfile -t nabaztag-emulator .
+#   podman build -f firmware-arm/emulator/Containerfile.hostapd \
+#     --build-arg BASE=localhost/nabaztag-emulator -t emu-hostapd firmware-arm/emulator
+#
+# The one network fetch is hostapd's release, checked against
+# hostapd/sources.sha256 (the hash karotz/wpa3 pins too).
+ARG BASE=localhost/nabaztag-emulator
+FROM ${BASE}
+COPY hostapd /build/emulator/hostapd
+RUN cd /tmp && curl -fsSL -O https://w1.fi/releases/hostapd-2.11.tar.gz \
+ && sha256sum -c /build/emulator/hostapd/sources.sha256 \
+ && tar xzf hostapd-2.11.tar.gz \
+ && sh /build/emulator/hostapd/build.sh /tmp/hostapd-2.11 /build/emulator/hostapd-auth \
+ && rm -rf /tmp/hostapd-2.11 /tmp/hostapd-2.11.tar.gz /tmp/hostapd_auth.o
+ENV NAB_HOSTAPD_AUTH=/build/emulator/hostapd-auth

@@ -70,4 +70,12 @@ void gw_stall(uint32_t ms);
 void gw_set_dns_mute(int on);
 void gw_close(void);
 
+/* A relay in the gateway's place (relaygw.c, `rabbit-vm --relay`): asked
+ * about every IPv4 packet the rabbit sends (0: dropped, as the relay's
+ * guard drops it) and every DNS question (the answer's length; 0: none).
+ * NULL, the default: the gateway as it always was. */
+extern int (*gw_packet_hook)(const uint8_t *ip, uint32_t length);
+extern uint32_t (*gw_dns_hook)(const uint8_t *query, uint32_t length,
+                               uint8_t *out, uint32_t max);
+
 #endif /* _GW_H_ */

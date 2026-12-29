@@ -134,7 +134,10 @@ static const char *const text[T_COUNT][2] = {
   [T_PROXY_NOTE]    = { "Never used for the Terrier: the adoption key and the session on it go straight there.",
                         "Jamais utilisé pour le Terrier : la clé d'adoption et sa session y vont directement." },
   [T_RABBIT]        = { "Rabbit", "Lapin" },
-  [T_SERIAL]        = { "Serial number, 12 hex digits (empty: unchanged)", "Numéro de série, 12 chiffres hexadécimaux (vide : inchangé)" },
+  /* Optional (Clara, 2026-12-22: nobody should have to type a MAC): a new
+   * rabbit takes the bridge's own address; the label's number only keeps a
+   * v1 already known to the Terrier under it (Lazare). */
+  [T_SERIAL]        = { "The label's serial: only to keep a rabbit already adopted under it. Otherwise leave it empty.", "Le numéro de l'étiquette : seulement pour garder un lapin déjà adopté sous ce numéro. Sinon, laisse vide." },
   [T_CONNECT]       = { "Connect rabbit", "Connecter le lapin" },
   [T_STATUS]        = { "Status", "État" },
   [T_WIFI]          = { "Wi-Fi", "Wi-Fi" },
@@ -380,7 +383,7 @@ static esp_err_t page(httpd_req_t *req)
   putf(req, "<label><small>%s</small>\n<div class=x><input id=n name=pass type=password maxlength=64 autocomplete=off>\n"
        "<button type=button onclick=\"var e=document.getElementById('n');e.type=e.type=='text'?'password':'text'\">%s</button></div></label>\n"
        "</fieldset>\n<details%s><summary>%s</summary>\n", text[T_PASS][fr], text[T_SHOW][fr],
-       settings.server[0] || settings.ip[0] || settings.proxy[0] ? " open" : "", text[T_ADVANCED][fr]);
+       strcmp(settings.server, DEFAULT_SERVER) || settings.ip[0] || settings.proxy[0] ? " open" : "", text[T_ADVANCED][fr]);
   /* the server */
   putf(req, "<fieldset><legend>%s</legend>\n", text[T_SERVER][fr]);
   field_text(req, text[T_SERVER_HOST][fr], "server", settings.server, 47, "placeholder=\"nabaztag.lan\" autocapitalize=off autocorrect=off");
@@ -405,7 +408,7 @@ static esp_err_t page(httpd_req_t *req)
   putf(req, "<p class=note>%s</p>\n</fieldset>\n", text[T_PROXY_NOTE][fr]);
   /* the rabbit */
   putf(req, "<fieldset><legend>%s</legend>\n", text[T_RABBIT][fr]);
-  field_text(req, text[T_SERIAL][fr], "sn", "", 12, "autocapitalize=off autocorrect=off");
+  field_text(req, text[T_SERIAL][fr], "sn", "", 17, "placeholder=\"0019db123456\" autocapitalize=off autocorrect=off");
   putf(req, "</fieldset></details>\n<button type=submit class=cta>%s</button>\n</form>\n<div style=height:14px></div>\n", text[T_CONNECT][fr]);
   status(req, fr);
   log_and_footer(req, fr, 1);
@@ -485,7 +488,12 @@ static esp_err_t post_wifi(httpd_req_t *req)
   if(field(body, "w", v, sizeof(s.ssid)) && strcmp(v, "-") && v[0]) strlcpy(s.ssid, v, sizeof(s.ssid));
   else if(field(body, "ssid", v, sizeof(s.ssid))) strlcpy(s.ssid, v, sizeof(s.ssid));
   if(field(body, "pass", v, sizeof(s.pass)) && v[0]) strlcpy(s.pass, v, sizeof(s.pass));
-  if(field(body, "sn", v, 14) && v[0]) {
+  /* As on the label, or as anyone writes a MAC: the separators are left
+   * out (Lazare, 2026-12-22: a MAC typed with its colons was refused). */
+  if(field(body, "sn", v, 24) && v[0]) {
+    int k = 0;
+    for(int i = 0; v[i]; i++) if(v[i] != ':' && v[i] != '-' && v[i] != '.' && v[i] != ' ') v[k++] = v[i];
+    v[k] = 0;
     if(strlen(v) != 12) return page_error(req, "400 Bad Request", T_ERR_FORM, NULL);
     for(int i = 0; i < 12; i++) if(!isxdigit((unsigned char)v[i])) return page_error(req, "400 Bad Request", T_ERR_FORM, NULL);
     for(int i = 0; i < 6; i++) { char h[3] = { v[2 * i], v[2 * i + 1], 0 }; s.sn[i] = (uint8_t)strtol(h, NULL, 16); }
@@ -493,8 +501,8 @@ static esp_err_t post_wifi(httpd_req_t *req)
   s.tls = field(body, "tls", v, sizeof(v));
   /* the server */
   if(field(body, "server", v, sizeof(s.server))) {
-    if(!hostish(v)) return page_error(req, "400 Bad Request", T_ERR_FORM, NULL);
-    strlcpy(s.server, v, sizeof(s.server));
+    if(v[0] && !hostish(v)) return page_error(req, "400 Bad Request", T_ERR_FORM, NULL);
+    strlcpy(s.server, v[0] ? v : DEFAULT_SERVER, sizeof(s.server));     /* emptied: the default, no button */
   }
   /* the address: DHCP, or all of a fixed one */
   if(field(body, "dhcp", v, sizeof(v))) {

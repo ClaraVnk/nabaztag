@@ -29,8 +29,8 @@ static const char *TAG = "wifi";
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
   (void)arg; (void)data;
-  if(base == WIFI_EVENT && id == WIFI_EVENT_STA_START) esp_wifi_connect();
-  else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { if(up) drops++; up = false; if(!scanning) esp_wifi_connect(); }
+  if(base == WIFI_EVENT && id == WIFI_EVENT_STA_START) { if(settings.ssid[0]) esp_wifi_connect(); }
+  else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { if(up) drops++; up = false; if(!scanning && settings.ssid[0]) esp_wifi_connect(); }
   else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) { up = true; ESP_LOGI(TAG, "up"); }
 }
 
@@ -39,7 +39,10 @@ static void apply(void)
   wifi_config_t sta = { 0 }, ap = { 0 };
   bool want_sta = settings.ssid[0] != 0;
   esp_wifi_stop();
-  esp_wifi_set_mode(ap_open ? (want_sta ? WIFI_MODE_APSTA : WIFI_MODE_AP) : WIFI_MODE_STA);
+  /* The station is up beside the access point even with no network to
+   * join: in AP mode alone the IDF refuses a scan, and a new bridge's page
+   * listed no network at all (Lazare, 2026-12-22: typed by hand). */
+  esp_wifi_set_mode(ap_open ? WIFI_MODE_APSTA : WIFI_MODE_STA);
   if(want_sta) {
     strlcpy((char *)sta.sta.ssid, settings.ssid, sizeof(sta.sta.ssid));
     strlcpy((char *)sta.sta.password, settings.pass, sizeof(sta.sta.password));

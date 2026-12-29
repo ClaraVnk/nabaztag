@@ -21,7 +21,7 @@ OUT=$(mktemp -d)
 fail() { echo "FAIL: $*"; exit 1; }
 SIGN=tools/sign-bridge.py
 
-python3 $SIGN keys "$OUT/k" && python3 $SIGN keys "$OUT/k2"
+python3 $SIGN keys "$OUT/k" >/dev/null && python3 $SIGN keys "$OUT/k2" >/dev/null
 for t in A B; do
   BRIDGE_PUB="$OUT/k/bridge_pubkey.h" ./build.sh --proof $t > "$OUT/build-$t.log" 2>&1 \
     || { tail -30 "$OUT/build-$t.log"; fail "build $t"; }

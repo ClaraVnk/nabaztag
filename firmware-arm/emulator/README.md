@@ -160,7 +160,10 @@ at 90000 expect RUN
 |---|---|
 | `ap <bssid> <ssid> <channel> <security> [<rssi>] [pmf]` | one access point |
 | `ap … decline <status>` | …that answers every open-system authentication with that status code (`37`: declined), as a mesh node steering a client away does; the rest of the network is untouched |
+| `ap … hostapd` | …whose RSN element, verdict on the association request and four-way handshake are **hostapd 2.11's own** (`hostapd/hostapd_auth.c`, built by `Containerfile.hostapd`: `wpa_auth.c` and `wpa_auth_ie.c` behind a pipe), not this emulator's: `wpa2-ccmp`, with `mfpc` or without. The AP's own handshake shares the firmware's `prf()`; this one shares nothing. Scenarios in `scenarios/hostapd/`, outside `make check` (the plain image has no hostapd) |
+| `ap … esp-softap` | …with an ESP32 soft-AP's 802.11b/g beacon (TIM, ERP) |
 | `psk <passphrase>` | the pre-shared key |
+| `hostapd-psk <passphrase>` | what a `hostapd` AP knows, when it is not what the rabbit was given: the control |
 | `tick <ms>` | virtual time per main-loop pass |
 | `stop <ms>` | when the run ends |
 | `at <ms> deauth [<bssid>] [reason <n>]` | deauthenticate the rabbit |
@@ -255,6 +258,16 @@ configuration byte can match on an encrypted network; only `0 == 0` does, which
 is an open one. The check carries its author's own doubt —
 `/* FIXME: 20170822: Really necessary ? */` — eleven years after the bytecode
 it has to agree with.
+
+A change to the bytecode itself, not to its source, is proven against every
+scenario at once. `tools/mtl-opt-proof.sh` runs them all on the bootloader as
+built, as built a second time (the emulator's own noise) and through
+`firmware-arm/tools/mtl_opt.py`; the verdicts and final states must be the
+same. `tools/vm-verify-proof.sh` does the same with and without the VM's
+`vm_verify` check, then feeds it six runtimes each broken on one rule
+(`tools/mtl_mutate.py`): the check must refuse every one (reset reason 7).
+Commands and results: `docs/RUNBOOK.md`, "The bytecode optimiser" and "A
+runtime checked before it is loaded".
 
 ## What it already answers
 
@@ -773,6 +786,18 @@ keeps each answer whole. `tools/config-pages.sh <Nab.elf>` runs
 page plain with its fields filled, the stylesheet and the fixed pages
 gzipped behind the right Content-Type.
 
+`tools/config-wifi-pick.sh <Nab.elf>` checks that a network picked in the
+setup page's list is the one the rabbit joins (a user, 2026-12-27: after a
+flash the list did nothing, he had to type the name). The rabbit knows a
+network "Ancien" (`mkconf.py`); the page and `/v.js` it serves run in jsdom
+(`tools/jsdom/Containerfile`, `tools/config-wifi-pick.js`), which picks
+"Terrier" and sends the whole form in page order; the rabbit must join
+"Terrier". On naboot 1.2.1.8 it fails: the "or type the SSID" field still
+holds "Ancien", is sent after the list, and Violet's `useparam` keeps the
+last. The fix (`../pages/page_a.html`): picking in the list copies the name
+into that field. A path in a scenario's `get` may now be 512 characters:
+the whole form is ~160, and at 128 its `z=1` was cut off.
+
 ## Naboot 1.2.0.0's first boot over HTTPS
 
 `boot_https` sends kx.jsp and bc.jsp to the pinned warren on port 443, the
@@ -933,6 +958,11 @@ src/vap.c         the virtual access point, in place of the USB radio
 src/vapcrypto.c   AES-128 encryption and RFC 3394 key wrap, which an AP needs
                   and the rabbit does not; self-tested against the standards
 src/gw.c          the network behind the AP: ARP, DHCP, DNS, ICMP, TCP, UDP
+src/relaygw.c     ./rabbit-vm --relay NAME: the gateway is a v1 relay, every
+                  packet and DNS question judged by ../v1-relay/main/guard.c
+                  and dnsmsg.c themselves (--relay-v1: its WPA2 option off)
+hostapd/          hostapd 2.11's authenticator as a helper of vap.c
+                  (Containerfile.hostapd; tools/v2-relay-wpa2-proof.sh)
 src/sim.c         the virtual clock and the scenario parser
 stubs/hw.c        the EEPROM, the LEDs, the ears, the buttons, the tags
 stubs/audio.c     the VLSI decoder, as a file you can listen to

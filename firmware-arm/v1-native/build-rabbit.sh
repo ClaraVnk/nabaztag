@@ -7,6 +7,10 @@
 #
 #   sh firmware-arm/v1-native/build-rabbit.sh <ssid> <server> <rabbit key> [out.hex]
 #
+# LINK=esp in the environment builds a v1 Reborn's (the Wi-Fi through the
+# ESP32-C3 bridge, where the network and the server given here are not
+# used: the bridge has its own).
+#
 # V1_VERSION is the poll's v= (31: the ears' home, sounds held asleep and in
 # a queue, 2026-12-16; 30 was the image Lazare ran until then). The proofs
 # build 30, the Makefile's default.
@@ -24,7 +28,7 @@ VER=${V1_VERSION:-31}
 case "$SSID$SERVER" in *[\"\\\']*) echo "no quote or backslash in the network or the server" >&2; exit 2 ;; esac
 cd "$HERE"
 podman run --rm -v "$HERE:/src:Z" -w /src v1native-toolchain sh -c \
-    "make clean >/dev/null && make loader app APP_VERSION=$VER APP_DEFS='-DSSID=\\\"$SSID\\\" -DSERVER_NAME=\\\"$SERVER\\\"' >/dev/null && make size APP_VERSION=$VER"
+    "make clean >/dev/null && make ${LINK:+LINK=$LINK} loader app APP_VERSION=$VER APP_DEFS='-DSSID=\\\"$SSID\\\" -DSERVER_NAME=\\\"$SERVER\\\"' >/dev/null && make ${LINK:+LINK=$LINK} size APP_VERSION=$VER"
 python3 "$HERE/mkimage.py" full --loader out/18f6525/loader.hex --app "out/18f6525/app-$VER.hex" \
     --key "$KEY" --out "$OUT"
 echo "$OUT"

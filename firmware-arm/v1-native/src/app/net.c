@@ -384,6 +384,7 @@ static struct {
   uint16_t sd;                                      /* the sd= this poll carried */
   uint8_t  asleep;                                  /* this answer carried frame 14 */
   uint8_t  eh;                                      /* this poll carried eh= */
+  uint8_t  restart;                                 /* this answer carried frame 1A */
 } t;
 
 static void tcp_send(uint8_t flags, uint8_t with_request)
@@ -425,14 +426,26 @@ static void tcp_send(uint8_t flags, uint8_t with_request)
       if(bt_have) { puts_code("&bt="); for(i = 0; i < BT_LEN; i++) put_hex_upper(bt[i]); }
       /* what this build takes that an older one does not, a bit each
        * (DESIGN.md section 8): 01 a sound of up to 480,000 B (sound.c), 02 the nose (frame 17),
-       * 04 the volume (frame 18) */
-      puts_code("&cp=0F");
+       * 04 the volume (frame 18), 08 a choreography (frame 19), 10 one
+       * played again and again under its sound, its ears by holes forward, 20
+       * a restart asked by the Terrier (frame 1A) */
+      puts_code("&cp=3F");
 #endif
       /* the ears' homes, once they have looked for them (ears.c), until
        * a poll that carried them is answered */
       t.eh = ears_home_report(t.line);
       if(t.eh) { puts_code("&eh="); for(i = 0; i < 6; i++) put_hex_upper(t.line[i]); }
       if(oki_last) {
+#ifdef LINK_ESP
+        /* the wait before its first sample in ticks, the times the chip
+         * ran dry under it, and how much was in when it started, in
+         * units of 256 B (0: fetched whole first), 10 hex digits; before
+         * sp=, whose sc= ends the line for the proofs that read it */
+        puts_code("&sf=");
+        put_hex_upper((uint8_t)(oki_first >> 8)); put_hex_upper((uint8_t)oki_first);
+        put_hex_upper((uint8_t)oki_dry);
+        put_hex_upper((uint8_t)(oki_lead >> 8)); put_hex_upper((uint8_t)oki_lead);
+#endif
         puts_code("&sp="); put_hex_upper(oki_last);
         put_hex_upper((uint8_t)(oki_bursts >> 8)); put_hex_upper((uint8_t)oki_bursts);
         put_hex_upper((uint8_t)(oki_stalls >> 8)); put_hex_upper((uint8_t)oki_stalls);
@@ -490,7 +503,7 @@ static void http_open(uint8_t kind)
     __data const char *h = net_server;
     tx[0] = 0; tx[1] = 0; tx[2] = 80;
     while(*h) tx[n++] = (uint8_t)*h++;
-    t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0; t.asleep = 0;
+    t.body = 0; t.http = 0; t.crlf = 0; t.frame = 0; t.linelen = 0; t.asleep = 0; t.restart = 0;
     t.st = T_OPEN;
     timer = ticks();
     if(esp_cmd('O', n)) return;
@@ -590,6 +603,7 @@ static void http_byte(uint8_t c)
       if(t.ftype == 0x17 && t.flen == 1) nose_mode = c;        /* ours: the nose, 0 off, 1 blinking, 2 twice */
       if(t.ftype == 0x18 && t.flen == 1) oki_att = c;          /* ours: the volume, the OKI's attenuation; FF the switch's own */
       if(t.ftype == 0x19) chor_byte(c, t.flen == 1);
+      if(t.ftype == 0x1A && t.flen == 1 && c == 1) t.restart = 1;   /* ours: restart, once this answer is read */
 #endif
       if(t.ftype == 0x11) {                         /* ours: the ears' places, left then right */
         if(t.flen == 2) t.word = c;
@@ -779,6 +793,18 @@ void net_poll(void)
       net_server[i] = 0;
       log_s("esp: server "); log_str(net_server); log_nl();
     }
+    /* The key the loader checks an image with (the EEPROM's first 32
+     * bytes, written with the firmware over ICSP), told to the bridge
+     * ('K', its version 5): the bridge checks an image's two signatures
+     * (the release's: Ed25519 and ML-DSA-65, which no PIC18 can check)
+     * and then vouches for it to the loader with this key. Until
+     * 2026-12-22 the Terrier held it, typed on its host, and signed.
+     * Only on this wire, inside the rabbit; none (all FF): nothing is told. */
+    n = 0xFF;
+    tx[0] = BOARD_ID;
+    for(i = 0; i < 32; i++) { tx[1 + i] = ee_get(i); n &= tx[1 + i]; }
+    if(n != 0xFF && !esp_cmd('K', 33) && !esp_status) log_line("esp: image key told");
+    for(i = 0; i < 34; i++) tx[i] = 0;
     state = NET_READY; t.st = T_CLOSED; tries = 0;
     timer = ticks() - POLL_INTERVAL;
     return;
@@ -820,7 +846,12 @@ void net_poll(void)
   }
   if(esp_cmd('R', 0)) { tcp_close("timeout"); state = NET_DOWN; return; }   /* the bridge is silent */
   n = esp_len;
-  for(i = 0; i < n; i++) http_byte(tx[i]);
+  for(i = 0; i < n; i++) {
+    if(!(i & 31)) oki_pump(0);  /* the line is silent: a sound playing as it arrives is fed (oki.c) */
+    /* a sound's body: all that is left of this answer at once (sound.c) */
+    if(t.http == 2 && t.kind == REQ_SOUND && t.ok) { t.body += (uint8_t)(n - i); sound_bytes(tx + i, (uint8_t)(n - i)); break; }
+    http_byte(tx[i]);
+  }
   if(n) timer = ticks();
   if(esp_status == ESP_EOF) {
     t.st = T_CLOSED;
@@ -838,6 +869,15 @@ void net_poll(void)
       if(t.asleep) sound_hold();
       net_slept = t.asleep;
       log_s("poll "); log_dec(polls_answered); log_s(" done, "); log_dec(t.body); log_line(" B");
+      /* Frame 1A: the owner's "restart" on the rabbit's page, as pulling
+       * the plug did until 2026-12-22. Not in the first two polls after
+       * a start: a server that said it with every answer would keep the
+       * rabbit from ever speaking. */
+      if(t.restart && polls_answered > 2) {
+        log_line("restart: asked by the Terrier");
+        ears_halt();                    /* a restart under a turning ear would count against it */
+        __asm__("reset");
+      }
     }
   } else if(esp_status > ESP_EOF) {
     tcp_close(esp_status == ESP_FAILED ? "refused" : "reset");

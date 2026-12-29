@@ -1,0 +1,14 @@
+# The control of relay-wpa2.txt: the rabbit was given another key than the
+# cell's. hostapd must refuse message 2's MIC, every time, and the rabbit
+# must never reach RUN. A run where this one passes the handshake means the
+# authenticator checks nothing, and relay-wpa2.txt proved nothing.
+#
+# This file is expected to FAIL its `expect RUN`: tools/v2-relay-wpa2-proof.sh
+# reads the failure, and hostapd's "invalid MIC" lines, as the pass.
+ap 02:00:5e:10:00:01 terrier-ab12 11 wpa2-ccmp -40 esp-softap hostapd
+psk carotte-secrete
+hostapd-psk carotte-rapee
+tick 50
+stop 30000
+
+at 20000 expect RUN

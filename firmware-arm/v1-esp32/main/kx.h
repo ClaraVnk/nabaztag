@@ -52,6 +52,17 @@ void kx_refused(int yes);
 void kx_mac(char mac[13]);              /* the serial number, 12 hex digits: m= and the PSK identity */
 void kx_tls_psk(uint8_t psk[32]);
 
+/* The serial number this bridge had before its owner typed another on the
+ * page, while its key there still waited for an owner (../REBORN.md, 6):
+ * for the Terrier that is a rabbit of its own, which nobody will ever
+ * adopt. 1 while it is still to be told, with that serial number and, in
+ * hex, HMAC-SHA-256 under ITS key of "nabv1 moved" || the old serial
+ * number || ours: only the bridge that agreed that key can make it, so a
+ * serial number alone makes nobody's rabbit vanish. kx_moved_told: the
+ * Terrier answered, whatever it said; forgotten. */
+int  kx_moved(char was[13], char tag[65]);
+void kx_moved_told(void);
+
 /* The exchange against host:port (in TLS checked against the bundle, or
  * plain), in a task of its own; the key is saved before it is used.
  * 0: agreed. Otherwise the HTTP status (409: the Terrier holds a key for

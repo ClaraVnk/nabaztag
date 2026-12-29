@@ -695,6 +695,17 @@ firmware-arm/emulator/tools/violet-vasm/review-proof.sh   # repo root, dev VM, ~
 # keeps the program, polls on, and takes the next order.
 ```
 
+A v1 Reborn's PIC from the published release, in one command
+(`firmware-arm/v1-icsp/reborn.sh [PIC18LF6525|PIC18LF6627]`, 2026-12-24):
+fetches `loader-<board>.hex` and `app-<board>-31.hex`, checks them against
+the release's SHA256SUMS, reads the PIC into `~/nabaztag-v1-original.hex`
+first, makes `~/nabaztag-v1.key` (`openssl rand -hex 32`, mode 600), builds
+the full image with `mkimage.py full` into a temporary file, erases, writes
+and reads back (`Verify Succeeded`). The same ipecmd steps wrote Lazare
+(1.4b) that day, from an image built from the tag with the key the Terrier
+held; the script itself ran against a stub only;
+`IPECMD=<a stub>` runs it without a PICkit.
+
 A real v1's firmware, read over ICSP with a PICkit (read only):
 `firmware-arm/v1-icsp/README.md`, `firmware-arm/v1-icsp/read.sh <out.hex>
 [PIC18LF6525|PIC18LF6627]` (MPLAB X 6.20 on the Mac: 6.30 dropped the
@@ -1242,6 +1253,88 @@ tools/xmpp-tls-proof.sh --terrier <terrier image with /reload> --bytecode <runti
 # bytecode" and a new session in /tmp/rl/terrier.log; control: neither
 ```
 
+### The bytecode optimiser (`mtl_opt`, 2026-12-24)
+
+`firmware-arm/tools/mtl_opt.py` makes a compiled bytecode smaller without
+changing what it does: a jump to a `ret` becomes the `ret`, a push made only
+to be dropped goes, code no path reaches goes; no function or global is
+ever renumbered. The apply-mods step `mtl_opt` runs it on the bootloader
+after `mtl_compiler` (obj/dumpbc.c), so it frees flash: Naboot 1.2.1.6's
+bootloader 24 677 -> 24 001 bytes. Only the test mode `naboot-1.2.1.8-metal`
+(below) takes it so far; a release takes it after its emulator proofs and
+Nabazprout.
+
+```sh
+python3 -I firmware-arm/tools/mtl_opt.py in.bin -o out.bin --stats
+python3 -I firmware-arm/tools/test_mtl_opt.py         # also in tools/run-tests.sh
+# every whole-rabbit scenario: as built, as built again (the emulator's own
+# noise), optimised; the verdicts must be the same
+flock -o ~/heavy.lock firmware-arm/emulator/tools/mtl-opt-proof.sh \
+    --elf <bin/naboot-1.2.1.6/Nab.elf> --mode naboot-1.2.1.6
+```
+
+2026-12-24, 1.2.1.6: 60 PASS / 12 FAIL in all three runs, the same final
+state for every scenario; transcripts with the same events 51/72 between the
+two controls and 45/72 with the optimiser. The six that only the optimiser
+moves were read: the heap starts 169 words earlier (676 bytes / 4), so the
+GC runs at other moments; the same events, GC count and final state.
+
+### A runtime checked before it is loaded (`vm_verify`, 2026-12-24)
+
+The apply-mods step `vm_verify` adds `loaderCheck()` to the VM: the runtime
+a warren sends is read rule by rule (sections inside the bytes, globals,
+function starts, operands, locals inside their frame, globals by index,
+jumps on an instruction of their own function, no function falling into the
+next) before it replaces the bootloader. One broken rule: nothing is loaded
+and the rabbit restarts, reset reason 7. A call to a function number past
+the table restarts it too, reason 8. Only in the test mode
+`naboot-1.2.1.8-metal` (below) so far.
+
+```sh
+# the real runtime under both (same verdicts), then six runtimes each broken
+# on one rule (tools/mtl_mutate.py): the fix must refuse every one
+flock -o ~/heavy.lock firmware-arm/emulator/tools/vm-verify-proof.sh \
+    --elf <bin/naboot-1.2.1.6/Nab.elf> --mode naboot-1.2.1.6
+```
+
+2026-12-24, 1.2.1.6: 60 PASS / 12 FAIL with and without, same final state
+everywhere; the six broken runtimes refused (reason 7), where the control
+ran five of them to RUN and crashed on the truncated one. Flash: +687 bytes
+(loaderCheck at -Os), about what `mtl_opt` frees (676).
+
+### Naboot 1.2.1.8-metal (test image, 2026-12-24)
+
+1.2.1.8 plus `mtl_opt` and `vm_verify`, for Nabazprout only. Its bootloader
+is mtl_opt(1.2.1.8's) byte for byte but the build date (bootbc.py on both
+ELFs, `cmp`: 4 bytes, the timestamp). Nab.bin 123,692 -> 123,648 bytes.
+
+```sh
+./build.sh --mode naboot-1.2.1.8-metal --remote <dev-vm> --runtime podman
+flock -o ~/heavy.lock firmware-arm/emulator/tools/mtl-opt-proof.sh \
+    --elf <bin/naboot-1.2.1.8/Nab.elf> --mode naboot-1.2.1.8-metal
+flock -o ~/heavy.lock firmware-arm/emulator/tools/vm-verify-proof.sh \
+    --elf <bin/naboot-1.2.1.8-metal/Nab.elf> --mode naboot-1.2.1.8
+```
+
+2026-12-24: mtl-opt-proof 63 PASS / 9 FAIL in all three runs, SAME verdict
+and final state for every scenario (the nine need a warren the script does
+not start, kx or TLS); transcripts alike 52/72 between the controls, 49/72
+with the optimiser. vm-verify-proof on the metal ELF: 63 PASS / 9 FAIL with
+and without, same final state; the six broken runtimes refused (reason 7),
+where the control ran five to RUN and crashed on the truncated one.
+
+Signed by the release workflow (by hand, `-f mode=naboot-1.2.1.8-metal`,
+run 51680490500) as a **draft** release, never published: its Nab.bin is the
+build above but the build date (6 bytes, twice the stamp), both signatures
+verify (`verify_sim.py`, `--slh-header`). Offered to Nabazprout alone as
+`naboot-<mac>.signed.sim` in the Terrier's OTA directory (`podman cp`).
+
+2026-12-25, Nabazprout: the image went over inside the TLS session (123,648
+bytes, 3.3 s), the rabbit restarted on it (its boot URL's `z=` is the build
+date, 2612242244, the Terrier logged it "confirmed running"), then TLS 1.3,
+the runtime served, the session bound and sounds played inside it. Still to
+see on the rabbit: ears, sound and button, and a day without a drop.
+
 ## 6. The JTAG station
 
 Details: [`firmware-arm/jtag/README.md`](../firmware-arm/jtag/README.md) and
@@ -1377,7 +1470,7 @@ Installing one (Mac, Linux or a Raspberry Pi, the C3 on USB):
     sh firmware-arm/v1-c3/c3.sh wifi "SSID" "PASSWORD" # the house's Wi-Fi
     sh firmware-arm/v1-c3/c3.sh rabbit                 # the relay sets the rabbit up
 
-The XIAO's image is in no release yet (0.2.0 has the SuperMini's only):
+The XIAO's image is in no release yet (0.3.0 has the SuperMini's only):
 build it first, `BOARD=xiao sh firmware-arm/v1-relay/build.sh` on the dev
 VM, which leaves it in out-xiao/ beside the SuperMini's out/ (build
 outputs, not in git); `flash` takes it from there.
@@ -1420,6 +1513,31 @@ build puts QEMU's Ethernet in the Wi-Fi's place. Nothing has run on a real
 XIAO yet: the README's "What only a XIAO will tell" is the list for the
 first one.
 
+The option, a Nabaztag:tag (v2) behind the relay (0.3.0, not released; a
+v2 on Naboot that a mesh drops): the cell on WPA2-PSK/CCMP, 802.11b/g, and
+the Terrier's XMPP ports opened in the guard. Off by default; a v1 cannot
+join a WPA2 cell.
+
+    sh firmware-arm/v1-c3/c3.sh cell wpa2 "KEY"   # 8 to 63 characters, no space; or the relay's page, "Option"
+    sh firmware-arm/v1-c3/c3.sh cell open         # back to a v1's cell
+    # then the rabbit's own page: network terrier-XXXX, WPA2, that key, DHCP
+
+    cd firmware-arm/emulator && tools/v2-relay-wpa2-proof.sh   # dev VM, ~3 min, PASS/FAIL:
+    # Naboot 1.2.1.8's 802.11 against hostapd 2.11's own authenticator
+    # (Containerfile.hostapd, hostapd/hostapd_auth.c: the code ESP-IDF's
+    # soft-AP forked) set as the relay sets its cell; PMF capable too; out and
+    # back; control: a wrong key never passes (scenarios/hostapd/)
+    tools/v2-relay-wpa2-proof.sh --terrier ghcr.io/claravnk/terrier:latest \
+        --bytecode <runtime.hybrid> --elf <bin/naboot-1.2.1.8/Nab.elf>
+    # ~12 min more: a whole v2 on that cell, DHCP, the Terrier by name through
+    # the relay's own guard.c (rabbit-vm --relay, src/relaygw.c), plain XMPP
+    # then TLS 1.3 PSK on a real Terrier on 80/5222/5223 (xmpp-tls-proof.sh
+    # --private-net); control: the option off, XMPP refused (--relay-v1)
+
+No C3 radio in an emulator: the soft-AP's own beacon and association, the
+cell's channel following the house's, the NAT under a v2 and the boot over
+443 wait for a C3 beside a v2.
+
 2026-12-22, first run of 0.1.0 on a real C3: at 20 dBm an iPhone never
 associated with `terrier-reglage-XXXX`, at 8 dBm at the first try (8 is
 the default since 0.2.0, on the bridge too); and every `c3.sh status`
@@ -1450,6 +1568,142 @@ Terrier's ring over MQTT: a poll within a second of it),
 key's five colours on the PIC's LEDs while the key is pending, below). The
 README's "On the bench" is the order to follow when the boards arrive,
 before the rabbit is opened.
+
+#### A v1 Reborn's updates and restart, from the Terrier's page
+
+Design: `firmware-arm/v1-esp32/REBORN.md` 6. Four proofs, none on hardware:
+
+```sh
+cd firmware-arm/emulator
+tools/v1-bridge-update-proof.sh                    # PASS v1-bridge-update, ~15 min after the builds
+tools/v1-reborn-update-proof.sh                    # PASS v1-reborn-update, ~6 min
+tools/v1-reborn-release-proof.sh --terrier ~/Projects/terrier  # PASS v1-reborn-release, ~2 min
+tools/v1-reborn-first-ota-proof.sh [commit]        # PASS v1-reborn-first-ota, ~5 min
+```
+
+- `v1-bridge-update-proof.sh` (driver `v1_bridge_update_proof.py`, warren
+  `v1_reborn_warren.py`): the bridge's image in Espressif's QEMU, built
+  twice (`build.sh --kx-proof HTTP PSK 9.9.9` gives the same code another
+  version) with the proof's own signing keys, a pair for the bridge's
+  images and another for the PIC's. A PIC that told no key has
+  its image request sent on; after `K` never. Nothing asked while the
+  adoption key is pending. A PIC image signed twice is fetched, checked,
+  and given to the PIC with the loader's head under the PIC's key, byte
+  for byte `mkimage.py`'s; other keys, the bridge's own keys, the bridge's
+  domain, a byte changed, another board: refused, said (`pf=`), the PIC
+  given nothing. The bridge's own: other keys (the PIC images') or cut
+  half way refused and said (`bf=`);
+  restart taken once; a signed image taken, run, kept after 30 s; the older
+  version taken back; an image cut before its 30 s undone by the
+  bootloader and said.
+  Until 2026-12-23 it failed about one run in two, the bridge silent on its
+  line or its network right after a start, never the same one. Neither the
+  firmware nor the merge with main (`tools/v1-bridge-update-ab.sh <checkout
+  A> <checkout B> 12`: two trees' bridges built once, the cases twelve
+  times each, 7 of 12 both): `V1_PROBE=1 tools/v1-bridge-update-proof.sh`
+  (`v1_bridge_probe.py`, QEMU's gdb stub, the build's own ELF) read both
+  locks free, 51 bytes waiting in UART1's FIFO with its interrupt raised
+  and enabled, the Ethernet's too, none seen by the CPU. The emulator the
+  IDF's `tools.json` names (esp_develop_9.0.0_20240606) loses interrupts:
+  one raised while another is on its way to the CPU is looked at again
+  only when the guest writes `mstatus` or the threshold
+  (QEMU's esp32c3_intmatrix.c), which an idle bridge does not. The
+  Containerfile now takes Espressif's 9.2.2 (`QEMU_REL`, checksum pinned),
+  which looks again each time the CPU takes an interrupt. Measured on the
+  same builds, a run of one then a run of the other: 7 of 14 under 9.0.0,
+  20 of 20 under 9.2.2. `V1_OUT=<directory>` keeps the proof's builds and
+  runs its cases again on them, `V1_BRIDGE_SRC` proves another checkout's
+  bridge, and `V1_QEMU=<a qemu-system-riscv32 under V1_OUT>` runs the
+  cases under another release (its tarball from
+  github.com/espressif/qemu/releases, unpacked there, runs as it is in the
+  image): the control, to see the silence again. The cases' first line
+  says which emulator ran.
+- `v1-reborn-update-proof.sh`: the PIC's side in the v1 emulator, built
+  `LINK=esp`, behind the bridge's model: `K` at each start, an update
+  through the line, a bad head refused by the loader, back to the older
+  version, `mkimage.py raw` plus the head equal to the served image,
+  frame 1A. `v1_native_warren.py --once POLL HEX` puts frames in one
+  answer, counted from the warren's start (a restart asked once).
+- `v1-reborn-release-proof.sh`: what the workflow `release-v1-reborn`
+  publishes, with keys of the proof's own (a PIC pair; a bridge's pair
+  signs the same image and is refused), and the Terrier's `releases.py`
+  taking it from files.
+
+- `v1-reborn-first-ota-proof.sh`: the PIC image a Reborn was written with
+  before 0.4.0 (built from its commit, loader included; default e7dd619,
+  Lazare's of 2026-12-22: v30, `cp=0F`) takes this tree's over the air
+  behind the bridge, under the rabbit's own key, and the new one tells the
+  bridge its key; under another key the old loader refuses and v30 runs
+  on. So: no PICkit for a rabbit whose key the Terrier holds.
+
+`V1_EMULATOR=<name>` gives these proofs an emulator image of their own:
+two checkouts proving at once build `nabaztag-v1-native` over each other,
+and one from before `K` does not answer it (2026-12-22, "v31 did not tell
+its key" twice). `V1_KX_PORT` and `V1_KX_WARREN` do the same for
+`v1-reborn-kx-proof.sh`'s ports and warren, `V1_PORT` for
+`v1-bridge-update-proof.sh`'s (28486 and the next; its warren is named
+after it).
+
+A release, each a draft to prove then publish (the Terrier takes only
+published, stable ones, within six hours or at "Check GitHub now" on its
+Admin page; nothing reaches a rabbit before its owner's click). Each
+workflow signs with a pair of its own, secrets of the `release`
+environment (Clara, 2026-12-23: "des clés dédiées": one pair leaked signs
+one kind of firmware, and each is replaced without the other):
+
+| | secrets (`release` environment) | Bao | public halves, in the tree |
+|---|---|---|---|
+| the bridge (`release-v1-bridge`) | `BRIDGE_ED25519_PEM`, `BRIDGE_MLDSA65_PEM` | `apollo/nabaztag/v1-bridge-keys` | `firmware-arm/keys/bridge_pubkey.h` |
+| the PIC (`release-v1-reborn`) | `REBORN_ED25519_PEM`, `REBORN_MLDSA65_PEM` | `apollo/nabaztag/v1-reborn-keys` | `firmware-arm/keys/reborn_pubkey.h` |
+
+The PIC images' pair was made on 2026-12-23 (Ed25519 public key
+`783d125a…e0ac`). To replace it, as it was made (both workflows stop
+without `reborn_pubkey.h`; a bridge built without it refuses every PIC
+image; every bridge then needs an update before it takes a PIC image
+signed with the new pair). The tool writes the private halves to files
+(mode 600, never over a key that exists) and prints the public ones only;
+OpenSSL 3.5 or later:
+
+```sh
+D=$(mktemp -d)                                   # not in a checkout
+python3 firmware-arm/v1-esp32/tools/sign-bridge.py keys-pic "$D"
+cp "$D/reborn_pubkey.h" firmware-arm/keys/       # committed: every bridge is built with it
+bao kv put apollo/nabaztag/v1-reborn-keys ed25519_pem=@"$D/ed25519.pem" mldsa65_pem=@"$D/mldsa65.pem" \
+  reborn_pubkey_h=@"$D/reborn_pubkey.h"          # the fields of v1-bridge-keys, by the same names
+gh secret set REBORN_ED25519_PEM --env release < "$D/ed25519.pem"
+gh secret set REBORN_MLDSA65_PEM --env release < "$D/mldsa65.pem"
+rm -rf "$D"                                      # the private halves stay in Bao and the environment only
+```
+
+The Terrier checks a release's PIC images before it keeps them, with the
+Ed25519 half of this pair: its copy (v1_reborn_pubkey.h, in the Terrier's
+repository) goes with it.
+Then:
+
+```sh
+# the bridge: BRIDGE_VERSION in firmware-arm/v1-esp32/main/bridge.h, merged, then
+git tag v1-bridge-0.4.0 && git push origin v1-bridge-0.4.0      # workflow release-v1-bridge
+# the PIC (the tag's number is the poll's v=)
+git tag v1-reborn-32 && git push origin v1-reborn-32            # workflow release-v1-reborn
+```
+
+A Reborn written before 0.4.0 (Lazare) gets its first PIC image that says
+`K` over the air, once, the older way: the Terrier is given the key that
+went into its EEPROM with the firmware (the file given to
+`build-rabbit.sh`, or `firmware-arm/v1-native/keys/test-rabbit.key` for a plain `make full`),
+
+```sh
+python3 -m terrier.v1native set-key <mac> 25 <64 hex digits>     # in the Terrier's container
+```
+
+and its owner chooses the version on its page: the PIC asks, its bridge
+(0.3.0, or 0.4.0 for a PIC that told no key) sends the request on, the
+Terrier serves the release's image under that key. From that image on the
+PIC tells its bridge the key, the bridge (0.4.0: from its own page, on
+the access point's side, or by USB, once) checks the two signatures, and
+the Terrier's copy of the key is no longer used. Only a rabbit whose key
+is lost needs the PICkit once more
+(`LINK=esp sh firmware-arm/v1-native/build-rabbit.sh x x <key file>`).
 
 The bridge's own updates are signed twice (Ed25519 + ML-DSA-65, README
 "The bridge's own updates"). Proof, in Espressif's QEMU for the C3: a
@@ -1521,11 +1775,12 @@ cd firmware-arm/emulator && tools/v1-reborn-rabbit-proof.sh   # PASS v1-reborn-r
 tools/v1-reborn-rabbit-proof.sh --terrier-image localhost/terrier:v1-reborn-proof
 ```
 
-That QEMU (esp_develop_9.0.0_20240606) run without `-icount` hangs the
-bridge about one run in two (a yield not taken at the end of a critical
-section, the link task twice on a list, seen under gdb on 2026-12-21); the
-proof runs it with `-icount 3` (`firmware-arm/emulator/tools/v1_reborn_pic.py`). A bridge that
-"does not answer 'R'" there is that, first.
+The bridge's QEMU is Espressif's 9.2.2 (`firmware-arm/v1-esp32/Containerfile`):
+9.0.0_20240606, which the IDF installs, loses interrupts and left the
+bridge silent about one run in two, with `-icount 3` (kept,
+`firmware-arm/emulator/tools/v1_reborn_pic.py`) or without. A bridge that "does not answer
+'R'" is first an image built before 2026-12-23: `podman run --rm
+v1-esp32-idf qemu-system-riscv32 --version`.
 
 ### A v1 Reborn's everyday functions (the PIC behind its bridge)
 
@@ -1541,6 +1796,7 @@ tools/v1-reborn-presses-proof.sh   # PASS v1-reborn-presses
 tools/v1-reborn-long-sound-proof.sh  # PASS v1-reborn-long-sound
 tools/v1-reborn-api-proof.sh       # PASS v1-reborn-api
 tools/v1-reborn-chor-proof.sh      # PASS v1-reborn-chor
+tools/v1-reborn-scenes-proof.sh    # PASS v1-reborn-scenes
 tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
 ```
 
@@ -1589,6 +1845,19 @@ tools/v1-reborn-server-proof.sh    # PASS v1-reborn-server
   empty before the sound's end. With a sound that never comes: nothing
   plays. About five minutes.
 
+- `v1-reborn-scenes-proof.sh [--terrier DIR]`: the Advent's door, each
+  sound with its moves (2026-12-22: Lazare's had no light). The dance, one
+  turn of the garland played again and again under an 18 s tune: every
+  LED change at its tenth of a second over three turns, an ear forward by
+  two holes every two seconds, one motor at a time, over with the tune,
+  the tune whole. Then the gold door with the line that follows, its frame
+  come with the second sound. And a frame that comes while one plays takes
+  its place. The bytes are the Terrier's (`v1native.scene_body`; its
+  own tests, test_v1_scenes, hold the same); `--terrier DIR` makes them
+  again from that checkout. The warren's `--queue-frames HEX...` gives each
+  queued sound its frames. `V1_IMG` names the emulator's image (two proofs
+  at once on one machine). About five minutes.
+
 - `v1-reborn-server-proof.sh`: changing the server. Saved on the bridge's
   page while the rabbit runs, it is opened at the next poll after the
   bridge is back (seen away, or restarted by its minutes up), the rabbit
@@ -1608,6 +1877,17 @@ the access point's side and a list for the scan (no radio there):
 cd firmware-arm/emulator && tools/v1-bridge-portal-proof.sh /tmp/portal   # PASS v1-bridge-portal
 tools/v1-bridge-portal-shots.sh /tmp/portal /tmp/portal-shots             # each page beside Naboot's, phone and desktop
 ```
+
+The same proof's last two cases are the serial number typed after a first
+adoption (REBORN.md, 6; Lazare's bridge left a rabbit nobody owned on the
+Terrier, 2026-12-22): `moved`, the bridge adopts as `0019dbdeadbe`, the
+page is given `0019dbdeadbf`, it adopts again and tells the warren
+(`firmware-arm/emulator/tools/v1_reborn_warren.py`) inside its new session
+with the first key's HMAC, the warren drops the first pending key, and a
+cold start says nothing more; `stays`, the same after the owner confirmed:
+nothing said, the confirmed key still held. The Terrier's own rules (an
+unowned row, a pending key, the tag) are its tests', fed the bridge's
+request line.
 
 mDNS on the same image (`firmware-arm/v1-esp32/main/mdns.c`):
 

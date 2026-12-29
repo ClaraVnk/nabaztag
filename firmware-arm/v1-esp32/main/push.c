@@ -185,12 +185,17 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t ev, void *data)
       esp_mqtt_client_publish(mq, t, "1", 1, 1, 1);
       live = true;
       rang = true;                      /* what was rung while we were away */
+      upd_rung();                       /* and what was asked of the bridge itself */
       ESP_LOGI(TAG, "live");
       break;
     case MQTT_EVENT_DISCONNECTED:
       live = false;
       break;
     case MQTT_EVENT_DATA:
+      /* A ring still carries no order: 'b' only says the bridge itself has
+       * something to ask (upd.c), and it asks inside a session on the
+       * adoption key. The PIC polls as for any ring. */
+      if(e->data_len > 0 && e->data[0] == 'b') upd_rung();
       rang = true;
       break;
     case MQTT_EVENT_ERROR:

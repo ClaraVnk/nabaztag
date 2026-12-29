@@ -105,7 +105,19 @@
 # --web-restart-at S restarts the web alone S seconds into boot 2, and the
 # verdict says whether the core dropped the rabbit meanwhile (2026-11-13:
 # the point of the split is that it does not).
+#
+# --private-net gives the Terrier a network of its own (loopback only) with
+# its real ports -- 80, 5222, 5223 -- and puts the rabbit's emulator in it;
+# the rabbit is then configured as an owner's is, the Terrier by its name
+# (--domain) and its address by DHCP. For what stands between the two and
+# judges ports and names: --vm-args "--relay <domain> ..." makes the gateway
+# a v1 relay with its own guard (src/relaygw.c), which no high odd port
+# passes. --wifi "ARGS" replaces mkconf.py's `--ssid Terrier --security
+# open`, and --scenario1 the scenario of boot 1 (tools/v2-relay-wpa2-proof.sh
+# uses the four: a WPA2 cell with hostapd's authenticator, 2026-12-23).
+# --one-boot stops after boot 1 (a control that needs no confirmed key).
 set -u
+PRIVATE= ; WIFI="--ssid Terrier --security open" ; SCENARIO1= ; VM_ARGS= ; ONE_BOOT=
 SPLIT= ; WEB_RESTART_AT=
 TERRIER= ; BYTECODE= ; EMU= ; ELF= ; OUT= ; STRIP= ; STRIP_PORT= ; TLS_PORT= ; SCENARIO2= ; THIRD= ; DOWN_AT= ; UP_AT= ; SPEAK_AT= ; SPEAK= ; APIS=() ; OTA= ; OTA_GH=
 ATS=() ; ENVS=() ; FAKE_RADIO= ; EPISODE_BYTES=600000
@@ -133,6 +145,11 @@ while [ $# -gt 0 ]; do
     --long-press) LONG_PRESS=$2; shift 2 ;;
     --ota) OTA=$2; shift 2 ;;
     --split) SPLIT=1; shift ;;
+    --private-net) PRIVATE=1; shift ;;
+    --wifi) WIFI=$2; shift 2 ;;
+    --scenario1) SCENARIO1=$2; shift 2 ;;
+    --vm-args) VM_ARGS=$2; shift 2 ;;
+    --one-boot) ONE_BOOT=1; shift ;;
     --web-restart-at) WEB_RESTART_AT=$2; shift 2 ;;
     --ota-github) OTA_GH=1; shift ;;
     --at) ATS+=("$2" "$3" "$4"); shift 4 ;;
@@ -146,6 +163,15 @@ for v in TERRIER BYTECODE EMU ELF OUT; do [ -n "${!v}" ] || { echo "--$(echo $v 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 HTTP=$((BASE+33)); XMPP=$((BASE+22)); XMPPS=${TLS_PORT:-$((BASE+23))}; UI=$((BASE+34)); MITM=$((BASE+80)); RADIO=$((BASE+81))
 NAME=terrier-proof-$BASE
+TNET=(--network host); ENET=(--network host)
+SERVER=127.0.0.1; NETCONF="--ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1"
+if [ -n "$PRIVATE" ]; then
+  [ -z "$STRIP$SPLIT$FAKE_RADIO$OTA_GH" ] || { echo "--private-net goes with none of --strip, --split, --fake-radio, --ota-github" >&2; exit 2; }
+  HTTP=80; XMPP=5222; XMPPS=5223
+  # Its own network namespace: the low ports are its own to bind.
+  TNET=(--network none --sysctl net.ipv4.ip_unprivileged_port_start=0); ENET=(--network "container:$NAME")
+  SERVER=$DOMAIN; NETCONF=
+fi
 mkdir -p "$OUT/data" "$OUT/host"
 OUT="$(cd "$OUT" && pwd)"
 rm -rf "$OUT/data"/* "$OUT/host"/*.eeprom "$OUT"/vm-*.log "$OUT"/mitm.log "$OUT"/audio-* "$OUT"/radio.log
@@ -210,7 +236,7 @@ ROLE=() ; API=$NAME
 [ -n "$SPLIT" ] && { ROLE=(-e TERRIER_ROLE=core); API=$NAME-web; }
 terrier_run() {  # terrier_run <name> [-e ...]
   local n=$1; shift
-  podman run -d --name "$n" --network host "${ENVS[@]}" "$@" \
+  podman run -d --name "$n" "${TNET[@]}" "${ENVS[@]}" "$@" \
     -e TERRIER_DOMAIN=$DOMAIN -e TERRIER_SECRET_KEY=emulator-proof-not-a-secret \
     -e TERRIER_HTTP_PORT=$HTTP -e TERRIER_XMPP_PORT=$XMPP -e TERRIER_XMPP_TLS_PORT=$XMPPS \
     -e TERRIER_UI_PORT=$UI -e TERRIER_DATA=/data -e TERRIER_LOG_LEVEL=INFO \
@@ -237,27 +263,31 @@ fi
 boot() {  # boot <label> <eeprom-name> [scenario]
   SC=${3:-scenarios/vm/xmpp-tls.txt}
   mkdir -p "$OUT/audio-$1"
-  podman run --rm --network host -v "$HERE:/r:z" -v "$OUT/host:/host:z" -v "$OUT:/out:z" --entrypoint sh "$EMU" -c "
+  podman run --rm "${ENET[@]}" -v "$HERE:/r:z" -v "$OUT/host:/host:z" -v "$OUT:/out:z" --entrypoint sh "$EMU" -c "
     cd /build/emulator
     cp /r/scenarios/vm/*.txt scenarios/vm/
     test -f /out/rabbit-vm.boot || { python3 tools/bootbc.py /host/Nab.elf -o obj/boot.bc > /out/bootbc.log 2>&1 && make -s NABGCC=/build/nabgcc BYTECODE=obj/boot.bc vm >/out/make-boot.log 2>&1 && cp rabbit-vm /out/rabbit-vm.boot; }
     if ! test -f /host/$2.eeprom; then
-      python3 mkconf.py --ssid Terrier --security open --server 127.0.0.1:$RABBIT_HTTP/vl --ip 10.0.0.42 --gateway 10.0.0.1 --dns 10.0.0.1 -o /host/$2.eeprom >/dev/null
+      python3 mkconf.py $WIFI --server $SERVER:$RABBIT_HTTP/vl $NETCONF -o /host/$2.eeprom >/dev/null
       # The XMPP password of a rabbit registered years ago: 'd' and twelve
       # bytes at 208 (main.mtl GetXmppPassword).
       python3 -c \"p='/host/$2.eeprom'; b=bytearray(open(p,'rb').read()); b[208:221]=b'd'+b'emulatorpass'; open(p,'wb').write(b)\"
     fi
-    \$NAB_EMU_RUN /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1" > "$OUT/vm-$1.log" 2>&1
+    \$NAB_EMU_RUN /out/rabbit-vm.boot $SC --eeprom /host/$2.eeprom --warren 127.0.0.1 --port80 $HTTP --realtime --audio-dir /out/audio-$1 $VM_ARGS" > "$OUT/vm-$1.log" 2>&1
   echo "== boot $1: vm exit $?  $(grep -a 'final state' "$OUT/vm-$1.log" | head -1)"
   grep -a "gw: the rabbit opened" "$OUT/vm-$1.log" | grep -v ":$HTTP$\|:$MITM$" | sed 's/^/   /' | head -6
   grep -a "rfid:" "$OUT/vm-$1.log" | sed 's/^/   /' | head -4
   grep -a "turned by hand" "$OUT/vm-$1.log" | sed 's/^/   /' | head -4
 }
 
-boot 1-pending proof-a
+boot 1-pending proof-a ${SCENARIO1:-scenarios/vm/xmpp-tls.txt}
 MAC=$(podman logs "$NAME" 2>&1 | grep -a "kx: .* agreed" | head -1 | sed 's/.*kx: \([0-9a-f]*\) agreed.*/\1/')
 echo "   rabbit mac: $MAC"
 podman logs "$NAME" 2>&1 | grep -a "TLS\|registered\|bound and idle\|refused\|plain port" | tail -3 | sed 's/^/   /'
+if [ -n "$ONE_BOOT" ]; then
+  podman logs "$NAME" > "$OUT/terrier.log" 2>&1; podman rm -f "$NAME" >/dev/null 2>&1
+  echo "proof-done: $OUT"; exit 0
+fi
 echo "== the owner confirms the colours"
 podman exec -w /app "$NAME" python3 -c "
 try: from terrier import tenant

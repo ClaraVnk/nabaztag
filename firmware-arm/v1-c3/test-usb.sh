@@ -17,10 +17,14 @@ echo "$out"
 echo "$out" | grep -q "house Box de Clara (up).*pass-len 15" || { echo "FAIL: name or password not whole"; fail=1; }
 out=$(python3 c3ctl.py $P wifi "Box" "wrong") && { echo "FAIL: a refused join returned 0"; fail=1; }
 echo "$out" | grep -q "could not join" || { echo "FAIL: no reason given"; fail=1; }
-python3 c3ctl.py $P status | grep -q "^relay 0.2.0" || { echo "FAIL: status"; fail=1; }
+python3 c3ctl.py $P status | grep -q "^relay 0.3.0" || { echo "FAIL: status"; fail=1; }
 out=$(python3 c3ctl.py $P rabbit) || { echo "FAIL: rabbit did not end done"; fail=1; }
 echo "$out"
 [ "$(echo "$out" | grep -c "^rabbit")" = 4 ] || { echo "FAIL: the rabbit telemetry is not whole, or has the log noise in it"; fail=1; }
+echo "== the option: the rabbit'"'"'s cell on WPA2 for a v2, and back"
+python3 c3ctl.py $P cell wpa2 "carotte-8" | grep -q "on WPA2 (a Nabaztag:tag" || { echo "FAIL: cell wpa2"; fail=1; }
+python3 c3ctl.py $P cell wpa2 "court" | grep -q "nothing changed" || { echo "FAIL: a short key was taken"; fail=1; }
+python3 c3ctl.py $P cell open | grep -q "cell open (a Nabaztag v1" || { echo "FAIL: cell open"; fail=1; }
 echo "== a relay that has just started: status waits for the house, and says so"
 /tmp/fake 5 > /tmp/pty2 & sleep 0.5; P2=$(cat /tmp/pty2)
 out=$(python3 c3ctl.py $P2 wifi "Box" "ok"); echo "$out"

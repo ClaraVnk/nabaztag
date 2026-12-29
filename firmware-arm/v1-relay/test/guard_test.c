@@ -175,6 +175,47 @@ int main(void)
     n = query(b, "terrier.example.com", 1);
     CHECK(!dns_question(b, n, name, 8, &qt, &qend), "dns: a name longer than the buffer is ignored");
 
+    /* --- the option: a WPA2 cell for a Nabaztag:tag (v2) ------------------ */
+    guard_init(&g, relay);
+    guard_add_name(&g, "terrier.example.com");
+    guard_note_addr(&g, terrier);
+    n = packet(b, 6, terrier, 5222, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option off (the default): XMPP 5222 is refused, as before");
+    n = packet(b, 6, terrier, 5223, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option off (the default): XMPP over TLS 5223 is refused, as before");
+    guard_v2(&g, true);
+    CHECK(guard_packet(&g, b, n), "v2 option on: the Terrier's XMPP over TLS (5223)");
+    n = packet(b, 6, terrier, 5222, 0);
+    CHECK(guard_packet(&g, b, n), "v2 option on: the Terrier's XMPP (5222)");
+    n = packet(b, 6, terrier, 80, 0);
+    CHECK(guard_packet(&g, b, n), "v2 option on: the Terrier on 80 still");
+    n = packet(b, 6, terrier, 443, 0);
+    CHECK(guard_packet(&g, b, n), "v2 option on: the Terrier on 443 still");
+    n = packet(b, 6, terrier, 5224, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: the Terrier on another port is refused");
+    n = packet(b, 6, ip4(192, 0, 2, 50), 5222, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: XMPP to a house computer is refused");
+    n = packet(b, 6, ip4(1, 1, 1, 1), 5223, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: XMPP to the internet beyond the Terrier is refused");
+    n = packet(b, 17, terrier, 5222, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: UDP to the Terrier is refused");
+    n = packet(b, 1, terrier, 0, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: ICMP is refused still");
+    guard_setup(&g, true);
+    n = packet(b, 6, terrier, 5223, 0);
+    CHECK(!guard_packet(&g, b, n), "v2 option on: the set-up cell (open) is no way out to XMPP either");
+    guard_setup(&g, false);
+    guard_v2(&g, false);
+    CHECK(!guard_packet(&g, b, n), "v2 option off again: XMPP is refused");
+    CHECK(guard_key_ok("carotte8") && guard_key_ok("0123456789012345678901234567890123456789012345678901234567890ab"),
+          "key: 8 and 63 characters are taken");
+    CHECK(!guard_key_ok("carotte"), "key: 7 characters are refused");
+    CHECK(!guard_key_ok("0123456789012345678901234567890123456789012345678901234567890abc"),
+          "key: 64 characters are refused (a raw PSK is not a passphrase)");
+    CHECK(!guard_key_ok("carotte rapee"), "key: a space is refused (the USB line would cut it)");
+    CHECK(!guard_key_ok("carott\xc3\xa9s"), "key: a non-ASCII character is refused");
+    CHECK(!guard_key_ok("") && !guard_key_ok(NULL), "key: none is no key (the cell stays open)");
+
     printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

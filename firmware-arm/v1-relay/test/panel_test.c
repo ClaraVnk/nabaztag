@@ -75,8 +75,8 @@ int main(void)
     }
     CHECK(same == 0 && w[0][0] && w[4][0], "each state has its own words");
 
-    page_view_t v = { "0.2.0", "terrier-ab12", "Box", "terrier.example.com", true, 1, false, false, { 0 }, 8, 0, 0, "",
-                      BOARD_HAS_LIGHT };
+    page_view_t v = { "0.3.0", "terrier-ab12", "Box", "terrier.example.com", true, 1, false, false, { 0 }, 8, 0, 0, "",
+                      false, BOARD_HAS_LIGHT };
     bool fr_light, en_light;
     page[0] = 0; page_main(to_page, NULL, true, &v);  fr_light = strstr(page, "La lumi") != NULL;
     page[0] = 0; page_main(to_page, NULL, false, &v); en_light = strstr(page, "relay's light") != NULL;

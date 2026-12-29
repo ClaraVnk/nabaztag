@@ -1,0 +1,18 @@
+# The same cell as relay-wpa2.txt, announcing PMF capable (MFPC): what an
+# ESP32 soft-AP does when nothing turns it off (its default since IDF 5.0),
+# and what the relay's would do if esp_wifi_disable_pmf_config() were lost
+# in a later IDF. hostapd's authenticator with ieee80211w=1, and a group
+# management key in its message 3.
+#
+# The rabbit's request has no MFPC bit (eapol.c: capabilities 0x0000 on
+# PSK): hostapd must take it without PMF, and the rabbit must step over the
+# IGTK in message 3's key data.
+ap 02:00:5e:10:00:01 terrier-ab12 11 wpa2-ccmp -40 esp-softap hostapd mfpc
+psk carotte-secrete
+tick 50
+stop 30000
+
+at 10000 expect RUN
+at 10000 expect-ptk-installs 1
+at 10000 expect-group-installs 1
+at 29000 expect RUN

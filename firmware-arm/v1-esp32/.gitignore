@@ -5,3 +5,4 @@ sdkconfig
 sdkconfig.old
 out-proof-*/
 out-kxproof/
+out-kxproof-*/

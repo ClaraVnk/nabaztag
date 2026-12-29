@@ -163,15 +163,20 @@ void oki_init(void)
   oki_wr(0x45, 0x00); oki_wr(0x31, 0x00); oki_wr(0x29, 0x00);
 }
 
-/* CRC-16/CCITT-FALSE, a byte at a time (board.h). */
+/* CRC-16/CCITT-FALSE, a byte at a time (board.h):
+ *   crc = (crc >> 8) | (crc << 8); crc ^= b; crc ^= (uint8_t)crc >> 4;
+ *   crc ^= crc << 12; crc ^= (crc & 0xFF) << 5; */
 uint16_t crc_v;
+/* The same sum a byte at a time on its two halves: the 16-bit shifts by 12
+ * and by 5 above were loops on this PIC, and with the rest of a sound's
+ * byte they cost 62 microseconds where the line brings one every 87
+ * (2026-12-22: a sound came in at 6 kB a second, the chip plays 8). */
 void crc_add(uint8_t b)
 {
-  crc_v = (crc_v >> 8) | (crc_v << 8);
-  crc_v ^= b;
-  crc_v ^= (uint8_t)crc_v >> 4;
-  crc_v ^= crc_v << 12;
-  crc_v ^= (crc_v & 0xFF) << 5;
+  uint8_t x = (uint8_t)(crc_v >> 8) ^ b;
+  x ^= x >> 4;
+  crc_v = ((uint16_t)(uint8_t)((uint8_t)crc_v ^ (uint8_t)(x << 4) ^ (uint8_t)(x >> 3)) << 8)
+        | (uint8_t)(x ^ (uint8_t)(x << 5));
 }
 
 /* What the last sound did, for the next poll's sp= (net.c; Clara,
@@ -258,3 +263,146 @@ void oki_play(uint16_t page, uint32_t length)
   log_s("oki: done, "); log_dec(oki_bursts); log_s(" bursts, "); log_dec(oki_waits);
   log_s(" waited, "); log_dec(oki_ticks); log_line(" ticks");
 }
+
+#ifdef LINK_ESP
+/*
+ * A sound played while it is still arriving (2026-12-22, Lazare: a sound
+ * taken by the rabbit at 22:45:17 and a long silence before its first
+ * note). Behind the bridge the line brings 6 kB a second where the chip
+ * plays 8: fetched whole, then played, a minute of sound was a minute of
+ * silence first. sound.c starts the chip once what is still to come will
+ * be in before the chip asks for it; from then on the chip is fed from
+ * wherever the firmware waits:
+ *
+ *   0  the line is silent (between two reads, between two bytes of an
+ *      answer being used): the ring filled from the serial flash, the
+ *      chip given all it has room for;
+ *   1  inside a read of the line: ONE short step, STEP bytes from the
+ *      flash to the ring or from the ring to the chip. The receiver holds
+ *      two bytes and nothing is interrupt-driven (esp.c): at 115,200 a
+ *      step must end before a third byte is whole, 174 microseconds;
+ *   2  the serial flash programs a page: it cannot be read, the chip is
+ *      fed from the ring alone. The ring, filled to the brim before a
+ *      page is written (32 ms), covers the 20 ms a page may take.
+ *
+ * The chip is never stopped or started again under a sound: if it runs
+ * dry (register 06 bit 0 with nothing left to give it) it is left as it
+ * is, counted (sf=), and fed again once sound.c says enough is in.
+ */
+#define RING      256           /* its two indexes are bytes: they wrap by themselves */
+#define STEP      8
+static uint8_t  ring[RING];
+static uint8_t  r_in, r_out;
+static uint16_t r_n;
+static uint16_t s_page, s_off;  /* the next data byte in the flash */
+static uint32_t s_left;         /* data bytes in the flash, not yet in the ring */
+uint8_t  oki_streaming, oki_held;
+uint16_t oki_first, oki_dry, oki_lead;
+uint32_t oki_fed;
+
+static void ring_fill(uint8_t n)
+{
+  uint16_t room = flash_page_size - s_off;
+  if(room < n) n = (uint8_t)room;
+  if(s_left < n) n = (uint8_t)s_left;
+  flash_read_open(s_page, s_off);
+  s_off += n; s_left -= n; r_n += n;
+  while(n--) ring[r_in++] = spi_xfer(0xFF);
+  FLASH_CS = 1;
+  if(s_off == flash_page_size) { s_off = 0; s_page++; }
+}
+
+static void ring_feed(uint8_t n)
+{
+  oki_bursts++;
+  oki_fed += n;
+  r_n -= n;
+  oki_wr(0x29, 0x00);
+  OKI_SEL();
+  spi_xfer(0x01);
+  while(n--) {
+#ifdef OKI_SWAP_NIBBLES
+    spi_xfer((uint8_t)((ring[r_out] << 4) | (ring[r_out] >> 4)));
+#else
+    spi_xfer(ring[r_out]);
+#endif
+    r_out++;
+  }
+  OKI_DESEL();
+  oki_wr(0x29, 0x01);
+}
+
+uint8_t oki_silent(void) { return oki_level == 0; }
+
+uint8_t oki_stream_begin(uint16_t page)
+{
+  uint8_t rate;
+  if(oki_level == 0) return 0;
+  oki_bursts = 0; oki_stalls = 0; oki_waits = 0; oki_dry = 0; oki_fed = 0;
+  r_in = 0; r_out = 0; r_n = 0; s_left = 0; oki_held = 0;
+  s_page = page; s_off = 16;
+  oki_wr(0x63, oki_att <= 0x0F ? oki_att : att[oki_level]);
+  oki_wr(0x39, 0x05); oki_wr(0x45, 0x00);
+  flash_read(page, 8, &rate, 1);
+  rate = rate == 0x1F ? 3 : rate == 0x7D ? 7 : 6;
+  log_s("oki: play as it comes, rate "); log_dec(rate); log_nl();
+  oki_ticks = ticks();
+  oki_wr(0x45, 0x01); oki_wr(0x35, rate); oki_wr(0x29, 0x01); oki_wr(0x33, 0x01);
+  oki_ms(10);
+  oki_streaming = 1;
+  return 1;
+}
+
+void oki_stream_more(uint32_t n) { s_left += n; }
+
+void oki_pump(uint8_t where)
+{
+  if(!oki_streaming || oki_held) return;
+  if(where == 1) {
+    if(r_n && PORTBbits.RB2) ring_feed(r_n < STEP ? (uint8_t)r_n : STEP);
+    else if(r_n <= RING - STEP && s_left && flash_idle()) ring_fill(STEP);
+    return;
+  }
+  /* timer_poll() at each turn: an answer's bytes, the ring filled, the
+   * chip fed and a page written are more than a tick (10.92 ms) between
+   * two of the main loop's, and a tick not seen is lost: a dance under
+   * its tune ran 21 ms late after 8 s (v1-reborn-scenes-proof.sh). */
+  for(;;) {
+    timer_poll();
+    if(where == 0) while(r_n < RING && s_left && flash_idle()) { ring_fill(RING - r_n < 64 ? (uint8_t)(RING - r_n) : 64); timer_poll(); }
+    if(!r_n || !PORTBbits.RB2) break;
+    ring_feed(r_n < 64 ? (uint8_t)r_n : 64);
+  }
+  /* Nothing left to give and the chip empty: the sound overtook its own
+   * download. Left alone until sound.c lets it go on. */
+  if(where == 0 && !r_n && !s_left && (oki_rd(0x06) & 1)) {
+    oki_held = 1; oki_dry++;
+    log_line("oki: dry, waits for more");
+  }
+}
+
+void oki_stream_end(void)
+{
+  uint16_t k;
+  oki_held = 0;
+  while(!flash_idle()) { oki_pump(2); clrwdt(); timer_poll(); }
+  while(r_n || s_left) {
+    ears_poll(); chor_poll();
+    for(k = 0; k < 50000 && !PORTBbits.RB2; k++) { clrwdt(); timer_poll(); if(!(k & 63)) { ears_poll(); chor_poll(); } }
+    if(k) oki_waits++;
+    if(k == 50000) oki_stalls++;
+    timer_poll();
+    if(r_n <= RING - 64 && s_left) ring_fill(64);
+    ring_feed(r_n < 64 ? (uint8_t)r_n : 64);
+    clrwdt();
+  }
+  for(k = 0; k < 60000 && !(oki_rd(0x06) & 1); k++) { clrwdt(); timer_poll(); if(!(k & 63)) { ears_poll(); chor_poll(); } }
+  oki_ticks = ticks() - oki_ticks;
+  oki_wr(0x45, 0x00); oki_wr(0x33, 0x00); oki_wr(0x29, 0x00);
+  oki_streaming = 0;
+  oki_last = 1;
+  log_s("oki: done, "); log_dec(oki_bursts); log_s(" bursts, "); log_dec(oki_dry);
+  log_s(" dry, "); log_dec(oki_ticks); log_line(" ticks");
+}
+#endif
+

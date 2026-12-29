@@ -9,7 +9,7 @@
 #      change and an ear turns and stops at its place under the sound, and
 #      the sound has no gap (the OKI's FIFO never empty before its end);
 #   4. with a sound that never comes: nothing plays.
-# The poll says the build takes it (cp=0F).
+# The poll says the build takes it (cp=3F: bit 08 for it).
 # In the emulator: the native firmware built LINK=esp, the bridge's model,
 # the frames given by the warren (--frames FROM TO HEX). PASS or FAIL.
 #
@@ -46,11 +46,11 @@ trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 run() {
   name=$1; secs=$2; shift 2
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" "$@" >/dev/null
   sleep 2
   rm -f "$OUT/esp/sf.bin"
-  podman run --rm --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --seconds "$secs" --slider 1 --trace-oki --oki-fifo 256 --esp > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true
@@ -76,7 +76,7 @@ PY
 echo "== 2. by itself"
 F=$(frame 0 "0 2 2" "10 0 1" "10 5 8" "10 2 0" "10 6 6" "80 7 0")
 run alone 110 --ears-from 2 2 2 --frames 5 5 "$F"
-grep -q 'p3.jsp.*&cp=0F' "$OUT/alone.warren" || fail "alone: the poll does not say cp=0F"
+grep -q 'p3.jsp.*&cp=3F' "$OUT/alone.warren" || fail "alone: the poll does not say cp=3F"
 S=$(first alone 'uart: chor: start, 6 steps' 0); [ -n "$S" ] || fail "alone: the choreography did not start"
 near "alone: the middle LED green" "$(first alone '] leds: ........#.......' "$((S - 50))")" "$S" 100
 near "alone: the top LED red beside it" "$(first alone '] leds: #.......#.......' "$S")" $((S + 1000)) 150

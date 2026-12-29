@@ -45,6 +45,9 @@ __attribute__((weak)) void gw_rabbit_closed_hook(unsigned long down) { (void)dow
 
 struct gw_stats gw_stats;
 
+int (*gw_packet_hook)(const uint8_t *ip, uint32_t length);
+uint32_t (*gw_dns_hook)(const uint8_t *query, uint32_t length, uint8_t *out, uint32_t max);
+
 /* --- the wire --------------------------------------------------------- */
 
 #define LLC_SNAP_LENGTH 8
@@ -412,6 +415,20 @@ static void handle_dns(uint32_t src, uint16_t sport, const uint8_t *query,
   const uint8_t *p;
   char name[256];
   uint32_t namelen = 0;
+
+  /* A relay answers its own way: the Terrier's name, NXDOMAIN for another. */
+  if(gw_dns_hook) {
+    uint8_t udp[8 + 512];
+    uint32_t n = gw_dns_hook(query, length, udp + 8, 512);
+    gw_stats.dns_queries++;
+    if(n == 0) return;
+    wr16(udp, 53);
+    wr16(udp + 2, sport);
+    wr16(udp + 4, (uint16_t)(8 + n));
+    wr16(udp + 6, 0);
+    send_ip(gw_ip, src, 17, udp, 8 + n, 1);
+    return;
+  }
 
   if(length < 12) return;
   if((query[2] & 0x80) != 0) return;      /* already a response */
@@ -886,6 +903,8 @@ void gw_from_rabbit(const uint8_t *llc_frame, uint32_t length)
               packet_length);
     if(header_length < 20 || header_length > packet_length) return;
     if(total > packet_length) total = packet_length;
+    /* A relay's guard, on the packet as it came: before any routing. */
+    if(gw_packet_hook && !gw_packet_hook(packet, packet_length)) return;
 
     switch(protocol) {
       case 1:  handle_icmp(src, dst, packet + header_length, total - header_length); break;

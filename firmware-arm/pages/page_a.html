@@ -28,7 +28,7 @@ footer a{color:var(--mut)}
 <h1>Nabaztag</h1><p>Setup mode — pair the rabbit with your network. <small style=opacity:.7>MAC <MAC></small></p>
 <form method=GET action=b.htm>
 <fieldset><legend>Wi-Fi</legend>
-<label><small>From scan</small><select name=w><option value='-'>— pick a network —</option><SCAN></select></label>
+<label><small>From scan</small><select name=w onchange="if(value!='-')form.elements.k.value=value"><option value='-'>— pick a network —</option><SCAN></select></label>
 <label><small>or type the SSID</small><input name=k type=text value="<SSID>"></label>
 <label><small>Encryption</small>
 <div class=r>

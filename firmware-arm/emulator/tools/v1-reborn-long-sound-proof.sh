@@ -1,9 +1,11 @@
 #!/bin/sh
 # A long sound on a v1 Reborn (v1-native/src/app/sound.c, LINK=esp): what is
 # said to a rabbit was cut at 7.5 s (60,000 B, the card's limit and
-# Violet's). Behind the bridge the PIC takes up to a minute (480,000 B),
-# fetched whole into the serial flash and then played, and says so in its
-# poll (cp=01) so the Terrier cuts for the others only.
+# Violet's). Behind the bridge the PIC takes up to a minute (480,000 B)
+# into the serial flash, and says so in its poll (cp=01) so the Terrier
+# cuts for the others only. Since the same day the sound plays while it
+# arrives (v1-reborn-stream-proof.sh): here, what a long sound must still
+# be when it does.
 # In the emulator: the native firmware built LINK=esp, the bridge's model
 # (v1/esp.c: the line at 115,200 baud), the OKI's model (its FIFO, the
 # bytes it was fed, the time it played).
@@ -50,11 +52,11 @@ trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 run() {
   name=$1; secs=$2; snd=$3; shift 3
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" --sound "/t/$snd" >/dev/null
   sleep 2
   rm -f "$OUT/esp/sf.bin"
-  podman run --rm --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --seconds "$secs" --slider 1 --oki-fifo 256 --esp "$@" > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true
@@ -65,7 +67,7 @@ at() { grep -m1 "$2" "$OUT/$1.log" | sed -E 's/^\[ *([0-9]+) ms\].*/\1/'; }
 played() {
   f="$OUT/t/$2"; size=$(wc -c < "$f"); data=$((size - 16))
   crc=$(python3 -c 'import binascii, sys; print("%04X" % binascii.crc_hqx(open(sys.argv[1], "rb").read()[16:], 0xFFFF))' "$f")
-  grep -q 'p3.jsp.*&cp=0[13579BDF]' "$OUT/$1.warren" || fail "$1: the poll does not say it takes long sounds (cp= bit 01)"
+  grep -q 'p3.jsp.*&cp=[0-9A-F][13579BDF]' "$OUT/$1.warren" || fail "$1: the poll does not say it takes long sounds (cp= bit 01)"
   a=$(at "$1" 'uart: http: sound'); b=$(at "$1" 'uart: sound: in'); c=$(at "$1" 'uart: sound: playing'); d=$(at "$1" 'uart: oki: done')
   [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] || { grep 'uart: sound\|uart: http\|uart: oki' "$OUT/$1.log" | tail -8; fail "$1: the sound was not fetched and played"; }
   o=$(grep 'oki: fifo of .* ms from start to stop' "$OUT/$1.log" | tail -1)

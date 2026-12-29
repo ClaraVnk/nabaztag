@@ -1,0 +1,24 @@
+# The v1 relay's WPA2 cell, the option for a Nabaztag:tag (2026-12-23), with
+# hostapd's own authenticator in the AP's place.
+#
+# The relay's soft-AP (ESP-IDF 5.4.1, esp_hostap.c) runs a fork of hostapd's
+# wpa_auth.c, configured as hostapd/hostapd_auth.c configures it here: RSN,
+# PSK, CCMP pairwise and group, no PMF (relay.c: cell_apply). Its beacon is
+# an ESP32 soft-AP's (esp-softap: 802.11b/g, TIM, ERP), on the house's
+# channel. What must hold, and none of it by this emulator's own handshake:
+# hostapd writes the RSN element the rabbit's scan reads, hostapd judges the
+# element in the rabbit's association request (pairwise CCMP, AKM PSK, no
+# MFPC), hostapd checks the MIC of messages 2 and 4 with a PTK it derived
+# alone, the rabbit unwraps the group key hostapd wrapped, and both hold the
+# same one (vap.c compares, a difference fails the run).
+#
+#   tools/v2-relay-wpa2-proof.sh
+ap 02:00:5e:10:00:01 terrier-ab12 11 wpa2-ccmp -40 esp-softap hostapd
+psk carotte-secrete
+tick 50
+stop 30000
+
+at 10000 expect RUN
+at 10000 expect-ptk-installs 1
+at 10000 expect-group-installs 1
+at 29000 expect RUN

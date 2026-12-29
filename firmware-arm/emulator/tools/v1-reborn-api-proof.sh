@@ -47,11 +47,11 @@ trap 'podman rm -f "$WNAME" >/dev/null 2>&1' EXIT
 run() {
   name=$1; secs=$2; slider=$3; shift 3
   podman rm -f "$WNAME" >/dev/null 2>&1 || true
-  podman run -d --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
+  podman run -d --log-driver k8s-file --network host --name "$WNAME" -v "$OUT/t":/t:ro,z \
     docker.io/library/python:3.13-alpine python3 -u /t/v1_native_warren.py "$PORT" "$@" >/dev/null
   sleep 2
   rm -f "$OUT/esp/sf.bin"
-  podman run --rm --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
+  podman run --rm --log-driver none --network host -v "$OUT/esp":/img:z nabaztag-v1-native \
     --hex /img/full.hex --pic 6525 --flash-chip 081 --flash /img/sf.bin --warren 127.0.0.1 --port80 "$PORT" \
     --seconds "$secs" --slider "$slider" --trace-oki --oki-fifo 256 --esp > "$OUT/$name.log" 2>&1 || true
   podman logs "$WNAME" > "$OUT/$name.warren" 2>&1 || true
@@ -65,7 +65,7 @@ REST='leds: ............##..'
 
 echo "== 2. the nose"
 run nose 110 1 --frames 2 4 17000001"01" --frames 5 7 17000001"02" --frames 8 99 17000001"00"
-grep -q 'p3.jsp.*&cp=0[67EF]' "$OUT/nose.warren" || fail "nose: the poll does not say it takes the nose and the volume (cp= bits 02, 04)"
+grep -q 'p3.jsp.*&cp=[0-9A-F][67EF]' "$OUT/nose.warren" || fail "nose: the poll does not say it takes the nose and the volume (cp= bits 02, 04)"
 P2=$(poll_at nose 2); P5=$(poll_at nose 5); P8=$(poll_at nose 8); P10=$(poll_at nose 10)
 [ -n "$P2" ] && [ -n "$P5" ] && [ -n "$P8" ] && [ -n "$P10" ] || fail "nose: not ten polls answered"
 B=$(count nose "$NOSE" 0 "$P2"); A=$(count nose "$NOSE" "$P2" "$P5"); D=$(count nose "$NOSE" "$P5" "$P8"); Z=$(count nose "$NOSE" $((P8 + 2100)) "$P10")

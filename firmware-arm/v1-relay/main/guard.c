@@ -8,6 +8,9 @@
 /* A v1 speaks plain HTTP to its server (Violet's 1.4b and 2.0b, and ours):
  * port 80, and 443 for a firmware that one day speaks TLS. */
 static const uint16_t PORTS[] = { 80, 443 };
+/* A v2 (Naboot) besides: its XMPP session, plain or TLS 1.3 with the
+ * adoption key (the Terrier's locate.jsp names them). Only on a WPA2 cell. */
+static const uint16_t PORTS_V2[] = { 5222, 5223 };
 
 void guard_init(guard_t *g, uint32_t relay_ip)
 {
@@ -115,6 +118,22 @@ void guard_bind(guard_t *g, const uint8_t mac[6])
     g->pairing = false;
 }
 
+void guard_v2(guard_t *g, bool on)
+{
+    g->v2 = on;
+}
+
+bool guard_key_ok(const char *key)
+{
+    size_t n = 0;
+    if (!key)
+        return false;
+    for (; key[n]; n++)
+        if (key[n] < 0x21 || key[n] > 0x7E)
+            return false;
+    return n >= 8 && n <= 63;
+}
+
 void guard_setup(guard_t *g, bool on)
 {
     g->setup = on;
@@ -175,6 +194,9 @@ bool guard_packet(guard_t *g, const uint8_t *ip, size_t len)
     bool port_ok = false;
     for (size_t i = 0; i < sizeof PORTS / sizeof PORTS[0]; i++)
         if (dport == PORTS[i])
+            port_ok = true;
+    for (size_t i = 0; g->v2 && i < sizeof PORTS_V2 / sizeof PORTS_V2[0]; i++)
+        if (dport == PORTS_V2[i])
             port_ok = true;
     if (!port_ok)
         return drop(g);

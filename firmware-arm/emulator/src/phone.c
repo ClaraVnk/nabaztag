@@ -69,9 +69,9 @@ static uint32_t segment_size = 800;
 static int      upload_wanted;      /* a scenario asked for it */
 
 #define GET_MAX 8
-static char     get_queue[GET_MAX][128];
+static char     get_queue[GET_MAX][512];   /* the whole setup form fits (2026-12-27) */
 static int      get_queued, get_next;
-static char     current_get[128];   /* "" while the connection is the upload */
+static char     current_get[512];   /* "" while the connection is the upload */
 static char     save_dir[256];
 
 void phone_set_upload(const char *path)
@@ -732,7 +732,7 @@ void phone_get(const char *path)
 
 static int start_next_get(void)
 {
-  char head[256];
+  char head[768];   /* a 512-character path and the headers */
 
   snprintf(current_get, sizeof(current_get), "%s", get_queue[get_next++]);
   snprintf(head, sizeof(head),

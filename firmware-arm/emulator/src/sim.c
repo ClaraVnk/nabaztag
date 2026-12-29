@@ -232,6 +232,9 @@ void sim_note_fetch(void)
  *
  * Directives, one per line, '#' starts a comment:
  *   psk <passphrase>              what the AP knows; the PMK is derived from it
+ *   hostapd-psk <passphrase>      what an AP declared with `hostapd` knows,
+ *                                 when it is not what the rabbit was given
+ *                                 (the control: a wrong key must not pass)
  *   conf <file>                   a config page (mkconf.py). WPA3 needs one:
  *                                 SAE reads the passphrase out of it, as the
  *                                 bootloader's wifiAuth does, and a scenario
@@ -243,7 +246,13 @@ void sim_note_fetch(void)
  *                                  virtual times (a night without Wi-Fi)
  *   stop <ms>
  *   ap <bssid> <ssid> <channel> <security> [<rssi>] [pmf] [sae-token]
- *                                 [h2e-only] [h2e]
+ *                                 [h2e-only] [h2e] [esp-softap] [hostapd]
+ *                                 hostapd: the RSN element, the verdict on
+ *                                 the association request and the four-way
+ *                                 handshake are hostapd 2.11's own
+ *                                 (hostapd/hostapd_auth.c; wpa2-ccmp, with
+ *                                 mfpc or without); esp-softap: an ESP32
+ *                                 soft-AP's b/g beacon (TIM, ERP)
  *                                 h2e-only: hostapd's sae_pwe=1, the AP
  *                                 advertises SAE hash-to-element and takes
  *                                 nothing else; h2e: sae_pwe=2, advertises
@@ -371,6 +380,8 @@ int sim_load(const char *path)
 
     if(!strcmp(tok[0], "psk") && n >= 2) {
       snprintf(sim.psk, sizeof(sim.psk), "%s", tok[1]);
+    } else if(!strcmp(tok[0], "hostapd-psk") && n >= 2) {
+      snprintf(sim.hostapd_psk, sizeof(sim.hostapd_psk), "%s", tok[1]);
     } else if(!strcmp(tok[0], "conf") && n >= 2) {
       snprintf(sim.conf, sizeof(sim.conf), "%s", tok[1]);
     } else if(!strcmp(tok[0], "realtime")) {
@@ -449,6 +460,11 @@ int sim_load(const char *path)
         /* 2026-11-21: a MikroTik offering WPA and WPA2 together; the
            rabbit's scan took it for WPA, whose request asks for TKIP. */
         if(!strcmp(tok[i], "wpa1-too")) a->wpa1_too = 1;
+        /* 2026-12-23: the relay's WPA2 cell for a v2 (v1-relay). An ESP32
+           soft-AP's beacon, and hostapd's own authenticator in the AP's
+           place: the code its handshake is a fork of. */
+        if(!strcmp(tok[i], "esp-softap")) a->esp_softap = 1;
+        if(!strcmp(tok[i], "hostapd")) a->hostapd = 1;
         /* 2026-11-24: a Deco mesh node declining a rabbit's authentication
            (status 37) on every try, while another node of the same network
            would have taken it. */

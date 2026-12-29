@@ -6910,6 +6910,210 @@ def patch_cold_state(root: Path) -> None:
           + (f" ({skipped} already there)" if skipped else ""))
 
 
+def patch_mtl_opt(root: Path) -> None:
+    """Run tools/mtl_opt.py on the bootloader bytecode before it is linked.
+
+    `make mtl_boot` has mtl_compiler write obj/dumpbc.c (src/bc.c links to
+    it); this adds one line after the compiler, mtl_opt.py --dumpbc, which
+    rewrites that array smaller and doing the same: jumps to a `ret` become
+    the `ret`, pushes made only to be dropped go, code no path reaches goes,
+    never a function or a global renumbered (mtl_opt.py's docstring).
+    Measured on Naboot 1.2.1.6's bootloader, 2026-12-24: 24 677 -> 24 001
+    bytes, 676 of flash; every whole-rabbit scenario the same verdict and
+    final state before and after (emulator/tools/mtl-opt-proof.sh).
+
+    Clara, 2026-12-24: « update du langage métal pour l'améliorer et le
+    durcir ». A step and not a default, like every layout change here: it
+    ships in a mode only after that mode's emulator proofs and Nabazprout.
+    The tool is next to this file (/build/tools in the build image).
+    """
+    p = root / "Makefile"
+    s = p.read_text()
+    if "mtl_opt.py" in s:
+        print(f"[skip] {p}: mtl_opt already runs after mtl_compiler")
+        return
+    tool = Path(__file__).resolve().parent / "tools" / "mtl_opt.py"
+    if not tool.is_file():
+        sys.exit(f"FAIL mtl_opt: {tool} is not there (the build image copies tools/mtl_opt.py "
+                 "and tools/mtl_dis.py next to apply-mods.py)")
+    old = "\t../mtl/mtl_linux/mtl_compiler ../mtl/boot/$(MTL_BOOT).mtl ../bin/$(MTL_BOOT).bin\n"
+    if s.count(old) != 1:
+        sys.exit(f"FAIL mtl_opt: the mtl_compiler line of mtl_boot matched {s.count(old)} times in {p}")
+    new = ("\t../mtl/mtl_linux/mtl_compiler ../mtl/boot/$(MTL_BOOT).mtl ../bin/$(MTL_BOOT).bin && \\\n"
+           f"\tpython3 -I {tool} --dumpbc --stats dumpbc.c -o dumpbc.c\n")
+    p.write_text(s.replace(old, new))
+    print(f"[ok]   {p}: mtl_opt.py after mtl_compiler (obj/dumpbc.c)")
+
+
+VM_VERIFY_C = """
+/* vm_verify (Clara, 2026-12-24: « améliorer et durcir » le Metal). The
+ * loader took any bytes it was given: no section length, function start or
+ * jump was checked, and OPbytecode copies a warren's runtime over the
+ * bootloader that fetched it, with no way back. loaderCheck() reads the
+ * bytecode the way loaderInit() and the interpreter will, without running
+ * any of it, and says which rule broke first (0: none):
+ *   1-3  the three sections inside the bytes received
+ *   4    a global that runs past its section, or nests deeper than 16
+ *        (loaderInitRec recurses on the 16 KB internal stack)
+ *   5    a function that starts outside the code
+ *   6    an instruction whose operand runs past its function
+ *   7    getlocalb/setlocalb past the frame (setlocalb could overwrite the
+ *        saved pc the next OPret jumps to)
+ *   8    getglobalb past the globals
+ *   9    a jump outside its function, or into the middle of an instruction
+ *   10   a function whose last instruction falls into the next one
+ * Every bytecode in use passes (tools/test_mtl_opt.py and the Python model,
+ * 2026-12-24: 472 and 236 functions, none breaks a rule). */
+/* Where the restart says why (reset_reason's word, reasons 7 and 8): weak,
+ * so a mode without reset_reason (and the emulator, stubs/counters.c) still
+ * links, and reset_reason's own definition wins where it is. */
+__attribute__((weak)) int32_t nab_reset_reason;
+/* -Os here only: the image is -O1, and these run once a boot (-131 bytes
+ * of flash, 2026-12-24). */
+#define CHK_SMALL __attribute__((optimize("Os")))
+
+CHK_SMALL static int32_t chkOpnd(int32_t op)
+{
+  switch (op)
+  {
+    case OPint: return 4;
+    case OPgoto: case OPelse: return 2;
+    case OPintb: case OPgetlocalb: case OPmktabb: case OPdeftabb: case OPfetchb:
+    case OPgetglobalb: case OPsetlocalb: case OPsetstructb: case OPcallrb: return 1;
+  }
+  return 0;
+}
+
+CHK_SMALL static uint8_t *chkGlobal(uint8_t *p, uint8_t *end, int32_t depth)
+{
+  int32_t l,i;
+  if ((p==NULL)||(depth>16)||(end-p<4)) return NULL;
+  l=loaderGetInt(p);
+  p+=4;
+  if ((l==-1)||!(l&1)) return p;
+  l>>=1;
+  if (l&1)
+  {
+    l>>=1;
+    for(i=0;(i<l)&&p;i++) p=chkGlobal(p,end,depth+1);
+    return p;
+  }
+  l>>=1;
+  if ((l<0)||(l>end-p)) return NULL;
+  return p+l;
+}
+
+CHK_SMALL static int32_t chkAt(uint8_t *code, int32_t b, int32_t t)
+{
+  while(b<t) b+=1+chkOpnd(code[b]);
+  return b==t;
+}
+
+CHK_SMALL int32_t loaderCheck(uint8_t *src, int32_t len)
+{
+  int32_t g,c,nb,ng,i,j,s,e,b,pc,op,n,v,frame;
+  uint8_t *p,*code,*tab;
+  if (len<10) return 1;
+  g=loaderGetInt(src);
+  if ((g<4)||(g>len-6)) return 1;
+  c=loaderGetInt(src+g);
+  if ((c<0)||(c>len-g-6)) return 2;
+  code=src+g+4;
+  tab=code+c+2;
+  nb=loaderGetShort(code+c)&0xFFFF;
+  if ((nb==0)||((nb<<2)>len-g-6-c)) return 3;
+  for(ng=0,p=src+4;p&&(p<src+g);ng++) p=chkGlobal(p,src+g,0);
+  if (p!=src+g) return 4;
+  for(i=0;i<nb;i++)
+  {
+    s=loaderGetInt(tab+(i<<2));
+    if ((s<0)||(s>c-3)) return 5;
+    for(e=c,j=0;j<nb;j++)
+    {
+      v=loaderGetInt(tab+(j<<2));
+      if ((v>s)&&(v<e)) e=v;
+    }
+    frame=code[s]+(loaderGetShort(code+s+1)&0xFFFF);
+    b=s+3;
+    for(pc=b,op=-1;pc<e;pc+=1+n)
+    {
+      op=code[pc];
+      n=chkOpnd(op);
+      if (pc+1+n>e) return 6;
+      v=code[pc+1];
+      if (((op==OPgetlocalb)||(op==OPsetlocalb))&&(v>=frame)) return 7;
+      if ((op==OPgetglobalb)&&(v>=ng)) return 8;
+      if ((op==OPgoto)||(op==OPelse))
+      {
+        v=b+(loaderGetShort(code+pc+1)&0xFFFF);
+        if ((v>=e)||!chkAt(code,b,v)) return 9;
+      }
+    }
+    if ((op!=OPret)&&(op!=OPgoto)) return 10;
+  }
+  return 0;
+}
+"""
+
+
+def patch_vm_verify(root: Path) -> None:
+    """Check a bytecode before it is loaded, and a function number before
+    it is called (VM_VERIFY_C says which rules, and why each).
+
+    OPbytecode now runs loaderCheck() on the runtime a warren sent before
+    loaderInit() copies it over the bootloader: a bytecode that breaks a
+    rule is not loaded and the rabbit restarts (reset reason 7), as it
+    would after a power cut, rather than run it. OPexec refuses a function number past the function table:
+    loaderFunstart() read whatever lay after it as the next pc (reason 8).
+    Reasons 5 (the USB host stopped) and 6 (configBoot) were taken.
+
+    Clara, 2026-12-24: « update du langage métal pour l'améliorer et le
+    durcir », step 2. Proven in the emulator: tools/vm-verify-proof.sh.
+    """
+    q = root / "src/vm/vloader.c"
+    t, nl = read_flat(q)
+    if "loaderCheck" in t:
+        print(f"[skip] {q}: loaderCheck already there")
+    else:
+        a = "int32_t loaderFunstart(int32_t funnumber)"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL vm_verify: {a} matched {t.count(a)} times in {q}")
+        if '#include "vm/vbc.h"' not in t:
+            t = t.replace('#include "vm/vloader.h"', '#include "vm/vloader.h"\n#include "vm/vbc.h"', 1)
+        i = t.index(a)
+        i = t.rindex("/**", 0, i)
+        t = t[:i] + VM_VERIFY_C.lstrip("\n") + "\n" + t[i:]
+        write_flat(q, t, nl)
+        print(f"[ok]   {q}: loaderCheck")
+    h = root / "inc/vm/vloader.h"
+    t, nl = read_flat(h)
+    if "loaderCheck" not in t:
+        a = "void loaderInit(uint8_t *src);"
+        if t.count(a) != 1:
+            sys.exit(f"FAIL vm_verify: {a} matched {t.count(a)} times in {h}")
+        t = t.replace(a, a + "\nint32_t loaderCheck(uint8_t *src, int32_t len);", 1)
+        write_flat(h, t, nl)
+        print(f"[ok]   {h}: loaderCheck declared")
+    p = root / "src/vm/vinterp.c"
+    t, nl = read_flat(p)
+    if "loaderCheck(q" in t:
+        print(f"[skip] {p}: OPbytecode already checks")
+        return
+    def why(n: int) -> str:
+        return f"{{ extern int32_t nab_reset_reason; nab_reset_reason={n}; }} "
+    a = "          q=VSTARTBIN(VALTOPNT(VSTACKGET(0)));\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL vm_verify: OPbytecode's q= matched {t.count(a)} times in {p}")
+    t = t.replace(a, a + "          if (loaderCheck(q,VSIZEBIN(VALTOPNT(VSTACKGET(0)))))\n"
+                         f"          {{ {why(7)}sysReboot(); break; }}\n", 1)
+    a = "          npc=loaderFunstart(fun);\n"
+    if t.count(a) != 1:
+        sys.exit(f"FAIL vm_verify: OPexec's loaderFunstart matched {t.count(a)} times in {p}")
+    t = t.replace(a, f"          if (fun>=_bc_nbfun) {{ {why(8)}sysReboot(); break; }}\n" + a, 1)
+    write_flat(p, t, nl)
+    print(f"[ok]   {p}: OPbytecode checks before loading, OPexec checks the function number")
+
+
 def patch_gc_sections(root: Path) -> None:
     """Enable --gc-sections in the linker so dead code (the ~6 KB of
     newlib printf glue made unreachable by patch_makefile's DEBUG_*
@@ -12205,7 +12409,7 @@ def main() -> int:
     ap.add_argument("root", help="Path to the nabgcc checkout root")
     ap.add_argument(
         "--mode",
-        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8-psk", "naboot-1.2.1.8-space", "naboot-1.2.1.8", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
+        choices=("full", "minimal", "signed-stock", "pages-only", "max", "mdns-only", "lean", "lean-wpa3", "lean-wpa3-tel", "lean-wpa3-timed", "lean-marker", "lean-nomdns", "phase8-rom", "lean-wpa3-slim", "lean-wpa3-slim-tel", "lean-wpa3-kx", "lean-wpa3-tls", "naboot-1.0.0.0", "naboot-1.0.0.1", "naboot-1.0.0.2", "naboot-1.0.0.3", "naboot-1.1.0.0", "naboot-1.2.0.0", "naboot-1.2.0.0-tel", "naboot-1.2.0.0-kxprobe", "naboot-1.2.0.1", "naboot-1.2.0.1-kxprobe", "naboot-1.2.0.1-rom", "naboot-1.2.0.1-gz", "naboot-1.2.0.1-gz-tel", "naboot-1.2.0.1-gzrf", "naboot-1.2.0.1-gzrf-tel", "naboot-1.2.0.2", "naboot-1.2.1.0", "naboot-1.2.1.1", "naboot-1.2.1.2", "naboot-1.2.1.3", "naboot-1.2.1.4", "naboot-1.2.1.4-pq", "naboot-1.2.1.5", "naboot-1.2.1.6", "naboot-1.2.1.7-slh", "naboot-1.2.1.8-psk", "naboot-1.2.1.8-space", "naboot-1.2.1.8", "naboot-1.2.1.8-metal", "naboot-1.2.1.0-tel", "naboot-1.2.0.2-safe", "naboot-1.2.0.2-usb", "naboot-1.2.0.2-usb-tel", "lean-small", "lean-reclaim", "lean-wpa3-os"),
         default="full",
         help=(
             "full         = everything (verify-enforced bootloader + modernized UI). "
@@ -12379,6 +12583,9 @@ def main() -> int:
         # The release (Clara, 2026-12-16): -space and rate_12_18 in one. The PSK
         # forward secrecy alone, drafted 12-13 and never published, is -psk.
         "naboot-1.2.1.8": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,kx_commit,verify_slh,verify_inplace,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,linker_keep,gc_sections",
+        # 1.2.1.8 with the Metal optimiser and the runtime check (Clara, 2026-12-24:
+        # « améliorer et durcir » le Metal). A test image: emulator, then Nabazprout.
+        "naboot-1.2.1.8-metal": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,triple_press,config_boot,config_timeout,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,eapol_exact_body,eapol_diag,scan_prefers_rsn,bss_fallback,adoption_pq,kx_commit,verify_slh,verify_inplace,psk_dhe,no_rsa,tweetnacl_small_consts,small_mem,poly_arm,shared_zero32,aes_one_schedule,rate_tables,rate_12_18,mtl_opt,vm_verify,linker_keep,gc_sections",
         # The release plus DCC telemetry, for the JTAG station only: the first warm boot after an
         # OTA left the radio deaf twice on Nabazprout (2026-11-18, 2026-11-20); listen.sh reads it.
         "naboot-1.2.1.0-tel": "vbc,vinterp,stdlib,x25519_wdt,strip_tweetnacl,sign_open_alias,verify_wdt,audio_fifo_data,audio_halfduplex,bounded_waits,modernize_pages,makefile,bootloader,firmware_version,factory_server,mdns,captive,wpa2_gtk,eapol_group_ack,group_cipher,eapol_msg2_ie,eapol_ptk_rekey,vm_bounds,eapol_replay,cold_state,usb_robustness,usb_descriptor_bounds,violet_hardening,rx_recovery,extbss,no_libc_malloc,wpa3_sae,wpa3_boot_pw,wpa3_eapol_akm,entropy_pool,rx_protected,eapol_ptk_install,eapol_mic_len,gtk_no_reinstall,mixed_gtk,no_tkip_pairwise,probe_ssid_bound,config_no_password,beacon_ie_bounds,sae_required,wpa3_h2e,link_liveness,adoption_kx,adoption_boot,tls_psk,boot_tls,boot_marker,flash_verify,flash_precheck,flash_no_return,persist_counters,reset_reason,usb_watch,crash_report,rfic_report,tls_certs,uart_no_sprintf,strip_dbg_sprintf,md5_compact,share_sbox,strip_secho,strip_echo_opcodes,strip_echo_funs,strip_dump,inline_dump_calls,inline_mkwav,prune_dead_funs,small_strings,strip_factory_test,strip_eapol_dump,uart_silent,no_tkip_code,stub_soft_codecs,no_wep,no_wep_boot,share_page_css,http_cap,boot_https,owner_unlock,kx_report,dcc_telemetry,ccmp_replay_count,ccmp_replay_enforce,ie_walk_bounds,ccmp_no_probation,vm_strcmp_bound,vm_seed_hidden,tls_in_overflow,gzip_pages,gzip_setup,config_presence,boot_noserver,wifi_diag,boot_diag,boot_strip_wav,boot_strip_login,prune_unreachable,opt_size_crypto,tls_chacha_only,linker_keep,gc_sections",
@@ -12686,6 +12893,8 @@ def main() -> int:
         "vm_bounds": patch_vm_bounds,
         "linker_keep": patch_linker_keep,
         "gc_sections": patch_gc_sections,
+        "mtl_opt": patch_mtl_opt,
+        "vm_verify": patch_vm_verify,
         "audio_fifo_data": patch_audio_fifo_data,
         "audio_halfduplex": patch_audio_halfduplex,
         "bounded_waits": patch_bounded_waits,

@@ -547,7 +547,8 @@ meaning; ours start at 0x10:
 | 16 confirm | none | the Terrier saw this version: the application confirms the loader's state now instead of at the first answered poll (optional; the first poll already does it) |
 | 17 nose | mode (1): 0 off, 1 a flash every two seconds, 2 two | the bridge's build only (`cp=` bit 02): the top LED in violet over the breath, as a tag's nose says something waits; not over ordered LEDs, the key's colours, "no server", nor asleep. Kept until told otherwise; the Terrier says it with every answer |
 | 18 volume | the OKI's attenuation for the sounds (1): 03 to 0F, FF the switch's own | the bridge's build only (`cp=` bit 04): register 63 at each sound, where a v1 had its three-position switch only; the switch on silent still silences. Kept in RAM; the Terrier says it with every answer |
-| 19 choreography | flags (1: bit 0, start with this answer's sound), then steps of 2 bytes: tenths of a second since the step before, then what (3 bits: 0-4 a LED as frame 12, 5 the left ear, 6 the right, 7 nothing) and its value (5 bits: R1 G2 B4, or a place 0-16) | the bridge's build only (`cp=` bit 08): `chor.c` keeps the time, 120 steps at most; with a sound it starts when the sound does and plays under it, the ears too. The LEDs come back a second after the last step; the places of frame 11 are not taken while it plays and are at the next poll |
+| 19 choreography | flags (1: bit 0, start with this answer's sound; bit 1, with bit 0: play the steps again from the first until that sound ends, `cp=` bit 10), then steps of 2 bytes: tenths of a second since the step before, then what (3 bits: 0-4 a LED as frame 12, 5 the left ear, 6 the right, 7 nothing) and its value (5 bits: R1 G2 B4, or a place 0-16, or 17-31: forward by 1-15 holes, `cp=` bit 10) | the bridge's build only (`cp=` bit 08): `chor.c` keeps the time, 120 steps at most; with a sound it starts when the sound does and plays under it, the ears too. The LEDs come back a second after the last step; the places of frame 11 are not taken while it plays and are at the next poll |
+| 1A restart | 01 (1) | the bridge's build only (`cp=` bit 20; 2026-12-22): the PIC restarts once this poll is done, and never before its third answered poll since its start. The owner's button on the Terrier's page; the bridge is told apart (v1-esp32/REBORN.md 6) |
 
 The request keeps Violet's shape (`sn`, `v`, `st`, `tc`, `sd`) so that the
 Terrier's existing parsing, adoption and rate limit apply unchanged; `b=`
@@ -563,8 +564,9 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 | `va=` | 2 | the sound switch's raw reading |
 | `eh=` | 12 (since 2026-12-16) | the ears' homes, once both have looked for theirs and until a poll that carried it is answered: for ear 0 then ear 1, the state (2: 00 unknown, 02 home found, 03 no hole in 3 s, left alone, 04 it restarted the rabbit, never driven), the ticks of 10.92 ms from the last hole to the one after the gap (2; about 0x92 for Newbaztag's 1.59 s, FF for 2.8 s or more), the holes counted before the gap (2). What Lazare's wheels really are was never measured: this says it |
 | `bt=` | 26 (the bridge's build, since 2026-12-22) | with every poll, what the bridge said in its last `S` (its version 4): the signal in dBm (2, signed), then its twelve bytes as they are (`../v1-esp32/main/link.h`, `LINK_TEL`): format 01, the bridge's version (6), the Wi-Fi channel (2), the times the Wi-Fi was lost since its start (2), the minutes since its start (4), why it started (2, `esp_reset_reason`), the line's frames with a wrong CRC (2), its repeated commands (2), the connections that failed (2). Not sent behind a bridge that says none |
-| `cp=` | 2 (the bridge's build, since 2026-12-22) | what this build takes that an older one does not, a bit each: 01 a sound of up to 480,000 B (a minute), 02 the nose (frame 17), 04 the volume (frame 18). The Terrier sends none of them to a rabbit that does not say so |
+| `cp=` | 2 (the bridge's build, since 2026-12-22) | what this build takes that an older one does not, a bit each: 01 a sound of up to 480,000 B (a minute), 02 the nose (frame 17), 04 the volume (frame 18), 08 a choreography (frame 19), 10 one played again and again under its sound, its ears by holes forward, 20 the restart (frame 1A). The Terrier sends none of them to a rabbit that does not say so |
 | `sc=` | 12 (since 2026-11-30) | three CRC-16/CCITT-FALSE (polynomial 0x1021, start 0xFFFF, high bit first, no reflection, no final XOR; `123456789` gives 29B1; Python's `binascii.crc_hqx(data, 0xFFFF)`) of the ADPCM data, the Audi file from its byte 16 on: as it came from the network, as the serial flash gives it back with E8, the opcode it is played with, and with the loader's opcode 52 (both read after the sound, never under it). All three equal to the server's CRC of `file[16:]`: the bytes reached the chip. The first one wrong: the network or the HTTP body. The second or third wrong alone: that read opcode on this chip. Both reads wrong and equal: the write. 0000 in the two last when the sound was not played |
+| `sf=` | 10 (the bridge's build, since 2026-12-22) | with `sp=`, how the sound started: the wait from the fetch's start to the chip's start in ticks of 10.92 ms (4), the times the chip ran dry under it (2), and how much of the sound was in by then in units of 256 B (4; 0000: fetched whole first, the ears were turning or the build is `SOUND_WHOLE`) |
 
 ## 9. Risks, and what the emulator could not establish
 
@@ -611,7 +613,7 @@ The poll after a sound carries what the sound did (`net.c`, `oki.c`):
 18LF6525.) The card's driver and the IP stack leave the PIC; an ESP32-C3 on
 the serial header J3 (UART1, 115,200 baud) makes the connections. The
 hardware, the protocol, the bridge's firmware and what remains to measure on
-a rabbit are in `../v1-esp32/README.md`.
+a rabbit are in `../v1-esp32/REBORN.md` (the owner's steps in its README.md).
 
 - `src/app/esp.c` replaces `src/app/prism.c`: `esp_cmd()`, one command and its
   answer, 300 ms and three tries, and the calls `main.c` makes to the card.
@@ -678,7 +680,7 @@ minute, where the card's build keeps 60,000 (7.5 s); the poll says so
 (`cp=01`) and the Terrier cuts for the others. The sound is still fetched
 whole into the serial flash (1,819 of its pages at most) and then played:
 the PIC cannot hear the line while it feeds the OKI, so nothing is
-streamed. Measured in the emulator: 6.2 kB a second through the bridge at
+streamed (it is since the same evening: the next paragraph). Measured in the emulator: 6.2 kB a second through the bridge at
 115,200 baud (the line gives 10.9; the rest is the PIC taking each byte
 through the HTTP parser and the CRC, and the flash's page writes), so a
 sound starts 1.3 times its own length after it was offered: 9.5 s for
@@ -688,6 +690,38 @@ more than 60,000 B: 30 s more of a rabbit that hears nothing; they read
 0000. +56 B (26,464 to 26,520 B). Proof:
 `../emulator/tools/v1-reborn-long-sound-proof.sh`. What would shorten the
 wait: a faster line (the bridge and the PIC both at 230,400), not tried.
+
+A sound played while it arrives (2026-12-22, Lazare: a sound taken at
+22:45:17, then silence for as long as it lasted). What kept the fetch at
+6.2 kB a second was measured first: each byte took 62 microseconds through
+`http_byte`, `sound_byte` and a CRC whose 16-bit shifts are loops on this
+part, and each page waited for its own programming (up to 20 ms). A
+sound's body now goes an answer at a time through `sound_bytes` (the CRC
+on two bytes of RAM) and a page programs while the next bytes come
+(`flash_no_wait`): 8.5 kB a second in the emulator with every page 20 ms
+busy, more than the 8 the chip plays. The chip is then started behind the
+download (`oki_stream_begin`) once at least 8 KB are in and the pace
+measured since the fetch began says the rest will be in before the chip
+wants it (`lead_ok`, a tenth of margin), and fed through a ring of 256 B
+from wherever the firmware waits (`oki_pump`): between two reads of the
+line, inside one (8 bytes at a time: the receiver holds two bytes and a
+step must end within 174 microseconds), while a page programs (from the
+ring alone: the flash cannot be read). A slower line starts later by as
+much as it must (6.1 kB a second: 11.5 s for 30 s of sound, where it
+waited 39). If the chip still runs dry (the server stalls) it is neither
+stopped nor started again: left as it is, counted in `sf=`, fed again
+once the same rule holds; what the real chip puts out meanwhile was not
+heard. A connection lost under a sound: what came is played, `sp=03`.
+The ears still hold a sound back while they turn, and the switch on
+silent still fetches whole and says so. `sp=`'s wait count reads low for
+a sound played this way: the chip is offered bytes when it has room and
+is never waited for. A choreography that came with the sound starts with
+the chip and keeps its tenths from the main loop while the rest arrives
+(a step up to 29 ms late, an answer of the line being 21 ms long; no
+step of it runs inside a read of the line: tried, three bytes lost).
++5,282 B (27,818 to 33,100 B of the 40,960), 307 B of RAM; the card's
+build has none of it. Proof:
+`../emulator/tools/v1-reborn-stream-proof.sh`.
 
 The nose and the volume (2026-12-22), for the Terrier's API and the apps:
 frames 17 and 18 above, in the bridge's build, +350 B (26,520 to
@@ -701,12 +735,41 @@ bridge comes up (`N`), kept in RAM in place of the configuration's until
 the next start. +182 B (26,870 to 27,052 B). Step 5 of
 `../emulator/tools/v1-reborn-presses-proof.sh`.
 
+The image key and the restart (2026-12-22, v1-esp32/REBORN.md 6): a
+Reborn's images are signed by the release, Ed25519 and ML-DSA-65, and
+checked by its bridge: the loader cannot (8,144 of its 8,192 B used, 3,968 B
+of RAM for a 3,309 B signature) and is not rewritten over the network. So
+each time the bridge comes up the PIC tells it the board and the 32 bytes
+of its data EEPROM (`K`), unless they are blank, and the bridge makes
+section 7's head for an image it checked; the PIC's request for its image
+is answered by the bridge. Frame 1A restarts the PIC. The update itself is
+section 7's, unchanged: proven behind the bridge by
+`../emulator/tools/v1-reborn-update-proof.sh` (27,968 B through the line in
+4 s). The release (`release-v1-reborn`) publishes this build without a
+rabbit's key (`mkimage.py raw`), signed (`sign-bridge.py sign-pic`).
+
 The choreography (2026-12-22): frame 19 above, +1,096 B (27,052 to
 28,148 B) and 255 B of RAM, 240 of them its steps. An ear under a sound
 was held back since 2026-12-16 (a motor started before `oki_play()` was
 not counted); `oki_play()` polls the ears since, and lets one start while
 a choreography plays. Not heard on a rabbit: what a motor does to the
 sound. Proof: `../emulator/tools/v1-reborn-chor-proof.sh`.
+
+A scene's moves (2026-12-22, `cp=` bit 10): Lazare opened the Advent's
+door with its tune and its line and no light. The Terrier's scenes (each
+sound with its moves) kept their sounds only for a v1; and a tag's dance
+is not a v1's. Its LEDs change nine times a second for as long as the tune
+(15 s, four minutes on the 24th): 120 steps are 12 s. Bit 1 of the flags
+plays the steps again under the sound, so the Terrier sends one turn of
+what repeats (the garland: 8 s, 65 steps), whose last step's wait closes
+the turn; over when the sound is (`sound_ready()`, seen by the main loop
+once `oki_play()` is back). Its ears swing back and forth: 17-31 asks an
+ear forward by 1-15 holes from where it is, a twitch. A frame that comes
+while one plays takes its place (it was dropped: the door's, when the
+tune's dance outlasted the tune). +188 B (27,630 to 27,818 B), no RAM.
+A step that falls after a sound of under 60,000 B waits for that sound's
+two readings (its CRCs, `sound.c`): the door goes dark up to 3 s after its
+line. Proof: `../emulator/tools/v1-reborn-scenes-proof.sh`.
 
 The server behind the bridge (2026-12-22): one place, the bridge's page
 (`N`). Frame 15 is not taken there: it moved the rabbit to another server
