@@ -22,6 +22,7 @@ typedef struct {
     int  end;                   /* v1setup_end_t, when ended */
     const char *log;            /* its telemetry */
     bool cell_wpa2;             /* the rabbit's cell is WPA2: a Nabaztag:tag (v2), no v1 */
+    bool light;                 /* the board has a light to speak of (board.h) */
 } page_view_t;
 
 typedef void (*page_out_t)(void *ctx, const char *text);
